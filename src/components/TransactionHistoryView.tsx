@@ -1,0 +1,115 @@
+import { ArrowRight, History } from 'lucide-react';
+import { useAppSelector } from '../store';
+import type { TransactionType } from '../types/monopoly';
+import { formatMoney, formatTimeShort } from '../utils/format';
+
+const TYPE_LABELS: Record<TransactionType, string> = {
+  bank_pay: 'Bank Payout',
+  pass_go: 'Pass GO',
+  bank_collect: 'Bank Fee',
+  peer_transfer: 'Transfer',
+  loan_disburse: 'Loan Issued',
+  loan_repay: 'Loan Repaid',
+  agreement_settle: 'Agreement',
+  bank_adjust: 'Adjustment',
+};
+
+const TYPE_COLORS: Record<TransactionType, string> = {
+  bank_pay: 'text-emerald-600',
+  pass_go: 'text-emerald-600',
+  bank_collect: 'text-rose-600',
+  peer_transfer: 'text-blue-600',
+  loan_disburse: 'text-amber-600',
+  loan_repay: 'text-amber-600',
+  agreement_settle: 'text-violet-600',
+  bank_adjust: 'text-slate-600',
+};
+
+export function TransactionHistoryView() {
+  const room = useAppSelector((s) => s.room);
+  const items = useAppSelector((s) => s.transactions.items);
+  const currency = room.settings?.currencySymbol || '$';
+
+  if (items.length === 0) {
+    return (
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-8 text-center space-y-2">
+        <History size={28} className="mx-auto text-slate-300" />
+        <p className="font-display font-semibold text-base text-slate-900">
+          No transactions yet
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
+      {/* Desktop Table (fixed layout, zero horizontal scroll) */}
+      <div className="hidden md:block">
+        <table className="w-full table-fixed text-left border-collapse">
+          <thead>
+            <tr className="border-b border-slate-100 text-xs font-semibold text-slate-400">
+              <th className="py-3 px-4 w-[84px]">Time</th>
+              <th className="py-3 px-4 w-[124px]">Type</th>
+              <th className="py-3 px-4 w-[18%]">From</th>
+              <th className="py-3 px-4 w-[18%]">To</th>
+              <th className="py-3 px-4">Note</th>
+              <th className="py-3 px-4 w-[120px] text-right">Amount</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 text-sm">
+            {items.map((tx) => (
+              <tr key={tx.id} className="hover:bg-slate-50/70">
+                <td className="py-3 px-4 font-num text-xs text-slate-400 truncate">
+                  {formatTimeShort(tx.createdAt)}
+                </td>
+                <td className={`py-3 px-4 text-xs font-semibold truncate ${TYPE_COLORS[tx.type]}`}>
+                  {TYPE_LABELS[tx.type]}
+                </td>
+                <td className="py-3 px-4 font-semibold text-slate-900 truncate">
+                  {tx.fromName}
+                </td>
+                <td className="py-3 px-4 font-semibold text-slate-900 truncate">
+                  {tx.toName}
+                </td>
+                <td className="py-3 px-4 text-slate-500 truncate">
+                  {tx.note || '—'}
+                </td>
+                <td className={`py-3 px-4 text-right font-num font-bold text-base truncate ${TYPE_COLORS[tx.type]}`}>
+                  {formatMoney(tx.amount, currency)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Mobile Stacked List */}
+      <div className="md:hidden divide-y divide-slate-100">
+        {items.map((tx) => (
+          <div key={tx.id} className="p-4 space-y-1">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                  <span className="truncate">{tx.fromName}</span>
+                  <ArrowRight size={13} className="text-slate-400 shrink-0" />
+                  <span className="truncate">{tx.toName}</span>
+                </p>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  <span className={`font-semibold ${TYPE_COLORS[tx.type]}`}>{TYPE_LABELS[tx.type]}</span>
+                  {' · '}
+                  <span className="font-num">{formatTimeShort(tx.createdAt)}</span>
+                </p>
+              </div>
+              <span className={`font-num text-lg font-bold shrink-0 ${TYPE_COLORS[tx.type]}`}>
+                {formatMoney(tx.amount, currency)}
+              </span>
+            </div>
+            {tx.note && (
+              <p className="text-xs text-slate-500 break-words">{tx.note}</p>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

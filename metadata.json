@@ -1,0 +1,6 @@
+{
+  "name": "MonoVault",
+  "description": "Real-time multi-device Monopoly banking, money transfers, loans, agreements, and live notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
