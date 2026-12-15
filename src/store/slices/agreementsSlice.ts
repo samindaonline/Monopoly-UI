@@ -18,6 +18,9 @@ const agreementsSlice = createSlice({
   name: 'agreements',
   initialState,
   reducers: {
+    setAgreementsList(state, action: PayloadAction<Agreement[]>) {
+      state.items = action.payload;
+    },
     setAgreementFilter(state, action: PayloadAction<AgreementFilter>) {
       state.filterStatus = action.payload;
     },
@@ -41,5 +44,5 @@ const agreementsSlice = createSlice({
   },
 });
 
-export const { setAgreementFilter } = agreementsSlice.actions;
+export const { setAgreementsList, setAgreementFilter } = agreementsSlice.actions;
 export default agreementsSlice.reducer;

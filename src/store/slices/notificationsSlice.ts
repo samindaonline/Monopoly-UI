@@ -18,6 +18,24 @@ const notificationsSlice = createSlice({
   name: 'notifications',
   initialState,
   reducers: {
+    setNotificationsList(state, action: PayloadAction<RoomNotification[]>) {
+      state.items = action.payload;
+    },
+    pushToast(state, action: PayloadAction<RoomNotification>) {
+      const ntf = action.payload;
+      if (state.toasts.some((t) => t.id === ntf.id)) return;
+      if (
+        ntf.highlight ||
+        ntf.category === 'bank_payout' ||
+        ntf.category === 'transfer' ||
+        ntf.category === 'loan' ||
+        ntf.category === 'agreement' ||
+        ntf.category === 'bank_collect'
+      ) {
+        state.toasts.unshift(ntf);
+        state.toasts = state.toasts.slice(0, 3);
+      }
+    },
     markNotificationRead(state, action: PayloadAction<string>) {
       if (!state.readIds.includes(action.payload)) {
         state.readIds.push(action.payload);
@@ -43,8 +61,13 @@ const notificationsSlice = createSlice({
         if (!ntf) return;
         if (state.items.some((existing) => existing.id === ntf.id)) return;
         state.items.unshift(ntf);
-        // Always surface bank payouts & major room alerts as live toast banners
-        if (ntf.highlight || ntf.category === 'bank_payout' || ntf.category === 'transfer' || ntf.category === 'loan' || ntf.category === 'agreement') {
+        if (
+          ntf.highlight ||
+          ntf.category === 'bank_payout' ||
+          ntf.category === 'transfer' ||
+          ntf.category === 'loan' ||
+          ntf.category === 'agreement'
+        ) {
           state.toasts.unshift(ntf);
           state.toasts = state.toasts.slice(0, 3);
         }
@@ -54,6 +77,8 @@ const notificationsSlice = createSlice({
 });
 
 export const {
+  setNotificationsList,
+  pushToast,
   markNotificationRead,
   markAllNotificationsRead,
   dismissToast,

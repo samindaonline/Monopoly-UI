@@ -1,4 +1,6 @@
+import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
 import { Landmark } from 'lucide-react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { AgreementsView } from './components/AgreementsView';
 import { AppShell } from './components/AppShell';
@@ -11,85 +13,168 @@ import {
 } from './components/NotificationSidebar';
 import { TransactionHistoryView } from './components/TransactionHistoryView';
 import { WorkspaceView } from './components/WorkspaceView';
+import { auth, googleProvider, testConnection } from './firebase/client';
+import { roomService } from './firebase/roomService';
 import { useAppSelector } from './store';
-import { socketClient } from './store/socketClient';
-import type { RoomState } from './types/monopoly';
 
 export default function App() {
   const roomCode = useAppSelector((s) => s.room.code);
   const playersCount = useAppSelector((s) => s.room.players.length);
   const activeView = useAppSelector((s) => s.ui.activeView);
 
-  const [restoring, setRestoring] = useState(true);
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    const saved = socketClient.loadSavedSession();
-    const urlParams = new URLSearchParams(window.location.search);
-    const urlRoom = urlParams.get('room')?.trim().toUpperCase();
+    void testConnection();
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
 
-    // If user explicitly opened a different room invite URL, show lobby join view instead of old room
-    if (!saved || (urlRoom && urlRoom !== saved.code)) {
-      setRestoring(false);
-      return;
-    }
+      if (!nextUser) {
+        roomService.disconnectLocal();
+        setRestoring(false);
+        return;
+      }
 
-    let cancelled = false;
-    fetch(`/api/rooms/${encodeURIComponent(saved.code)}/reconnect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        playerId: saved.playerId,
-        sessionToken: saved.sessionToken,
-      }),
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error('expired');
-        return (await res.json()) as {
-          room: RoomState;
-          playerId: string;
-          sessionToken: string;
-        };
-      })
-      .then((data) => {
-        if (cancelled) return;
-        socketClient.connect(
-          {
-            code: data.room.code,
-            playerId: data.playerId,
-            sessionToken: data.sessionToken,
-          },
-          data.room
-        );
-      })
-      .catch(() => {
-        if (!cancelled) {
-          socketClient.clearSavedSession();
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlRoom = urlParams.get('room')?.trim().toUpperCase();
+      const saved = roomService.loadSavedSession();
+
+      if (saved && saved.playerId === nextUser.uid && (!urlRoom || urlRoom === saved.code)) {
+        setRestoring(true);
+        try {
+          await roomService.tryRestoreSession(nextUser.uid);
+        } finally {
+          setRestoring(false);
         }
-      })
-      .finally(() => {
-        if (!cancelled) setRestoring(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+      } else {
+        setRestoring(false);
+      }
+    });
+    return unsub;
   }, []);
 
-  if (restoring) {
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setSigningIn(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unable to sign in with Google.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError(msg);
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  if (!authReady || restoring) {
     return (
-      <div className="min-h-screen bg-[#F4F7F5] flex flex-col items-center justify-center p-6 text-center">
-        <span className="w-12 h-12 rounded-2xl bg-[#0F5132] text-white inline-flex items-center justify-center mb-3">
-          <Landmark size={24} />
-        </span>
-        <p className="font-display font-bold text-base text-slate-900">
-          Reconnecting to your table...
-        </p>
-      </div>
+      <MotionConfig reducedMotion="user">
+        <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6 text-center">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            className="flex flex-col items-center"
+          >
+            <span className="w-12 h-12 rounded-2xl bg-emerald-600 text-white inline-flex items-center justify-center mb-3 shadow-sm">
+              <Landmark size={24} />
+            </span>
+            <p className="font-display font-bold text-base text-slate-900">
+              {restoring ? 'Connecting to your table...' : 'Loading MonoVault...'}
+            </p>
+          </motion.div>
+        </div>
+      </MotionConfig>
     );
   }
 
-  if (!roomCode || playersCount === 0) {
-    return <LobbyView />;
+  if (!user) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
+          <header className="border-b border-slate-200/80 bg-white">
+            <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center">
+                  <Landmark size={17} />
+                </span>
+                <span className="font-display font-bold text-lg tracking-tight text-slate-900 whitespace-nowrap">
+                  MonoVault
+                </span>
+              </div>
+              <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
+                Monopoly Banking
+              </span>
+            </div>
+          </header>
+
+          <main className="flex-1 flex items-center justify-center px-4 py-12">
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+              className="max-w-md w-full bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-8 text-center space-y-6"
+            >
+              <div className="space-y-2">
+                <span className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center mx-auto">
+                  <Landmark size={24} />
+                </span>
+                <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 text-balance">
+                  Sign in to Play
+                </h1>
+                <p className="text-sm text-slate-500">
+                  Sync your Monopoly bank, loans, and player deals in real time across devices.
+                </p>
+              </div>
+
+              {authError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 text-left"
+                >
+                  {authError}
+                </div>
+              )}
+
+              <motion.button
+                whileTap={{ scale: 0.98 }}
+                type="button"
+                disabled={signingIn}
+                onClick={handleGoogleSignIn}
+                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#0F172A] hover:bg-slate-800 disabled:opacity-60 text-white font-semibold text-base inline-flex items-center justify-center gap-3 transition-colors"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1C3.3 21.3 7.3 24 12 24Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.3 14.2c-.2-.7-.4-1.4-.4-2.2s.2-1.5.4-2.2V6.7H1.3C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l4-3.1Z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l4 3.1c.9-2.9 3.6-5 6.7-5Z"
+                  />
+                </svg>
+                {signingIn ? 'Signing in...' : 'Continue with Google'}
+              </motion.button>
+            </motion.div>
+          </main>
+        </div>
+      </MotionConfig>
+    );
   }
 
   const renderView = () => {
@@ -109,10 +194,44 @@ export default function App() {
   };
 
   return (
-    <>
-      <AppShell>{renderView()}</AppShell>
-      <NotificationSidebar />
-      <NotificationToastStack />
-    </>
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence mode="wait">
+        {!roomCode || playersCount === 0 ? (
+          <motion.div
+            key="lobby"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+          >
+            <LobbyView user={user} />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="table"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+          >
+            <AppShell>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeView}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                >
+                  {renderView()}
+                </motion.div>
+              </AnimatePresence>
+            </AppShell>
+            <NotificationSidebar />
+            <NotificationToastStack />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </MotionConfig>
   );
 }

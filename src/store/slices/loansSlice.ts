@@ -18,6 +18,9 @@ const loansSlice = createSlice({
   name: 'loans',
   initialState,
   reducers: {
+    setLoansList(state, action: PayloadAction<Loan[]>) {
+      state.items = action.payload;
+    },
     setLoanFilter(state, action: PayloadAction<LoanFilter>) {
       state.filterStatus = action.payload;
     },
@@ -41,5 +44,5 @@ const loansSlice = createSlice({
   },
 });
 
-export const { setLoanFilter } = loansSlice.actions;
+export const { setLoansList, setLoanFilter } = loansSlice.actions;
 export default loansSlice.reducer;

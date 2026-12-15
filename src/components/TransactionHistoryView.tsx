@@ -1,4 +1,5 @@
 import { ArrowRight, History } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useAppSelector } from '../store';
 import type { TransactionType } from '../types/monopoly';
 import { formatMoney, formatTimeShort } from '../utils/format';
@@ -57,8 +58,14 @@ export function TransactionHistoryView() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
-            {items.map((tx) => (
-              <tr key={tx.id} className="hover:bg-slate-50/70">
+            {items.map((tx, idx) => (
+              <motion.tr
+                key={tx.id}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18, delay: Math.min(idx * 0.02, 0.2) }}
+                className="hover:bg-slate-50/70"
+              >
                 <td className="py-3 px-4 font-num text-xs text-slate-400 truncate">
                   {formatTimeShort(tx.createdAt)}
                 </td>
@@ -74,10 +81,12 @@ export function TransactionHistoryView() {
                 <td className="py-3 px-4 text-slate-500 truncate">
                   {tx.note || '—'}
                 </td>
-                <td className={`py-3 px-4 text-right font-num font-bold text-base truncate ${TYPE_COLORS[tx.type]}`}>
+                <td
+                  className={`py-3 px-4 text-right font-num font-bold text-base truncate ${TYPE_COLORS[tx.type]}`}
+                >
                   {formatMoney(tx.amount, currency)}
                 </td>
-              </tr>
+              </motion.tr>
             ))}
           </tbody>
         </table>
@@ -85,8 +94,14 @@ export function TransactionHistoryView() {
 
       {/* Mobile Stacked List */}
       <div className="md:hidden divide-y divide-slate-100">
-        {items.map((tx) => (
-          <div key={tx.id} className="p-4 space-y-1">
+        {items.map((tx, idx) => (
+          <motion.div
+            key={tx.id}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, delay: Math.min(idx * 0.02, 0.2) }}
+            className="p-4 space-y-1"
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5 flex-wrap">
@@ -95,7 +110,9 @@ export function TransactionHistoryView() {
                   <span className="truncate">{tx.toName}</span>
                 </p>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  <span className={`font-semibold ${TYPE_COLORS[tx.type]}`}>{TYPE_LABELS[tx.type]}</span>
+                  <span className={`font-semibold ${TYPE_COLORS[tx.type]}`}>
+                    {TYPE_LABELS[tx.type]}
+                  </span>
                   {' · '}
                   <span className="font-num">{formatTimeShort(tx.createdAt)}</span>
                 </p>
@@ -104,10 +121,8 @@ export function TransactionHistoryView() {
                 {formatMoney(tx.amount, currency)}
               </span>
             </div>
-            {tx.note && (
-              <p className="text-xs text-slate-500 break-words">{tx.note}</p>
-            )}
-          </div>
+            {tx.note && <p className="text-xs text-slate-500 break-words">{tx.note}</p>}
+          </motion.div>
         ))}
       </div>
     </div>

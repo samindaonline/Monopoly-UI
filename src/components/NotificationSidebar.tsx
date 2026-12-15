@@ -1,6 +1,7 @@
 import { Bell, CheckCheck, Landmark, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect } from 'react';
+import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
   dismissToast,
@@ -8,7 +9,6 @@ import {
   markNotificationRead,
 } from '../store/slices/notificationsSlice';
 import { toggleNotificationSidebar } from '../store/slices/uiSlice';
-import { socketClient } from '../store/socketClient';
 import { formatMoney, formatTimeShort } from '../utils/format';
 
 export function NotificationSidebar() {
@@ -20,7 +20,7 @@ export function NotificationSidebar() {
 
   useEffect(() => {
     if (roomCode) {
-      socketClient.saveReadIds(roomCode, readIds);
+      roomService.saveReadIds(roomCode, readIds);
     }
   }, [roomCode, readIds]);
 

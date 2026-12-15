@@ -26,6 +26,9 @@ const transactionsSlice = createSlice({
   name: 'transactions',
   initialState,
   reducers: {
+    setTransactionsList(state, action: PayloadAction<Transaction[]>) {
+      state.items = action.payload;
+    },
     setTransactionFilter(state, action: PayloadAction<TransactionFilter>) {
       state.filterType = action.payload;
     },
@@ -48,5 +51,6 @@ const transactionsSlice = createSlice({
   },
 });
 
-export const { setTransactionFilter, setTransactionSearch } = transactionsSlice.actions;
+export const { setTransactionsList, setTransactionFilter, setTransactionSearch } =
+  transactionsSlice.actions;
 export default transactionsSlice.reducer;

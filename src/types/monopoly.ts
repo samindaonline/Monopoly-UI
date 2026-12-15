@@ -1,43 +1,24 @@
-export type PlayerTokenId =
-  | 'top_hat'
-  | 'racecar'
-  | 'scottish_terrier'
-  | 'battleship'
-  | 'thimble'
-  | 'boot'
-  | 'wheelbarrow'
-  | 'cat';
-
-export interface TokenMeta {
-  id: PlayerTokenId;
-  label: string;
-  color: string;
-  bgClass: string;
-  textClass: string;
-}
-
-export const PLAYER_TOKENS: TokenMeta[] = [
-  { id: 'top_hat', label: 'Top Hat', color: '#059669', bgClass: 'bg-emerald-600', textClass: 'text-emerald-600' },
-  { id: 'racecar', label: 'Racecar', color: '#E11D48', bgClass: 'bg-rose-600', textClass: 'text-rose-600' },
-  { id: 'battleship', label: 'Ship', color: '#2563EB', bgClass: 'bg-blue-600', textClass: 'text-blue-600' },
-  { id: 'scottish_terrier', label: 'Scottie', color: '#F59E0B', bgClass: 'bg-amber-500', textClass: 'text-amber-600' },
-  { id: 'cat', label: 'Cat', color: '#7C3AED', bgClass: 'bg-violet-600', textClass: 'text-violet-600' },
-  { id: 'boot', label: 'Boot', color: '#EA580C', bgClass: 'bg-orange-600', textClass: 'text-orange-600' },
-  { id: 'thimble', label: 'Thimble', color: '#0D9488', bgClass: 'bg-teal-600', textClass: 'text-teal-600' },
-  { id: 'wheelbarrow', label: 'Barrow', color: '#DB2777', bgClass: 'bg-pink-600', textClass: 'text-pink-600' },
-];
+export const PLAYER_AVATAR_COLORS = [
+  '#059669', // Emerald
+  '#2563EB', // Cobalt Blue
+  '#E11D48', // Rose
+  '#F59E0B', // Amber
+  '#7C3AED', // Violet
+  '#EA580C', // Orange
+  '#0D9488', // Teal
+  '#DB2777', // Pink
+] as const;
 
 export const MONOPOLY_BILLS = [500, 100, 50, 20, 10, 5, 1] as const;
 
 export interface Player {
   id: string;
   name: string;
-  token: PlayerTokenId;
   color: string;
-  balance: number;
+  photoUrl?: string;
+  balance?: number;
   isBanker: boolean;
   isBankrupt: boolean;
-  isOnline: boolean;
   joinedAt: number;
 }
 
@@ -115,7 +96,6 @@ export interface RoomNotification {
   title: string;
   message: string;
   amount?: number;
-  targetPlayerId?: string;
   highlight: boolean;
   createdAt: number;
 }
@@ -128,8 +108,19 @@ export interface RoomSettings {
   unlimitedBank: boolean;
 }
 
+export interface RoomSummary {
+  code: string;
+  name: string;
+  currencySymbol: string;
+  startingCash: number;
+  passGoAmount: number;
+  playerCount: number;
+  isBanker: boolean;
+}
+
 export interface RoomState {
   code: string;
+  ownerUid: string;
   settings: RoomSettings;
   bankBalance: number;
   bankerId: string;
@@ -156,7 +147,6 @@ export interface RoomEventPayload {
 export interface SessionCredentials {
   code: string;
   playerId: string;
-  sessionToken: string;
 }
 
 export type SidebarView = 'workspace' | 'history' | 'agreements' | 'loans' | 'economy';

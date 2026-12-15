@@ -1,9 +1,10 @@
 import { ArrowRight, Landmark, Send } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
-import { socketClient } from '../store/socketClient';
 import { formatMoney } from '../utils/format';
-import { TokenBadge } from './TokenBadge';
+import { PlayerAvatar } from './PlayerAvatar';
 
 const QUICK_CHIPS = [10, 50, 100, 200, 500];
 
@@ -16,6 +17,7 @@ export function MoneyTabView() {
   const [recipientId, setRecipientId] = useState<string>('BANK');
   const [amountInput, setAmountInput] = useState<string>('50');
   const [noteInput, setNoteInput] = useState<string>('');
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     if (recipientId !== 'BANK' && !otherPlayers.some((p) => p.id === recipientId)) {
@@ -25,26 +27,35 @@ export function MoneyTabView() {
 
   if (!currentPlayer) return null;
 
+  const myBalance = currentPlayer.balance ?? 0;
   const parsedAmount = Math.round(Number(amountInput) || 0);
   const canSend =
+    !sending &&
     !currentPlayer.isBankrupt &&
     parsedAmount > 0 &&
-    parsedAmount <= currentPlayer.balance;
+    parsedAmount <= myBalance;
 
   const handleQuickAdd = (delta: number) => {
     const current = Math.max(0, Math.round(Number(amountInput) || 0));
     setAmountInput(String(current + delta));
   };
 
-  const handleTransfer = (e: React.FormEvent) => {
+  const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSend) return;
-    socketClient.send('player:transfer', {
-      toId: recipientId,
-      amount: parsedAmount,
-      note: noteInput.trim() || (recipientId === 'BANK' ? 'Payment to Bank' : 'Transfer'),
-    });
-    setNoteInput('');
+    setSending(true);
+    try {
+      const ok = await roomService.transferMoney({
+        toId: recipientId,
+        amount: parsedAmount,
+        note: noteInput.trim() || (recipientId === 'BANK' ? 'Payment to Bank' : 'Transfer'),
+      });
+      if (ok) {
+        setNoteInput('');
+      }
+    } finally {
+      setSending(false);
+    }
   };
 
   const recipientLabel =
@@ -58,14 +69,16 @@ export function MoneyTabView() {
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <div className="lg:col-span-5 space-y-5">
         {/* Solid Matte Credit Card & Balance */}
-        <section
+        <motion.section
+          initial={{ opacity: 0, y: 10, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
           aria-label="Player account card"
           className="bg-[#0F172A] text-white rounded-2xl border border-slate-800 shadow-[0_14px_30px_-10px_rgba(15,23,42,0.28)] p-5 sm:p-6 flex flex-col justify-between gap-6"
         >
           {/* Card Header: EMV Chip + Contactless + Brand */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              {/* Flat Vector EMV Chip */}
               <svg
                 width="36"
                 height="26"
@@ -81,7 +94,6 @@ export function MoneyTabView() {
                   strokeWidth="1.2"
                 />
               </svg>
-              {/* Contactless Icon */}
               <svg
                 width="18"
                 height="18"
@@ -116,9 +128,15 @@ export function MoneyTabView() {
           {/* Balance Readout */}
           <div>
             <p className="text-xs font-medium text-slate-400">Available Balance</p>
-            <p className="font-num text-3xl sm:text-4xl font-bold tracking-tight text-white mt-0.5">
-              {formatMoney(currentPlayer.balance, currency)}
-            </p>
+            <motion.p
+              key={myBalance}
+              initial={{ opacity: 0.75, y: 2 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
+              className="font-num text-3xl sm:text-4xl font-bold tracking-tight text-white mt-0.5"
+            >
+              {formatMoney(myBalance, currency)}
+            </motion.p>
             {currentPlayer.isBankrupt && (
               <p className="mt-1.5 text-xs font-semibold text-rose-400">
                 Bankrupt · Transfers paused
@@ -142,7 +160,7 @@ export function MoneyTabView() {
               <span className="w-6 h-6 rounded-full bg-blue-500/90 -ml-2.5" />
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* Minimal Send Money Form */}
         <section className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5">
@@ -152,7 +170,8 @@ export function MoneyTabView() {
 
           <form onSubmit={handleTransfer} className="space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              <button
+              <motion.button
+                whileTap={{ scale: 0.97 }}
                 type="button"
                 onClick={() => setRecipientId('BANK')}
                 className={`min-h-[48px] px-3 py-2 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
@@ -168,12 +187,13 @@ export function MoneyTabView() {
                   <p className="text-xs font-semibold text-slate-900">Bank</p>
                   <p className="text-[11px] text-slate-400 truncate">Fees &amp; Buy</p>
                 </div>
-              </button>
+              </motion.button>
 
               {otherPlayers.map((p) => {
                 const active = recipientId === p.id;
                 return (
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.97 }}
                     key={p.id}
                     type="button"
                     onClick={() => setRecipientId(p.id)}
@@ -183,7 +203,13 @@ export function MoneyTabView() {
                         : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <TokenBadge token={p.token} size="sm" />
+                    <PlayerAvatar
+                      name={p.name}
+                      color={p.color}
+                      photoUrl={p.photoUrl}
+                      size="sm"
+                      isBanker={p.isBanker}
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-slate-900 truncate">
                         {p.name}
@@ -192,7 +218,7 @@ export function MoneyTabView() {
                         {p.isBanker ? 'Banker' : 'Player'}
                       </p>
                     </div>
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>
@@ -222,7 +248,8 @@ export function MoneyTabView() {
               />
               <div className="grid grid-cols-5 gap-1.5 mt-2">
                 {QUICK_CHIPS.map((amt) => (
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.94 }}
                     key={amt}
                     type="button"
                     onClick={() => handleQuickAdd(amt)}
@@ -230,12 +257,12 @@ export function MoneyTabView() {
                   >
                     +{currency}
                     {amt}
-                  </button>
+                  </motion.button>
                 ))}
               </div>
-              {parsedAmount > currentPlayer.balance && (
+              {parsedAmount > myBalance && (
                 <p className="mt-1.5 text-xs text-rose-600 font-semibold font-num">
-                  Exceeds {formatMoney(currentPlayer.balance, currency)} balance
+                  Exceeds {formatMoney(myBalance, currency)} balance
                 </p>
               )}
             </div>
@@ -250,69 +277,79 @@ export function MoneyTabView() {
               className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600"
             />
 
-            <button
+            <motion.button
+              whileTap={{ scale: 0.985 }}
               type="submit"
               disabled={!canSend}
               className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm sm:text-base font-num inline-flex items-center justify-center gap-2 transition-colors"
             >
               <Send size={17} />
-              Send {formatMoney(parsedAmount, currency)} to {recipientLabel}
-            </button>
+              {sending
+                ? 'Sending...'
+                : `Send ${formatMoney(parsedAmount, currency)} to ${recipientLabel}`}
+            </motion.button>
           </form>
         </section>
       </div>
 
       {/* Players List (Private Balances Hidden) */}
       <section className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-            <h2 className="font-display font-bold text-base text-slate-900">
-              Table Players
-            </h2>
-            <span className="font-num text-xs font-semibold text-slate-400">
-              {room.players.length} players
-            </span>
-          </div>
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+          <h2 className="font-display font-bold text-base text-slate-900">
+            Table Players
+          </h2>
+          <span className="font-num text-xs font-semibold text-slate-400">
+            {room.players.length} players
+          </span>
+        </div>
 
-          <div className="divide-y divide-slate-100">
-            {room.players.map((p) => (
-              <div
-                key={p.id}
-                className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <TokenBadge token={p.token} size="md" />
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm sm:text-base text-slate-900 truncate">
-                      {p.name}
-                      {p.id === currentPlayer.id ? ' (You)' : ''}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      {p.isBanker ? 'Banker' : 'Player'}
-                      {p.isBankrupt ? ' · Bankrupt' : ''}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0">
-                  {p.id === currentPlayer.id ? (
-                    <span className="font-num text-base sm:text-lg font-bold text-emerald-600">
-                      {formatMoney(p.balance, currency)}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setRecipientId(p.id)}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1 transition-colors"
-                    >
-                      Pay
-                      <ArrowRight size={13} />
-                    </button>
-                  )}
+        <div className="divide-y divide-slate-100">
+          {room.players.map((p) => (
+            <div
+              key={p.id}
+              className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <PlayerAvatar
+                  name={p.name}
+                  color={p.color}
+                  photoUrl={p.photoUrl}
+                  size="md"
+                  isBanker={p.isBanker}
+                />
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm sm:text-base text-slate-900 truncate">
+                    {p.name}
+                    {p.id === currentPlayer.id ? ' (You)' : ''}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {p.isBanker ? 'Banker' : 'Player'}
+                    {p.isBankrupt ? ' · Bankrupt' : ''}
+                  </p>
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                {p.id === currentPlayer.id ? (
+                  <span className="font-num text-base sm:text-lg font-bold text-emerald-600">
+                    {formatMoney(myBalance, currency)}
+                  </span>
+                ) : (
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    type="button"
+                    onClick={() => setRecipientId(p.id)}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1 transition-colors"
+                  >
+                    Pay
+                    <ArrowRight size={13} />
+                  </motion.button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

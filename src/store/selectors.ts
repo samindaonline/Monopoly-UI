@@ -2,6 +2,7 @@ import { createSelector } from '@reduxjs/toolkit';
 import type { RootState } from './index';
 
 const selectPlayers = (state: RootState) => state.room.players;
+const selectTotalCashInFlow = (state: RootState) => state.room.totalCashInFlow;
 const selectTransactions = (state: RootState) => state.transactions.items;
 const selectLoans = (state: RootState) => state.loans.items;
 
@@ -15,13 +16,11 @@ export interface EconomicStats {
 }
 
 export const selectEconomicStats = createSelector(
-  [selectPlayers, selectTransactions, selectLoans],
-  (players, transactions, loans): EconomicStats => {
-    let totalCashInFlow = 0;
+  [selectPlayers, selectTotalCashInFlow, selectTransactions, selectLoans],
+  (players, totalCashInFlow, transactions, loans): EconomicStats => {
     let bankruptCount = 0;
 
     for (const p of players) {
-      totalCashInFlow += p.balance;
       if (p.isBankrupt) bankruptCount += 1;
     }
 

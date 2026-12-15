@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "RoomSettings": {
+      "title": "RoomSettings",
+      "description": "Configurable Monopoly banking table rules.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "startingCash": { "type": "number" },
+        "passGoAmount": { "type": "number" },
+        "unlimitedBank": { "type": "boolean" }
+      },
+      "required": ["name", "currencySymbol", "startingCash", "passGoAmount", "unlimitedBank"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "A Monopoly banking table synced in real time across players.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bankerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bankBalance": { "type": "number" },
+        "memberUids": { "type": "array", "description": "Active player UIDs in the room (max 16)." },
+        "settings": { "type": "object", "$ref": "#/entities/RoomSettings" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "bankerId", "bankBalance", "memberUids", "settings", "createdAt", "updatedAt"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "A seated player or banker inside a Monopoly room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "color": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "photoUrl": { "type": "string", "maxLength": 512, "pattern": "^https://.*" },
+        "balance": { "type": "number" },
+        "isBanker": { "type": "boolean" },
+        "isBankrupt": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "color", "balance", "isBanker", "isBankrupt", "joinedAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable cash movement record within a room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": {
+          "type": "string",
+          "enum": ["bank_pay", "bank_collect", "pass_go", "peer_transfer", "loan_disburse", "loan_repay", "agreement_settle", "bank_adjust"]
+        },
+        "fromId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "toId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "fromId", "fromName", "toId", "toName", "amount", "note", "createdBy", "createdAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Bank or peer-to-peer loan tracked within a room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lenderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lenderName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "borrowerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "borrowerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "principal": { "type": "number" },
+        "interestPercent": { "type": "number" },
+        "totalDue": { "type": "number" },
+        "amountRepaid": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "active", "repaid", "declined"] },
+        "note": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "lenderId", "lenderName", "borrowerId", "borrowerName", "principal", "interestPercent", "totalDue", "amountRepaid", "status", "note", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Agreement": {
+      "title": "Agreement",
+      "description": "Custom player deal or trade agreement within a room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "proposerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "proposerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "counterpartyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "counterpartyName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "terms": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "cashTransferAmount": { "type": "number" },
+        "cashDirection": { "type": "string", "enum": ["proposer_pays", "counterparty_pays", "none"] },
+        "settleOnAccept": { "type": "boolean" },
+        "cashSettled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "active", "settled", "declined", "voided"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "proposerId", "proposerName", "counterpartyId", "counterpartyName", "title", "terms", "cashTransferAmount", "cashDirection", "settleOnAccept", "cashSettled", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RoomNotification": {
+      "title": "RoomNotification",
+      "description": "Broadcast table notification for bank payouts and room events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["bank_payout", "bank_collect", "transfer", "loan", "agreement", "room"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "amount": { "type": "number" },
+        "highlight": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "category", "title", "message", "highlight", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Monopoly room metadata, settings, bank reserve, and member UID list."
+    },
+    "/rooms/{roomCode}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/Player" },
+      "description": "Seated players and banker inside the room."
+    },
+    "/rooms/{roomCode}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Ledger of cash transfers, bank payouts, loans, and agreement settlements."
+    },
+    "/rooms/{roomCode}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "Active, pending, and repaid loans in the room."
+    },
+    "/rooms/{roomCode}/agreements/{agreementId}": {
+      "schema": { "$ref": "#/entities/Agreement" },
+      "description": "Player deals and agreements in the room."
+    },
+    "/rooms/{roomCode}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/RoomNotification" },
+      "description": "Live room notifications broadcast to all table members."
+    }
+  }
+}

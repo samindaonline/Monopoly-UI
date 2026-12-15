@@ -6,24 +6,26 @@ export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecti
 
 export interface RoomSliceState {
   code: string | null;
+  ownerUid: string | null;
   settings: RoomSettings | null;
   bankBalance: number;
   bankerId: string | null;
+  totalCashInFlow: number;
   players: Player[];
   currentPlayerId: string | null;
-  sessionToken: string | null;
   connectionStatus: ConnectionStatus;
   error: string | null;
 }
 
 const initialState: RoomSliceState = {
   code: null,
+  ownerUid: null,
   settings: null,
   bankBalance: 0,
   bankerId: null,
+  totalCashInFlow: 0,
   players: [],
   currentPlayerId: null,
-  sessionToken: null,
   connectionStatus: 'idle',
   error: null,
 };
@@ -35,8 +37,32 @@ const roomSlice = createSlice({
     setSessionCredentials(state, action: PayloadAction<SessionCredentials>) {
       state.code = action.payload.code;
       state.currentPlayerId = action.payload.playerId;
-      state.sessionToken = action.payload.sessionToken;
       state.error = null;
+    },
+    setRoomMeta(
+      state,
+      action: PayloadAction<{
+        code: string;
+        ownerUid: string;
+        settings: RoomSettings;
+        bankBalance: number;
+        bankerId: string;
+      }>
+    ) {
+      state.code = action.payload.code;
+      state.ownerUid = action.payload.ownerUid;
+      state.settings = action.payload.settings;
+      state.bankBalance = action.payload.bankBalance;
+      state.bankerId = action.payload.bankerId;
+      state.connectionStatus = 'connected';
+      state.error = null;
+    },
+    setPlayersSnapshot(
+      state,
+      action: PayloadAction<{ players: Player[]; totalCashInFlow: number }>
+    ) {
+      state.players = action.payload.players;
+      state.totalCashInFlow = action.payload.totalCashInFlow;
     },
     setConnectionStatus(state, action: PayloadAction<ConnectionStatus>) {
       state.connectionStatus = action.payload;
@@ -49,10 +75,12 @@ const roomSlice = createSlice({
     builder
       .addCase(hydrateRoomState, (state, action) => {
         state.code = action.payload.code;
+        state.ownerUid = action.payload.ownerUid;
         state.settings = action.payload.settings;
         state.bankBalance = action.payload.bankBalance;
         state.bankerId = action.payload.bankerId;
         state.players = action.payload.players;
+        state.connectionStatus = 'connected';
         state.error = null;
       })
       .addCase(applyRoomEvent, (state, action) => {
@@ -66,5 +94,11 @@ const roomSlice = createSlice({
   },
 });
 
-export const { setSessionCredentials, setConnectionStatus, setRoomError } = roomSlice.actions;
+export const {
+  setSessionCredentials,
+  setRoomMeta,
+  setPlayersSnapshot,
+  setConnectionStatus,
+  setRoomError,
+} = roomSlice.actions;
 export default roomSlice.reducer;

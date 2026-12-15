@@ -1,4 +1,5 @@
 import { ArrowUpRight, HandCoins, Landmark, TrendingUp, Users } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useAppSelector } from '../store';
 import { selectEconomicStats } from '../store/selectors';
 import { formatMoney } from '../utils/format';
@@ -22,7 +23,12 @@ export function EconomicStatsView() {
   return (
     <div className="space-y-5">
       {/* Vibrant Circulation Hero */}
-      <section className="bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-600 text-white rounded-2xl p-5 sm:p-7">
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        className="bg-emerald-600 text-white rounded-2xl p-5 sm:p-7"
+      >
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-emerald-100 text-xs font-semibold mb-1.5">
@@ -37,7 +43,7 @@ export function EconomicStatsView() {
             </p>
           </div>
 
-          <div className="rounded-xl bg-white/15 backdrop-blur-xs px-4 py-3 sm:text-right shrink-0">
+          <div className="rounded-xl bg-white/15 px-4 py-3 sm:text-right shrink-0">
             <p className="text-xs text-emerald-50">Bank Reserve</p>
             <p className="font-num text-xl font-bold mt-0.5">
               {room.settings?.unlimitedBank
@@ -46,11 +52,16 @@ export function EconomicStatsView() {
             </p>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       {/* Vibrant Metric Trio */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
+          className="bg-white border border-slate-200/80 rounded-2xl p-5"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500">Bank Payouts</span>
             <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 inline-flex items-center justify-center">
@@ -60,9 +71,14 @@ export function EconomicStatsView() {
           <p className="font-num text-3xl font-bold text-emerald-600 mt-3">
             {formatMoney(stats.totalBankPayouts, currency)}
           </p>
-        </div>
+        </motion.div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+          className="bg-white border border-slate-200/80 rounded-2xl p-5"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500">Active Debt</span>
             <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 inline-flex items-center justify-center">
@@ -72,9 +88,14 @@ export function EconomicStatsView() {
           <p className="font-num text-3xl font-bold text-amber-600 mt-3">
             {formatMoney(stats.activeDebt, currency)}
           </p>
-        </div>
+        </motion.div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+          className="bg-white border border-slate-200/80 rounded-2xl p-5"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500">Total Volume</span>
             <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 inline-flex items-center justify-center">
@@ -84,11 +105,16 @@ export function EconomicStatsView() {
           <p className="font-num text-3xl font-bold text-blue-600 mt-3">
             {formatMoney(stats.totalVolume, currency)}
           </p>
-        </div>
+        </motion.div>
       </section>
 
       {/* Minimal Aggregate Snapshot */}
-      <section className="bg-white border border-slate-200/80 rounded-2xl divide-y divide-slate-100 text-sm">
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+        className="bg-white border border-slate-200/80 rounded-2xl divide-y divide-slate-100 text-sm"
+      >
         <div className="px-5 py-3.5 flex items-center justify-between gap-4">
           <span className="inline-flex items-center gap-2 text-slate-500">
             <Users size={16} className="text-teal-600" />
@@ -108,7 +134,7 @@ export function EconomicStatsView() {
             {activeLoansCount} · {activeAgreementsCount}
           </span>
         </div>
-      </section>
+      </motion.section>
     </div>
   );
 }

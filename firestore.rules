@@ -1,0 +1,373 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity and validation primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isRoomMember(roomCode) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/rooms/$(roomCode))
+        && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids;
+    }
+
+    function isRoomMemberAfter(roomCode) {
+      return isSignedIn()
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+        && request.auth.uid in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids;
+    }
+
+    function isRoomBankerOrOwner(roomCode) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/rooms/$(roomCode))
+        && (
+          get(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
+          || get(/databases/$(database)/documents/rooms/$(roomCode)).data.bankerId == request.auth.uid
+        );
+    }
+
+    // Entity validation blueprints
+    function isValidRoomSettings(s) {
+      return s is map
+        && s.keys().hasAll(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
+        && s.keys().hasOnly(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
+        && s.name is string && s.name.size() >= 1 && s.name.size() <= 40
+        && s.currencySymbol is string && s.currencySymbol.size() >= 1 && s.currencySymbol.size() <= 4
+        && s.startingCash is number && s.startingCash >= 0 && s.startingCash <= 1000000
+        && s.passGoAmount is number && s.passGoAmount >= 0 && s.passGoAmount <= 100000
+        && s.unlimitedBank is bool;
+    }
+
+    function isValidRoom(data, roomCode) {
+      return data.keys().hasAll(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'createdAt', 'updatedAt'])
+        && data.code == roomCode
+        && isValidRoomCode(data.code)
+        && isValidId(data.ownerUid)
+        && isValidId(data.bankerId)
+        && data.bankBalance is number && data.bankBalance >= 0 && data.bankBalance <= 100000000
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 16
+        && data.memberUids[0] is string && isValidId(data.memberUids[0])
+        && isValidRoomSettings(data.settings)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayer(data, playerId) {
+      return data.keys().hasAll(['id', 'name', 'color', 'balance', 'isBanker', 'isBankrupt', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'joinedAt', 'updatedAt'])
+        && data.id == playerId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 32
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9A-Fa-f]{6}$')
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 512 && data.photoUrl.matches('^https://.*')))
+        && data.balance is number && data.balance >= 0 && data.balance <= 100000000
+        && data.isBanker is bool
+        && data.isBankrupt is bool
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, txId) {
+      return data.keys().hasAll(['id', 'type', 'fromId', 'fromName', 'toId', 'toName', 'amount', 'note', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'type', 'fromId', 'fromName', 'toId', 'toName', 'amount', 'note', 'createdBy', 'createdAt'])
+        && data.id == txId
+        && isValidId(data.id) && data.id.size() <= 64
+        && data.type in ['bank_pay', 'bank_collect', 'pass_go', 'peer_transfer', 'loan_disburse', 'loan_repay', 'agreement_settle', 'bank_adjust']
+        && data.fromId is string && data.fromId.size() >= 1 && data.fromId.size() <= 128
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 40
+        && data.toId is string && data.toId.size() >= 1 && data.toId.size() <= 128
+        && data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 40
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.note is string && data.note.size() <= 100
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLoan(data, loanId) {
+      return data.keys().hasAll(['id', 'lenderId', 'lenderName', 'borrowerId', 'borrowerName', 'principal', 'interestPercent', 'totalDue', 'amountRepaid', 'status', 'note', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'lenderId', 'lenderName', 'borrowerId', 'borrowerName', 'principal', 'interestPercent', 'totalDue', 'amountRepaid', 'status', 'note', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == loanId
+        && isValidId(data.id) && data.id.size() <= 64
+        && data.lenderId is string && data.lenderId.size() >= 1 && data.lenderId.size() <= 128
+        && data.lenderName is string && data.lenderName.size() >= 1 && data.lenderName.size() <= 40
+        && data.borrowerId is string && data.borrowerId.size() >= 1 && data.borrowerId.size() <= 128
+        && data.borrowerName is string && data.borrowerName.size() >= 1 && data.borrowerName.size() <= 40
+        && data.principal is number && data.principal >= 1 && data.principal <= 100000000
+        && data.interestPercent is number && data.interestPercent >= 0 && data.interestPercent <= 200
+        && data.totalDue is number && data.totalDue >= data.principal && data.totalDue <= 300000000
+        && data.amountRepaid is number && data.amountRepaid >= 0 && data.amountRepaid <= data.totalDue
+        && data.status in ['pending', 'active', 'repaid', 'declined']
+        && data.note is string && data.note.size() <= 120
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgreement(data, agreementId) {
+      return data.keys().hasAll(['id', 'proposerId', 'proposerName', 'counterpartyId', 'counterpartyName', 'title', 'terms', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'cashSettled', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'proposerId', 'proposerName', 'counterpartyId', 'counterpartyName', 'title', 'terms', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'cashSettled', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == agreementId
+        && isValidId(data.id) && data.id.size() <= 64
+        && data.proposerId is string && data.proposerId.size() >= 1 && data.proposerId.size() <= 128
+        && data.proposerName is string && data.proposerName.size() >= 1 && data.proposerName.size() <= 40
+        && data.counterpartyId is string && data.counterpartyId.size() >= 1 && data.counterpartyId.size() <= 128
+        && data.counterpartyName is string && data.counterpartyName.size() >= 1 && data.counterpartyName.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
+        && data.terms is string && data.terms.size() >= 1 && data.terms.size() <= 240
+        && data.cashTransferAmount is number && data.cashTransferAmount >= 0 && data.cashTransferAmount <= 100000000
+        && data.cashDirection in ['proposer_pays', 'counterparty_pays', 'none']
+        && data.settleOnAccept is bool
+        && data.cashSettled is bool
+        && data.status in ['pending', 'active', 'settled', 'declined', 'voided']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, ntfId) {
+      return data.keys().hasAll(['id', 'category', 'title', 'message', 'highlight', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'category', 'title', 'message', 'amount', 'highlight', 'createdBy', 'createdAt'])
+        && data.id == ntfId
+        && isValidId(data.id) && data.id.size() <= 64
+        && data.category in ['bank_payout', 'bank_collect', 'transfer', 'loan', 'agreement', 'room']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 200
+        && (!('amount' in data) || (data.amount is number && data.amount >= 0 && data.amount <= 100000000))
+        && data.highlight is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    // Room document
+    match /rooms/{roomCode} {
+      allow get: if isVerified() && isValidRoomCode(roomCode);
+      allow list: if isVerified() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isVerified()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().bankerId == request.auth.uid
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Player joins room by code
+          (
+            !(request.auth.uid in existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+          )
+          // Action: Non-banker player leaves room
+          || (
+            request.auth.uid in existing().memberUids
+            && request.auth.uid != existing().bankerId
+            && !(request.auth.uid in incoming().memberUids)
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+          )
+          // Action: Active member updates bank reserve during transaction/loan
+          || (
+            request.auth.uid in existing().memberUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bankBalance', 'updatedAt'])
+          )
+          // Action: Banker or owner manages room settings, banker role, or membership
+          || (
+            (existing().ownerUid == request.auth.uid || existing().bankerId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'bankerId', 'memberUids', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidRoomCode(roomCode)
+        && (existing().ownerUid == request.auth.uid || existing().bankerId == request.auth.uid);
+
+      // Players subcollection
+      match /players/{playerId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create: if isVerified()
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isValidPlayer(incoming(), playerId)
+          && isRoomMemberAfter(roomCode)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(playerId)
+          && isValidPlayer(incoming(), playerId)
+          && isRoomMember(roomCode)
+          && incoming().id == existing().id
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt'])
+            || (
+              playerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedAt'])
+            )
+            || (
+              isRoomBankerOrOwner(roomCode)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBanker', 'isBankrupt', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(playerId)
+          && (isRoomBankerOrOwner(roomCode) || (playerId == request.auth.uid && isRoomMember(roomCode)));
+      }
+
+      // Transactions subcollection
+      match /transactions/{transactionId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create: if isVerified()
+          && isValidId(transactionId)
+          && isValidTransaction(incoming(), transactionId)
+          && isRoomMemberAfter(roomCode)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidId(transactionId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+
+      // Loans subcollection
+      match /loans/{loanId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create: if isVerified()
+          && isValidId(loanId)
+          && isValidLoan(incoming(), loanId)
+          && isRoomMember(roomCode)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(loanId)
+          && isValidLoan(incoming(), loanId)
+          && isRoomMember(roomCode)
+          && incoming().id == existing().id
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status == 'pending' || existing().status == 'active')
+          && (
+            (
+              existing().status == 'pending'
+              && incoming().status in ['active', 'declined']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+            || (
+              existing().status == 'active'
+              && incoming().status in ['active', 'repaid']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['amountRepaid', 'status', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(loanId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+
+      // Agreements subcollection
+      match /agreements/{agreementId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create: if isVerified()
+          && isValidId(agreementId)
+          && isValidAgreement(incoming(), agreementId)
+          && isRoomMember(roomCode)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(agreementId)
+          && isValidAgreement(incoming(), agreementId)
+          && isRoomMember(roomCode)
+          && incoming().id == existing().id
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status == 'pending' || existing().status == 'active')
+          && (
+            (
+              existing().status == 'pending'
+              && incoming().status in ['active', 'settled', 'declined', 'voided']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cashSettled', 'updatedAt'])
+            )
+            || (
+              existing().status == 'active'
+              && incoming().status in ['settled', 'voided']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cashSettled', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(agreementId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+
+      // Notifications subcollection
+      match /notifications/{notificationId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create: if isVerified()
+          && isValidId(notificationId)
+          && isValidNotification(incoming(), notificationId)
+          && isRoomMemberAfter(roomCode)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidId(notificationId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+    }
+  }
+}

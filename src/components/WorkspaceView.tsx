@@ -1,4 +1,5 @@
 import { Landmark, Wallet } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setBankerTab } from '../store/slices/uiSlice';
 import { BankerTabView } from './BankerTabView';
@@ -22,19 +23,24 @@ export function WorkspaceView() {
       <div
         role="tablist"
         aria-label="Banker workspace tabs"
-        className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/75 rounded-2xl max-w-sm"
+        className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/75 rounded-2xl max-w-sm relative"
       >
         <button
           type="button"
           role="tab"
           aria-selected={bankerTab === 'banker'}
           onClick={() => dispatch(setBankerTab('banker'))}
-          className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
-            bankerTab === 'banker'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
+          className={`relative min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap z-10 ${
+            bankerTab === 'banker' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
+          {bankerTab === 'banker' && (
+            <motion.span
+              layoutId="banker-tab-pill"
+              transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+              className="absolute inset-0 rounded-xl bg-emerald-600 shadow-sm -z-10"
+            />
+          )}
           <Landmark size={17} />
           Banker
         </button>
@@ -43,18 +49,33 @@ export function WorkspaceView() {
           role="tab"
           aria-selected={bankerTab === 'money'}
           onClick={() => dispatch(setBankerTab('money'))}
-          className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
-            bankerTab === 'money'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
+          className={`relative min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap z-10 ${
+            bankerTab === 'money' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
+          {bankerTab === 'money' && (
+            <motion.span
+              layoutId="banker-tab-pill"
+              transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+              className="absolute inset-0 rounded-xl bg-blue-600 shadow-sm -z-10"
+            />
+          )}
           <Wallet size={17} />
           Money
         </button>
       </div>
 
-      {bankerTab === 'banker' ? <BankerTabView /> : <MoneyTabView />}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={bankerTab}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        >
+          {bankerTab === 'banker' ? <BankerTabView /> : <MoneyTabView />}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
