@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -255,7 +256,7 @@ class FirebaseRoomService {
     const handleSubError = async (err: unknown, path: string, op: OperationType) => {
       if (this.activeRoomCode !== cleanedCode) return;
       try {
-        const roomSnap = await getDoc(doc(db, 'rooms', cleanedCode));
+        const roomSnap = await getDocFromServer(doc(db, 'rooms', cleanedCode));
         if (!roomSnap.exists()) {
           this.disconnectLocal('This room was deleted and cleared.');
           return;
@@ -278,12 +279,14 @@ class FirebaseRoomService {
       (snap) => {
         if (this.activeRoomCode !== cleanedCode) return;
         if (!snap.exists()) {
+          if (snap.metadata.fromCache) return;
           this.disconnectLocal('This room was deleted and cleared.');
           return;
         }
         const data = snap.data();
         const members: string[] = Array.isArray(data.memberUids) ? data.memberUids : [];
         if (!members.includes(uid)) {
+          if (snap.metadata.fromCache) return;
           this.disconnectLocal('You are no longer a member of this room.');
           return;
         }
