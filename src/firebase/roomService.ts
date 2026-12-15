@@ -375,7 +375,7 @@ class FirebaseRoomService {
 
     // 3. Transactions listener
     const txPath = `rooms/${cleanedCode}/transactions`;
-    const txQ = query(collection(db, txPath), orderBy('createdAt', 'desc'), limit(150));
+    const txQ = query(collection(db, txPath), orderBy('createdAt', 'desc'), limit(500));
     const unsubTx = onSnapshot(
       txQ,
       (snap) => {
