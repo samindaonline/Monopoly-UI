@@ -1,6 +1,6 @@
 import { ArrowRight, Landmark, Send } from 'lucide-react';
-import { motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
 import { formatMoney } from '../utils/format';
@@ -13,11 +13,44 @@ export function MoneyTabView() {
   const currency = room.settings?.currencySymbol || '$';
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
   const otherPlayers = room.players.filter((p) => p.id !== room.currentPlayerId);
+  const myBalance = currentPlayer?.balance ?? 0;
 
   const [recipientId, setRecipientId] = useState<string>('BANK');
   const [amountInput, setAmountInput] = useState<string>('50');
   const [noteInput, setNoteInput] = useState<string>('');
   const [sending, setSending] = useState(false);
+
+  const prevPlayerIdRef = useRef<string | null>(null);
+  const prevBalanceRef = useRef<number | null>(null);
+  const [balancePulse, setBalancePulse] = useState<{
+    key: number;
+    delta: number;
+    active: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!currentPlayer || currentPlayer.balance === undefined) return;
+    if (prevPlayerIdRef.current !== currentPlayer.id) {
+      prevPlayerIdRef.current = currentPlayer.id;
+      prevBalanceRef.current = currentPlayer.balance;
+      setBalancePulse(null);
+      return;
+    }
+    const prev = prevBalanceRef.current;
+    if (prev !== null && prev !== currentPlayer.balance) {
+      const delta = currentPlayer.balance - prev;
+      setBalancePulse({ key: Date.now(), delta, active: true });
+    }
+    prevBalanceRef.current = currentPlayer.balance;
+  }, [currentPlayer]);
+
+  useEffect(() => {
+    if (!balancePulse?.active) return;
+    const timer = window.setTimeout(() => {
+      setBalancePulse((curr) => (curr ? { ...curr, active: false } : null));
+    }, 1150);
+    return () => window.clearTimeout(timer);
+  }, [balancePulse?.active, balancePulse?.key]);
 
   useEffect(() => {
     if (recipientId !== 'BANK' && !otherPlayers.some((p) => p.id === recipientId)) {
@@ -27,7 +60,6 @@ export function MoneyTabView() {
 
   if (!currentPlayer) return null;
 
-  const myBalance = currentPlayer.balance ?? 0;
   const parsedAmount = Math.round(Number(amountInput) || 0);
   const canSend =
     !sending &&
@@ -71,10 +103,27 @@ export function MoneyTabView() {
         {/* Solid Matte Credit Card & Balance */}
         <motion.section
           initial={{ opacity: 0, y: 10, scale: 0.985 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          animate={{
+            opacity: 1,
+            y: 0,
+            scale: balancePulse?.active
+              ? balancePulse.delta > 0
+                ? [1, 1.018, 1]
+                : [1, 0.986, 1]
+              : 1,
+            borderColor: balancePulse?.active
+              ? balancePulse.delta > 0
+                ? ['#1E293B', '#10B981', '#1E293B']
+                : ['#1E293B', '#F43F5E', '#1E293B']
+              : '#1E293B',
+          }}
+          transition={
+            balancePulse?.active
+              ? { duration: 0.65, ease: [0.16, 1, 0.3, 1] }
+              : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
+          }
           aria-label="Player account card"
-          className="bg-[#0F172A] text-white rounded-2xl border border-slate-800 shadow-[0_14px_30px_-10px_rgba(15,23,42,0.28)] p-5 sm:p-6 flex flex-col justify-between gap-6"
+          className="bg-[#0F172A] text-white rounded-2xl border shadow-[0_14px_30px_-10px_rgba(15,23,42,0.28)] p-5 sm:p-6 flex flex-col justify-between gap-6"
         >
           {/* Card Header: EMV Chip + Contactless + Brand */}
           <div className="flex items-center justify-between gap-3">
@@ -127,13 +176,48 @@ export function MoneyTabView() {
 
           {/* Balance Readout */}
           <div>
-            <p className="text-xs font-medium text-slate-400">Available Balance</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-slate-400">Available Balance</p>
+              <AnimatePresence mode="popLayout">
+                {balancePulse?.active && (
+                  <motion.span
+                    key={balancePulse.key}
+                    initial={{ opacity: 0, y: balancePulse.delta > 0 ? 6 : -6, scale: 0.82 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.9 }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+                    className={`font-num text-xs font-bold ${
+                      balancePulse.delta > 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {balancePulse.delta > 0 ? '+' : '-'}
+                    {formatMoney(Math.abs(balancePulse.delta), currency)}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </div>
             <motion.p
-              key={myBalance}
-              initial={{ opacity: 0.75, y: 2 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
-              className="font-num text-3xl sm:text-4xl font-bold tracking-tight text-white mt-0.5"
+              key={balancePulse?.key ?? 'steady'}
+              initial={
+                balancePulse
+                  ? {
+                      scale: balancePulse.delta > 0 ? 1.14 : 0.9,
+                      y: balancePulse.delta > 0 ? -4 : 4,
+                      color: balancePulse.delta > 0 ? '#34D399' : '#FB7185',
+                    }
+                  : false
+              }
+              animate={{
+                scale: 1,
+                y: 0,
+                color: '#FFFFFF',
+              }}
+              transition={{
+                scale: { type: 'spring', stiffness: 420, damping: 18, mass: 0.8 },
+                y: { type: 'spring', stiffness: 420, damping: 20, mass: 0.8 },
+                color: { duration: 0.75, ease: 'easeOut' },
+              }}
+              className="origin-left font-num text-3xl sm:text-4xl font-bold tracking-tight text-white mt-0.5 inline-block"
             >
               {formatMoney(myBalance, currency)}
             </motion.p>

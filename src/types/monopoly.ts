@@ -149,5 +149,12 @@ export interface SessionCredentials {
   playerId: string;
 }
 
-export type SidebarView = 'workspace' | 'history' | 'agreements' | 'loans' | 'economy';
+export type SidebarView =
+  | 'workspace'
+  | 'bank'
+  | 'history'
+  | 'agreements'
+  | 'loans'
+  | 'economy'
+  | 'settings';
 export type BankerTab = 'banker' | 'money';

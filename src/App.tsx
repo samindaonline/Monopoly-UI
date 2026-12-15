@@ -4,23 +4,31 @@ import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { AgreementsView } from './components/AgreementsView';
 import { AppShell } from './components/AppShell';
+import { BankerTabView } from './components/BankerTabView';
 import { EconomicStatsView } from './components/EconomicStatsPanel';
 import { LoansView } from './components/LoansView';
 import { LobbyView } from './components/LobbyView';
+import { MoneyTabView } from './components/MoneyTabView';
 import {
   NotificationSidebar,
   NotificationToastStack,
 } from './components/NotificationSidebar';
+import { SettingsView } from './components/SettingsView';
 import { TransactionHistoryView } from './components/TransactionHistoryView';
-import { WorkspaceView } from './components/WorkspaceView';
 import { auth, googleProvider, testConnection } from './firebase/client';
 import { roomService } from './firebase/roomService';
-import { useAppSelector } from './store';
+import { useAppDispatch, useAppSelector } from './store';
+import { setActiveView } from './store/slices/uiSlice';
 
 export default function App() {
+  const dispatch = useAppDispatch();
   const roomCode = useAppSelector((s) => s.room.code);
-  const playersCount = useAppSelector((s) => s.room.players.length);
+  const players = useAppSelector((s) => s.room.players);
+  const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
+  const playersCount = players.length;
   const activeView = useAppSelector((s) => s.ui.activeView);
+  const currentPlayer = players.find((p) => p.id === currentPlayerId) || null;
+  const isBanker = Boolean(currentPlayer?.isBanker);
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -57,6 +65,12 @@ export default function App() {
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (playersCount > 0 && !isBanker && (activeView === 'bank' || activeView === 'settings')) {
+      dispatch(setActiveView('workspace'));
+    }
+  }, [activeView, dispatch, isBanker, playersCount]);
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
@@ -183,6 +197,10 @@ export default function App() {
 
   const renderView = () => {
     switch (activeView) {
+      case 'bank':
+        return isBanker ? <BankerTabView /> : <MoneyTabView />;
+      case 'settings':
+        return isBanker ? <SettingsView /> : <MoneyTabView />;
       case 'history':
         return <TransactionHistoryView />;
       case 'agreements':
@@ -193,7 +211,7 @@ export default function App() {
         return <EconomicStatsView />;
       case 'workspace':
       default:
-        return <WorkspaceView />;
+        return <MoneyTabView />;
     }
   };
 

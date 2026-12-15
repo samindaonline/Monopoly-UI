@@ -6,12 +6,12 @@ import {
   HandCoins,
   History,
   Landmark,
-  LayoutDashboard,
   LogOut,
   Menu,
+  Settings2,
   Share2,
-  Trash2,
   TrendingUp,
+  Wallet,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -33,19 +33,23 @@ interface AppShellProps {
 }
 
 const NAV_ACCENTS: Record<SidebarView, string> = {
-  workspace: 'bg-emerald-600',
-  history: 'bg-blue-600',
+  workspace: 'bg-blue-600',
+  bank: 'bg-emerald-600',
+  history: 'bg-indigo-600',
   agreements: 'bg-violet-600',
   loans: 'bg-amber-500',
   economy: 'bg-teal-600',
+  settings: 'bg-slate-800',
 };
 
 const MOBILE_ACTIVE_TEXT: Record<SidebarView, string> = {
-  workspace: 'text-emerald-600',
-  history: 'text-blue-600',
+  workspace: 'text-blue-600',
+  bank: 'text-emerald-600',
+  history: 'text-indigo-600',
   agreements: 'text-violet-600',
   loans: 'text-amber-600',
   economy: 'text-teal-600',
+  settings: 'text-slate-900',
 };
 
 export function AppShell({ children }: AppShellProps) {
@@ -58,13 +62,9 @@ export function AppShell({ children }: AppShellProps) {
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [deletingRoom, setDeletingRoom] = useState(false);
 
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
-  const canDeleteRoom =
-    Boolean(room.currentPlayerId) &&
-    (room.currentPlayerId === room.bankerId || room.currentPlayerId === room.ownerUid);
+  const isBanker = Boolean(currentPlayer?.isBanker);
   const currency = room.settings?.currencySymbol || '$';
   const unreadCount = notifications.items.filter(
     (n) => !notifications.readIds.includes(n.id)
@@ -77,15 +77,25 @@ export function AppShell({ children }: AppShellProps) {
     id: SidebarView;
     label: string;
     mobileLabel: string;
-    icon: typeof LayoutDashboard;
+    icon: typeof Wallet;
     badgeCount?: number;
   }> = [
     {
       id: 'workspace',
-      label: currentPlayer?.isBanker ? 'Banker & Money' : 'Money',
-      mobileLabel: 'Play',
-      icon: LayoutDashboard,
+      label: 'Money',
+      mobileLabel: 'Money',
+      icon: Wallet,
     },
+    ...(isBanker
+      ? [
+          {
+            id: 'bank' as const,
+            label: 'Bank',
+            mobileLabel: 'Bank',
+            icon: Landmark,
+          },
+        ]
+      : []),
     {
       id: 'history',
       label: 'Transaction History',
@@ -112,7 +122,23 @@ export function AppShell({ children }: AppShellProps) {
       mobileLabel: 'Economy',
       icon: TrendingUp,
     },
+    ...(isBanker
+      ? [
+          {
+            id: 'settings' as const,
+            label: 'Settings',
+            mobileLabel: 'Settings',
+            icon: Settings2,
+          },
+        ]
+      : []),
   ];
+
+  const mobileBottomItems = isBanker
+    ? navItems.filter((item) =>
+        ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
+      )
+    : navItems;
 
   const handleCopyCode = async () => {
     if (!room.code) return;
@@ -139,16 +165,6 @@ export function AppShell({ children }: AppShellProps) {
 
   const handleLeaveRoom = () => {
     void roomService.leaveRoom();
-  };
-
-  const handleDeleteRoom = async () => {
-    setDeletingRoom(true);
-    try {
-      await roomService.deleteRoomAndClearStore();
-      setDeleteConfirmOpen(false);
-    } finally {
-      setDeletingRoom(false);
-    }
   };
 
   const renderSidebarContent = (isMobile = false) => (
@@ -285,20 +301,6 @@ export function AppShell({ children }: AppShellProps) {
           <LogOut size={16} />
           Leave Room
         </button>
-
-        {canDeleteRoom && (
-          <button
-            type="button"
-            onClick={() => {
-              dispatch(toggleMobileSidebar(false));
-              setDeleteConfirmOpen(true);
-            }}
-            className="w-full min-h-[42px] px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-50 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-          >
-            <Trash2 size={16} />
-            Delete Room &amp; Clear
-          </button>
-        )}
       </div>
     </div>
   );
@@ -430,7 +432,7 @@ export function AppShell({ children }: AppShellProps) {
         aria-label="Mobile navigation"
       >
         <div className="grid grid-cols-5 h-14">
-          {navItems.map((item) => {
+          {mobileBottomItems.map((item) => {
             const Icon = item.icon;
             const active = ui.activeView === item.id;
             return (
@@ -458,68 +460,6 @@ export function AppShell({ children }: AppShellProps) {
           })}
         </div>
       </nav>
-
-      {/* Delete Room & Clear Data Confirmation Modal */}
-      <AnimatePresence>
-        {deleteConfirmOpen && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
-              onClick={() => !deletingRoom && setDeleteConfirmOpen(false)}
-              aria-hidden="true"
-            />
-            <motion.div
-              initial={{ opacity: 0, y: 24, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 20, scale: 0.97 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4"
-            >
-              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
-              <div className="flex items-start gap-3">
-                <span className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0">
-                  <Trash2 size={20} />
-                </span>
-                <div>
-                  <h3 className="font-display font-bold text-lg text-slate-900">
-                    Delete Room &amp; Clear Data?
-                  </h3>
-                  <p className="text-sm text-slate-600 mt-1">
-                    This permanently deletes room{' '}
-                    <span className="font-mono font-bold text-slate-900">{room.code}</span> and all
-                    players, transactions, loans, and agreements from Firebase, and clears your local
-                    store.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={deletingRoom}
-                  onClick={() => setDeleteConfirmOpen(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-sm font-semibold text-slate-700 transition-colors"
-                >
-                  Cancel
-                </button>
-                <motion.button
-                  whileTap={{ scale: 0.98 }}
-                  type="button"
-                  disabled={deletingRoom}
-                  onClick={handleDeleteRoom}
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
-                >
-                  {deletingRoom ? 'Deleting...' : 'Delete Room & Clear'}
-                </motion.button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
