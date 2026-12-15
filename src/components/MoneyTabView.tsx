@@ -1,10 +1,12 @@
-import { ArrowRight, Landmark, Send } from 'lucide-react';
+import { ArrowRight, Landmark, QrCode, ScanLine, Send } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
 import { formatMoney } from '../utils/format';
 import { PlayerAvatar } from './PlayerAvatar';
+import { PlayerQrModal } from './PlayerQrModal';
+import { QrScanPayModal } from './QrScanPayModal';
 
 const QUICK_CHIPS = [10, 50, 100, 200, 500];
 
@@ -19,6 +21,8 @@ export function MoneyTabView() {
   const [amountInput, setAmountInput] = useState<string>('50');
   const [noteInput, setNoteInput] = useState<string>('');
   const [sending, setSending] = useState(false);
+  const [showMyQr, setShowMyQr] = useState(false);
+  const [showScanQr, setShowScanQr] = useState(false);
 
   const prevPlayerIdRef = useRef<string | null>(null);
   const prevBalanceRef = useRef<number | null>(null);
@@ -100,8 +104,11 @@ export function MoneyTabView() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <div className="lg:col-span-5 space-y-5">
-        {/* Solid Matte Credit Card & Balance */}
-        <motion.section
+        {/* Solid Matte Credit Card & Balance (Tap for Payment QR) */}
+        <motion.button
+          type="button"
+          onClick={() => setShowMyQr(true)}
+          whileTap={{ scale: 0.985 }}
           initial={{ opacity: 0, y: 10, scale: 0.985 }}
           animate={{
             opacity: 1,
@@ -122,8 +129,8 @@ export function MoneyTabView() {
               ? { duration: 0.65, ease: [0.16, 1, 0.3, 1] }
               : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
           }
-          aria-label="Player account card"
-          className="bg-[#0F172A] text-white rounded-2xl border shadow-[0_14px_30px_-10px_rgba(15,23,42,0.28)] p-5 sm:p-6 flex flex-col justify-between gap-6"
+          aria-label="Tap card to show your payment QR code"
+          className="w-full text-left cursor-pointer bg-[#0F172A] hover:bg-[#131E36] text-white rounded-2xl border shadow-[0_14px_30px_-10px_rgba(15,23,42,0.28)] p-5 sm:p-6 flex flex-col justify-between gap-6 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
         >
           {/* Card Header: EMV Chip + Contactless + Brand */}
           <div className="flex items-center justify-between gap-3">
@@ -239,18 +246,36 @@ export function MoneyTabView() {
               </p>
             </div>
 
-            <div className="flex items-center shrink-0" aria-hidden="true">
-              <span className="w-6 h-6 rounded-full bg-emerald-500" />
-              <span className="w-6 h-6 rounded-full bg-blue-500/90 -ml-2.5" />
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                <QrCode size={14} className="text-emerald-400" />
+                <span>Tap for QR</span>
+              </span>
+              <div className="flex items-center shrink-0" aria-hidden="true">
+                <span className="w-6 h-6 rounded-full bg-emerald-500" />
+                <span className="w-6 h-6 rounded-full bg-blue-500/90 -ml-2.5" />
+              </div>
             </div>
           </div>
-        </motion.section>
+        </motion.button>
 
         {/* Minimal Send Money Form */}
         <section className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5">
-          <h2 className="font-display font-bold text-base text-slate-900 mb-4">
-            Send Money
-          </h2>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h2 className="font-display font-bold text-base text-slate-900">
+              Send Money
+            </h2>
+            <motion.button
+              whileTap={{ scale: 0.95 }}
+              type="button"
+              onClick={() => setShowScanQr(true)}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+              aria-label="Scan player payment QR code"
+            >
+              <ScanLine size={16} />
+              <span>Scan QR</span>
+            </motion.button>
+          </div>
 
           <form onSubmit={handleTransfer} className="space-y-4">
             <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2">
@@ -434,6 +459,27 @@ export function MoneyTabView() {
           ))}
         </div>
       </section>
+
+      <PlayerQrModal
+        open={showMyQr}
+        onClose={() => setShowMyQr(false)}
+        roomCode={room.code || ''}
+        player={currentPlayer}
+      />
+
+      <QrScanPayModal
+        open={showScanQr}
+        onClose={() => setShowScanQr(false)}
+        roomCode={room.code || ''}
+        currency={currency}
+        currentPlayer={currentPlayer}
+        players={room.players}
+        initialAmount={amountInput}
+        onPaymentSuccess={(paidRecipientId) => {
+          setRecipientId(paidRecipientId);
+          setNoteInput('');
+        }}
+      />
     </div>
   );
 }
