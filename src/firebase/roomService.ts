@@ -690,10 +690,11 @@ class FirebaseRoomService {
         }
         const roomData = roomSnap.data();
         const members: string[] = Array.isArray(roomData.memberUids) ? roomData.memberUids : [];
-        const existingPlayerSnap = await tx.get(playerRef);
-
-        if (members.includes(uid) && existingPlayerSnap.exists()) {
-          return;
+        if (members.includes(uid)) {
+          const existingPlayerSnap = await tx.get(playerRef);
+          if (existingPlayerSnap.exists()) {
+            return;
+          }
         }
 
         if (members.length >= 16) {

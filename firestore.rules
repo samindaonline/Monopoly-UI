@@ -221,7 +221,8 @@ service cloud.firestore {
 
       // Players subcollection
       match /players/{playerId} {
-        allow get, list: if isVerified() && isRoomMember(roomCode);
+        allow get: if isVerified() && (isRoomMember(roomCode) || playerId == request.auth.uid);
+        allow list: if isVerified() && isRoomMember(roomCode);
 
         allow create: if isVerified()
           && isValidId(playerId)
