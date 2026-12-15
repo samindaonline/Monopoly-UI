@@ -65,6 +65,17 @@ export interface Loan {
 export type AgreementStatus = 'pending' | 'active' | 'settled' | 'declined' | 'voided';
 export type AgreementCashDirection = 'proposer_pays' | 'counterparty_pays' | 'none';
 
+export interface AgreementClause {
+  id: string;
+  label: string;
+  providerId: string;
+  providerName: string;
+  beneficiaryId: string;
+  beneficiaryName: string;
+  totalUses: number; // Finite number of free uses (1..100)
+  usedCount: number;
+}
+
 export interface Agreement {
   id: string;
   proposerId: string;
@@ -73,6 +84,9 @@ export interface Agreement {
   counterpartyName: string;
   title: string;
   terms: string;
+  clauses: AgreementClause[];
+  pendingApprovalBy?: string;
+  cancelRequestedBy?: string;
   cashTransferAmount: number;
   cashDirection: AgreementCashDirection;
   settleOnAccept: boolean;

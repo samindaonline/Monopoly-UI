@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
+import { ModernSelect } from './ModernSelect';
 
 export function SettingsView() {
   const room = useAppSelector((s) => s.room);
@@ -113,17 +114,19 @@ export function SettingsView() {
               >
                 Currency
               </label>
-              <select
+              <ModernSelect
                 id="settings-currency"
+                accent="emerald"
+                sheetTitle="Select Currency"
                 value={currencySymbol}
-                onChange={(e) => setCurrencySymbol(e.target.value)}
-                className="w-full min-h-[46px] px-3 py-2 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
-              >
-                <option value="$">$ (USD)</option>
-                <option value="£">£ (GBP)</option>
-                <option value="€">€ (EUR)</option>
-                <option value="M">M (Monopoly)</option>
-              </select>
+                onChange={setCurrencySymbol}
+                options={[
+                  { value: '$', label: 'US Dollar', triggerLabel: 'USD', badge: '$' },
+                  { value: '£', label: 'British Pound', triggerLabel: 'GBP', badge: '£' },
+                  { value: '€', label: 'Euro', triggerLabel: 'EUR', badge: '€' },
+                  { value: 'M', label: 'Monopoly Cash', triggerLabel: 'M', badge: 'M' },
+                ]}
+              />
             </div>
 
             <div>
@@ -252,7 +255,7 @@ export function SettingsView() {
           whileTap={{ scale: 0.97 }}
           type="button"
           onClick={() => setConfirmDeleteOpen(true)}
-          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+          className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
         >
           <Trash2 size={16} />
           Delete Room &amp; Clear
@@ -277,7 +280,7 @@ export function SettingsView() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4"
+              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 pb-6 sm:p-6 pb-safe space-y-4"
             >
               <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
               <div className="flex items-start gap-3">

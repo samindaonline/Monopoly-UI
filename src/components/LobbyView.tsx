@@ -5,6 +5,8 @@ import {
   Landmark,
   LogOut,
   SlidersHorizontal,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
@@ -12,7 +14,10 @@ import { auth } from '../firebase/client';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setRoomError } from '../store/slices/roomSlice';
+import { toggleSoundEnabled } from '../store/slices/uiSlice';
 import type { RoomSummary } from '../types/monopoly';
+import { playSoundToggleConfirm } from '../utils/soundEffects';
+import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface LobbyViewProps {
@@ -22,6 +27,7 @@ interface LobbyViewProps {
 export function LobbyView({ user }: LobbyViewProps) {
   const dispatch = useAppDispatch();
   const roomError = useAppSelector((s) => s.room.error);
+  const soundEnabled = useAppSelector((s) => s.ui.soundEnabled);
 
   const defaultDisplayName = (user.displayName || user.email?.split('@')[0] || '').slice(0, 28);
 
@@ -163,7 +169,7 @@ export function LobbyView({ user }: LobbyViewProps) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <PlayerAvatar
               name={user.displayName || user.email || 'Player'}
               color="#059669"
@@ -179,8 +185,21 @@ export function LobbyView({ user }: LobbyViewProps) {
             </span>
             <button
               type="button"
+              onClick={() => {
+                const next = !soundEnabled;
+                dispatch(toggleSoundEnabled(next));
+                if (next) playSoundToggleConfirm();
+              }}
+              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 transition-colors shrink-0"
+              aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+              title={soundEnabled ? 'Sounds On' : 'Sounds Muted'}
+            >
+              {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            </button>
+            <button
+              type="button"
               onClick={handleSignOut}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut size={14} />
               Sign out
@@ -333,7 +352,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                           />
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
                             <label
                               className="block text-xs font-semibold text-slate-500 mb-1"
@@ -341,17 +360,19 @@ export function LobbyView({ user }: LobbyViewProps) {
                             >
                               Currency
                             </label>
-                            <select
+                            <ModernSelect
                               id="currency-select"
+                              accent="emerald"
+                              sheetTitle="Select Currency"
                               value={currencySymbol}
-                              onChange={(e) => setCurrencySymbol(e.target.value)}
-                              className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                            >
-                              <option value="$">$</option>
-                              <option value="£">£</option>
-                              <option value="€">€</option>
-                              <option value="M">M</option>
-                            </select>
+                              onChange={setCurrencySymbol}
+                              options={[
+                                { value: '$', label: 'US Dollar', triggerLabel: 'USD', badge: '$' },
+                                { value: '£', label: 'British Pound', triggerLabel: 'GBP', badge: '£' },
+                                { value: '€', label: 'Euro', triggerLabel: 'EUR', badge: '€' },
+                                { value: 'M', label: 'Monopoly Cash', triggerLabel: 'M', badge: 'M' },
+                              ]}
+                            />
                           </div>
 
                           <div>
@@ -525,7 +546,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                   key={r.code}
                   type="button"
                   onClick={() => roomService.subscribeToRoom(r.code)}
-                  className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors"
+                  className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors"
                 >
                   <div className="min-w-0">
                     <p className="font-semibold text-sm text-slate-900 truncate">{r.name}</p>

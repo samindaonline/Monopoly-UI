@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { BankerTab, SidebarView } from '../../types/monopoly';
+import { isSoundEnabled, setSoundEnabledPref } from '../../utils/soundEffects';
 import { clearRoomState } from '../actions';
 
 export interface UiSliceState {
@@ -8,6 +9,7 @@ export interface UiSliceState {
   notificationSidebarOpen: boolean;
   mobileSidebarOpen: boolean;
   actionBannerError: string | null;
+  soundEnabled: boolean;
 }
 
 const initialState: UiSliceState = {
@@ -16,6 +18,7 @@ const initialState: UiSliceState = {
   notificationSidebarOpen: false,
   mobileSidebarOpen: false,
   actionBannerError: null,
+  soundEnabled: isSoundEnabled(),
 };
 
 const uiSlice = createSlice({
@@ -46,9 +49,17 @@ const uiSlice = createSlice({
     setActionBannerError(state, action: PayloadAction<string | null>) {
       state.actionBannerError = action.payload;
     },
+    toggleSoundEnabled(state, action: PayloadAction<boolean | undefined>) {
+      const next = action.payload !== undefined ? action.payload : !state.soundEnabled;
+      state.soundEnabled = next;
+      setSoundEnabledPref(next);
+    },
   },
   extraReducers: (builder) => {
-    builder.addCase(clearRoomState, () => initialState);
+    builder.addCase(clearRoomState, (state) => ({
+      ...initialState,
+      soundEnabled: state.soundEnabled,
+    }));
   },
 });
 
@@ -58,5 +69,6 @@ export const {
   toggleNotificationSidebar,
   toggleMobileSidebar,
   setActionBannerError,
+  toggleSoundEnabled,
 } = uiSlice.actions;
 export default uiSlice.reducer;

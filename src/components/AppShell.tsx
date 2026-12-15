@@ -11,6 +11,8 @@ import {
   Settings2,
   Share2,
   TrendingUp,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
@@ -23,9 +25,11 @@ import {
   setActiveView,
   toggleMobileSidebar,
   toggleNotificationSidebar,
+  toggleSoundEnabled,
 } from '../store/slices/uiSlice';
 import type { SidebarView } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
+import { playSoundToggleConfirm } from '../utils/soundEffects';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface AppShellProps {
@@ -140,6 +144,14 @@ export function AppShell({ children }: AppShellProps) {
       )
     : navItems;
 
+  const handleToggleSound = () => {
+    const next = !ui.soundEnabled;
+    dispatch(toggleSoundEnabled(next));
+    if (next) {
+      playSoundToggleConfirm();
+    }
+  };
+
   const handleCopyCode = async () => {
     if (!room.code) return;
     try {
@@ -182,7 +194,7 @@ export function AppShell({ children }: AppShellProps) {
         <button
           type="button"
           onClick={() => dispatch(toggleMobileSidebar(false))}
-          className="lg:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+          className="md:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
           aria-label="Close navigation menu"
         >
           <X size={20} />
@@ -200,7 +212,7 @@ export function AppShell({ children }: AppShellProps) {
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xl font-bold tracking-widest text-slate-900 tabular-nums">
+          <span className="font-mono text-lg lg:text-xl font-bold tracking-widest text-slate-900 tabular-nums">
             {room.code}
           </span>
           <div className="flex items-center gap-1">
@@ -208,7 +220,7 @@ export function AppShell({ children }: AppShellProps) {
               whileTap={{ scale: 0.94 }}
               type="button"
               onClick={handleCopyCode}
-              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+              className="min-w-[44px] min-h-[44px] md:min-w-[40px] md:min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
               title="Copy room code"
               aria-label="Copy room code"
             >
@@ -218,7 +230,7 @@ export function AppShell({ children }: AppShellProps) {
               whileTap={{ scale: 0.94 }}
               type="button"
               onClick={handleCopyInviteLink}
-              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+              className="min-w-[44px] min-h-[44px] md:min-w-[40px] md:min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
               title="Copy invite link"
               aria-label="Copy invite link"
             >
@@ -267,8 +279,8 @@ export function AppShell({ children }: AppShellProps) {
         })}
       </nav>
 
-      {/* Current Seat, Leave & Delete Room Actions */}
-      <div className="p-3 border-t border-slate-100 space-y-1.5">
+      {/* Current Seat & Leave Room Actions */}
+      <div className="p-3 border-t border-slate-100 space-y-1.5 pb-safe">
         {currentPlayer && (
           <div className="px-2.5 py-2 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -296,7 +308,7 @@ export function AppShell({ children }: AppShellProps) {
         <button
           type="button"
           onClick={handleLeaveRoom}
-          className="w-full min-h-[42px] px-3 py-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full min-h-[44px] px-3 py-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
         >
           <LogOut size={16} />
           Leave Room
@@ -310,15 +322,15 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex">
-      {/* Desktop Permanent Sidebar */}
-      <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">
+      {/* Tablet & Desktop Permanent Sidebar */}
+      <aside className="hidden md:block md:w-56 lg:w-64 shrink-0 sticky top-0 h-screen">
         {renderSidebarContent(false)}
       </aside>
 
       {/* Mobile Animated Slide-Out Left Drawer */}
       <AnimatePresence>
         {ui.mobileSidebarOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 z-50 md:hidden flex">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -344,12 +356,12 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-30 h-12 lg:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="sticky top-0 z-30 h-12 md:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => dispatch(toggleMobileSidebar(true))}
-              className="lg:hidden min-w-[44px] min-h-[44px] -ml-1.5 inline-flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 shrink-0"
+              className="md:hidden min-w-[44px] min-h-[44px] -ml-1.5 inline-flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 shrink-0"
               aria-label="Open menu and room info"
             >
               <Menu size={20} />
@@ -365,12 +377,27 @@ export function AppShell({ children }: AppShellProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {currentPlayer && (
-              <span className="font-num text-base sm:text-lg font-bold text-emerald-600">
+              <span className="font-num text-sm sm:text-lg font-bold text-emerald-600">
                 {formatMoney(currentPlayer.balance ?? 0, currency)}
               </span>
             )}
+
+            <motion.button
+              whileTap={{ scale: 0.94 }}
+              type="button"
+              onClick={handleToggleSound}
+              className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl transition-colors ${
+                ui.soundEnabled
+                  ? 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-700'
+                  : 'bg-slate-100/60 hover:bg-slate-200/70 text-slate-400'
+              }`}
+              aria-label={ui.soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+              title={ui.soundEnabled ? 'Sounds On' : 'Sounds Muted'}
+            >
+              {ui.soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            </motion.button>
 
             <motion.button
               whileTap={{ scale: 0.94 }}
@@ -411,7 +438,7 @@ export function AppShell({ children }: AppShellProps) {
               <button
                 type="button"
                 onClick={() => dispatch(setActionBannerError(null))}
-                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg hover:bg-rose-100 shrink-0"
+                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg hover:bg-rose-100 shrink-0"
                 aria-label="Dismiss error"
               >
                 <X size={16} />
@@ -421,14 +448,14 @@ export function AppShell({ children }: AppShellProps) {
         </AnimatePresence>
 
         {/* Scrollable Workspace Content */}
-        <main className="flex-1 px-3 sm:px-6 py-4 sm:py-6 pb-20 lg:pb-8 max-w-5xl w-full mx-auto">
+        <main className="flex-1 px-3 sm:px-5 lg:px-6 py-4 sm:py-6 pb-20 md:pb-8 max-w-5xl w-full mx-auto">
           {children}
         </main>
       </div>
 
-      {/* Mobile Bottom Thumb-Zone Navigation Bar */}
+      {/* Mobile Bottom Thumb-Zone Navigation Bar (< 768px only) */}
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/80 pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/80 pb-safe"
         aria-label="Mobile navigation"
       >
         <div className="grid grid-cols-5 h-14">

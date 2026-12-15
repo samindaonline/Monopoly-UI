@@ -66,7 +66,7 @@ export function NotificationSidebar() {
                   <button
                     type="button"
                     onClick={() => dispatch(markAllNotificationsRead())}
-                    className="min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-600 hover:bg-emerald-50 inline-flex items-center gap-1 whitespace-nowrap"
+                    className="min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-600 hover:bg-emerald-50 inline-flex items-center gap-1 whitespace-nowrap"
                   >
                     <CheckCheck size={15} />
                     Mark read
@@ -83,7 +83,7 @@ export function NotificationSidebar() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 pb-safe">
               {items.length === 0 ? (
                 <div className="p-8 text-center space-y-2">
                   <Bell size={28} className="mx-auto text-slate-300" />
@@ -175,7 +175,7 @@ export function NotificationToastStack() {
   return (
     <div
       aria-live="polite"
-      className="fixed top-14 lg:top-16 right-3 left-3 sm:left-auto sm:right-6 sm:w-96 z-40 space-y-2 pointer-events-none"
+      className="fixed top-14 md:top-16 right-3 left-3 sm:left-auto sm:right-6 sm:w-96 z-40 space-y-2 pointer-events-none"
     >
       <AnimatePresence initial={false}>
         {toasts.map((toast) => {

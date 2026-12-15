@@ -253,7 +253,7 @@ export function MoneyTabView() {
           </h2>
 
           <form onSubmit={handleTransfer} className="space-y-4">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2">
               <motion.button
                 whileTap={{ scale: 0.97 }}
                 type="button"
@@ -315,7 +315,7 @@ export function MoneyTabView() {
                 <button
                   type="button"
                   onClick={() => setAmountInput('0')}
-                  className="text-xs font-semibold text-slate-400 hover:text-slate-700 px-1"
+                  className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors"
                 >
                   Clear
                 </button>
@@ -330,14 +330,14 @@ export function MoneyTabView() {
                 className="w-full min-h-[50px] px-4 py-2.5 text-2xl font-num font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600"
                 required
               />
-              <div className="grid grid-cols-5 gap-1.5 mt-2">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-2.5">
                 {QUICK_CHIPS.map((amt) => (
                   <motion.button
                     whileTap={{ scale: 0.94 }}
                     key={amt}
                     type="button"
                     onClick={() => handleQuickAdd(amt)}
-                    className="min-h-[40px] rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 font-num text-xs font-bold text-slate-700 transition-colors"
+                    className="min-h-[44px] rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 font-num text-xs font-bold text-slate-700 transition-colors"
                   >
                     +{currency}
                     {amt}
@@ -423,10 +423,10 @@ export function MoneyTabView() {
                     whileTap={{ scale: 0.95 }}
                     type="button"
                     onClick={() => setRecipientId(p.id)}
-                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 inline-flex items-center gap-1 transition-colors"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs sm:text-sm font-semibold text-blue-700 inline-flex items-center gap-1.5 transition-colors"
                   >
                     Pay
-                    <ArrowRight size={13} />
+                    <ArrowRight size={14} />
                   </motion.button>
                 )}
               </div>

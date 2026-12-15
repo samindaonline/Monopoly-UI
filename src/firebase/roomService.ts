@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocFromServer,
@@ -39,6 +40,7 @@ import {
   PLAYER_AVATAR_COLORS,
   type Agreement,
   type AgreementCashDirection,
+  type AgreementClause,
   type Loan,
   type NotificationCategory,
   type Player,
@@ -49,6 +51,7 @@ import {
   type Transaction,
   type TransactionType,
 } from '../types/monopoly';
+import { playNotificationTone } from '../utils/soundEffects';
 import { auth, db, handleFirestoreError, OperationType } from './client';
 
 const SESSION_KEY = 'monovault_session_v2';
@@ -91,6 +94,27 @@ function getGooglePhotoUrl(): string | undefined {
     return raw;
   }
   return undefined;
+}
+
+function normalizeAgreementClauses(raw: unknown): AgreementClause[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((c) => {
+      const totalUses = Math.max(1, Math.min(100, Math.round(Number(c.totalUses ?? 1) || 1)));
+      const usedCount = Math.max(0, Math.min(totalUses, Math.round(Number(c.usedCount ?? 0))));
+      return {
+        id: String(c.id || createSafeId('cls')),
+        label: String(c.label || ''),
+        providerId: String(c.providerId || ''),
+        providerName: String(c.providerName || ''),
+        beneficiaryId: String(c.beneficiaryId || ''),
+        beneficiaryName: String(c.beneficiaryName || ''),
+        totalUses,
+        usedCount,
+      };
+    })
+    .filter((c) => c.label.length > 0 && c.providerId && c.beneficiaryId);
 }
 
 function buildNotificationDoc(params: {
@@ -430,6 +454,15 @@ class FirebaseRoomService {
             counterpartyName: String(data.counterpartyName || ''),
             title: String(data.title || ''),
             terms: String(data.terms || ''),
+            clauses: normalizeAgreementClauses(data.clauses),
+            pendingApprovalBy:
+              typeof data.pendingApprovalBy === 'string' && data.pendingApprovalBy
+                ? data.pendingApprovalBy
+                : String(data.counterpartyId || ''),
+            cancelRequestedBy:
+              typeof data.cancelRequestedBy === 'string' && data.cancelRequestedBy
+                ? data.cancelRequestedBy
+                : undefined,
             cashTransferAmount: Number(data.cashTransferAmount ?? 0),
             cashDirection: data.cashDirection as AgreementCashDirection,
             settleOnAccept: Boolean(data.settleOnAccept),
@@ -471,10 +504,11 @@ class FirebaseRoomService {
           for (const change of snap.docChanges()) {
             if (change.type === 'added') {
               const data = change.doc.data();
+              const category = data.category as NotificationCategory;
               store.dispatch(
                 pushToast({
                   id: String(data.id || change.doc.id),
-                  category: data.category as NotificationCategory,
+                  category,
                   title: String(data.title || ''),
                   message: String(data.message || ''),
                   amount: data.amount !== undefined ? Number(data.amount) : undefined,
@@ -482,6 +516,7 @@ class FirebaseRoomService {
                   createdAt: tsToMillis(data.createdAt),
                 })
               );
+              playNotificationTone(category);
             }
           }
         }
@@ -1622,22 +1657,40 @@ class FirebaseRoomService {
     counterpartyId: string;
     title: string;
     terms: string;
-    cashTransferAmount: number;
-    cashDirection: AgreementCashDirection;
-    settleOnAccept: boolean;
+    clauses?: Array<{
+      label: string;
+      providerRole: 'proposer' | 'counterparty';
+      totalUses: number;
+    }>;
+    cashTransferAmount?: number;
+    cashDirection?: AgreementCashDirection;
+    settleOnAccept?: boolean;
   }): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const title = params.title.trim().slice(0, 60);
       const terms = params.terms.trim().slice(0, 240);
-      if (!title || !terms) {
-        throw new GameRuleError('Agreement title and terms are required.');
+      const rawClauses = Array.isArray(params.clauses) ? params.clauses.slice(0, 10) : [];
+      const cleanClauses = rawClauses
+        .map((c) => ({
+          label: c.label.trim().slice(0, 80),
+          providerRole: c.providerRole,
+          totalUses: Math.max(1, Math.min(100, Math.round(Number(c.totalUses) || 1))),
+        }))
+        .filter((c) => c.label.length > 0);
+
+      if (!title) {
+        throw new GameRuleError('Agreement title is required.');
+      }
+      if (!terms && cleanClauses.length === 0) {
+        throw new GameRuleError('Add at least one property clause or note.');
       }
       if (!params.counterpartyId || params.counterpartyId === uid) {
         throw new GameRuleError('Select another player for the agreement.');
       }
 
-      const cashAmount = Math.max(0, Math.round(params.cashTransferAmount));
-      const direction: AgreementCashDirection = cashAmount > 0 ? params.cashDirection : 'none';
+      const cashAmount = Math.max(0, Math.round(params.cashTransferAmount ?? 0));
+      const direction: AgreementCashDirection =
+        cashAmount > 0 && params.cashDirection ? params.cashDirection : 'none';
 
       const proposerRef = doc(db, 'rooms', code, 'players', uid);
       const counterpartyRef = doc(db, 'rooms', code, 'players', params.counterpartyId);
@@ -1654,18 +1707,37 @@ class FirebaseRoomService {
         }
         const proposerData = proposerSnap.data();
         const counterpartyData = counterpartySnap.data();
+        const proposerName = String(proposerData.name).slice(0, 40);
+        const counterpartyId = String(counterpartyData.id);
+        const counterpartyName = String(counterpartyData.name).slice(0, 40);
+
+        const clauses: AgreementClause[] = cleanClauses.map((c) => {
+          const proposerGives = c.providerRole === 'proposer';
+          return {
+            id: createSafeId('cls'),
+            label: c.label,
+            providerId: proposerGives ? uid : counterpartyId,
+            providerName: proposerGives ? proposerName : counterpartyName,
+            beneficiaryId: proposerGives ? counterpartyId : uid,
+            beneficiaryName: proposerGives ? counterpartyName : proposerName,
+            totalUses: c.totalUses,
+            usedCount: 0,
+          };
+        });
 
         tx.set(agreementRef, {
           id: agreementId,
           proposerId: uid,
-          proposerName: String(proposerData.name),
-          counterpartyId: counterpartyData.id,
-          counterpartyName: String(counterpartyData.name),
+          proposerName,
+          counterpartyId,
+          counterpartyName,
           title,
           terms,
+          clauses,
+          pendingApprovalBy: counterpartyId,
           cashTransferAmount: cashAmount,
           cashDirection: direction,
-          settleOnAccept: cashAmount > 0 && params.settleOnAccept,
+          settleOnAccept: cashAmount > 0 && Boolean(params.settleOnAccept),
           cashSettled: false,
           status: 'pending',
           createdBy: uid,
@@ -1679,7 +1751,7 @@ class FirebaseRoomService {
             id: ntfId,
             category: 'agreement',
             title: 'New Deal Proposed',
-            message: `${proposerData.name} proposed "${title}" to ${counterpartyData.name}.`,
+            message: `${proposerName} proposed "${title}" to ${counterpartyName}.`,
             amount: cashAmount > 0 ? cashAmount : undefined,
             highlight: false,
             createdBy: uid,
@@ -1687,6 +1759,309 @@ class FirebaseRoomService {
         );
       });
     }, 'createAgreement');
+  }
+
+  public async addAgreementClause(params: {
+    agreementId: string;
+    label: string;
+    providerRole: 'proposer' | 'counterparty';
+    totalUses: number;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const label = params.label.trim().slice(0, 80);
+      if (!label) {
+        throw new GameRuleError('Enter a property or perk name for the clause.');
+      }
+      const totalUses = Math.max(1, Math.min(100, Math.round(Number(params.totalUses) || 1)));
+
+      const agreementRef = doc(db, 'rooms', code, 'agreements', params.agreementId);
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      await runTransaction(db, async (tx) => {
+        const agrSnap = await tx.get(agreementRef);
+        if (!agrSnap.exists()) {
+          throw new GameRuleError('Agreement not found.');
+        }
+        const agr = agrSnap.data();
+        if (agr.status !== 'pending') {
+          throw new GameRuleError('Only pending agreements can be edited.');
+        }
+        const proposerId = String(agr.proposerId);
+        const counterpartyId = String(agr.counterpartyId);
+        if (uid !== proposerId && uid !== counterpartyId) {
+          throw new GameRuleError('Only the two players in this agreement can add clauses.');
+        }
+
+        const existingClauses = normalizeAgreementClauses(agr.clauses);
+        if (existingClauses.length >= 10) {
+          throw new GameRuleError('Maximum of 10 clauses per agreement reached.');
+        }
+
+        const proposerName = String(agr.proposerName).slice(0, 40);
+        const counterpartyName = String(agr.counterpartyName).slice(0, 40);
+        const proposerGives = params.providerRole === 'proposer';
+        const newClause: AgreementClause = {
+          id: createSafeId('cls'),
+          label,
+          providerId: proposerGives ? proposerId : counterpartyId,
+          providerName: proposerGives ? proposerName : counterpartyName,
+          beneficiaryId: proposerGives ? counterpartyId : proposerId,
+          beneficiaryName: proposerGives ? counterpartyName : proposerName,
+          totalUses,
+          usedCount: 0,
+        };
+
+        const nextApprover = uid === proposerId ? counterpartyId : proposerId;
+        const actorName = uid === proposerId ? proposerName : counterpartyName;
+        const usesText = `${totalUses}x free`;
+
+        tx.update(agreementRef, {
+          clauses: [...existingClauses, newClause],
+          pendingApprovalBy: nextApprover,
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'agreement',
+            title: 'Clause Added to Deal',
+            message: `${actorName} added "${label}" (${usesText}) to "${agr.title}".`,
+            highlight: false,
+            createdBy: uid,
+          })
+        );
+      });
+    }, 'addAgreementClause');
+  }
+
+  public async markAgreementClauseUsed(params: {
+    agreementId: string;
+    clauseId: string;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const agreementRef = doc(db, 'rooms', code, 'agreements', params.agreementId);
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      await runTransaction(db, async (tx) => {
+        const agrSnap = await tx.get(agreementRef);
+        if (!agrSnap.exists()) {
+          throw new GameRuleError('Agreement not found.');
+        }
+        const agr = agrSnap.data();
+        if (agr.status !== 'active') {
+          throw new GameRuleError('Clauses can only be marked on active agreements.');
+        }
+
+        const clauses = normalizeAgreementClauses(agr.clauses);
+        const targetIndex = clauses.findIndex((c) => c.id === params.clauseId);
+        if (targetIndex === -1) {
+          throw new GameRuleError('Clause not found.');
+        }
+        const target = clauses[targetIndex];
+        if (target.providerId !== uid) {
+          throw new GameRuleError(`Only ${target.providerName} can mark this clause as used.`);
+        }
+        if (target.usedCount >= target.totalUses) {
+          throw new GameRuleError('All free uses for this clause have already been used.');
+        }
+
+        const nextUsed = target.usedCount + 1;
+        const nextClauses = clauses.map((c, idx) =>
+          idx === targetIndex ? { ...c, usedCount: nextUsed } : c
+        );
+
+        const cashPending =
+          Number(agr.cashTransferAmount ?? 0) > 0 && !Boolean(agr.cashSettled);
+        const allFiniteExhausted =
+          !cashPending &&
+          nextClauses.length > 0 &&
+          nextClauses.every((c) => c.usedCount >= c.totalUses);
+
+        tx.update(agreementRef, {
+          clauses: nextClauses,
+          status: allFiniteExhausted ? 'settled' : 'active',
+          updatedAt: serverTimestamp(),
+        });
+
+        const statusDetail = `${Math.max(0, target.totalUses - nextUsed)}/${target.totalUses} left`;
+
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'agreement',
+            title: allFiniteExhausted ? 'Agreement Completed' : 'Free Pass Used',
+            message: `${target.providerName} marked "${target.label}" used for ${target.beneficiaryName} (${statusDetail}).`,
+            highlight: false,
+            createdBy: uid,
+          })
+        );
+      });
+    }, 'markAgreementClauseUsed');
+  }
+
+  public async requestAgreementCancel(agreementId: string): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const agreementRef = doc(db, 'rooms', code, 'agreements', agreementId);
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      await runTransaction(db, async (tx) => {
+        const agrSnap = await tx.get(agreementRef);
+        if (!agrSnap.exists()) {
+          throw new GameRuleError('Agreement not found.');
+        }
+        const agr = agrSnap.data();
+        if (agr.status !== 'active') {
+          throw new GameRuleError('Only active agreements require cancellation agreement.');
+        }
+        const proposerId = String(agr.proposerId);
+        const counterpartyId = String(agr.counterpartyId);
+        if (uid !== proposerId && uid !== counterpartyId) {
+          throw new GameRuleError('Only the two players in this agreement can request cancellation.');
+        }
+
+        const existingRequester =
+          typeof agr.cancelRequestedBy === 'string' && agr.cancelRequestedBy
+            ? agr.cancelRequestedBy
+            : '';
+        if (existingRequester === uid) {
+          throw new GameRuleError('Waiting for the other player to agree to cancel.');
+        }
+
+        const actorName = uid === proposerId ? String(agr.proposerName) : String(agr.counterpartyName);
+        const otherName = uid === proposerId ? String(agr.counterpartyName) : String(agr.proposerName);
+
+        // If the other player had already requested cancellation, both players now agree -> void!
+        if (existingRequester && existingRequester !== uid) {
+          tx.update(agreementRef, {
+            status: 'voided',
+            cancelRequestedBy: deleteField(),
+            updatedAt: serverTimestamp(),
+          });
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'agreement',
+              title: 'Agreement Cancelled',
+              message: `Both players agreed to cancel "${agr.title}".`,
+              highlight: false,
+              createdBy: uid,
+            })
+          );
+          return;
+        }
+
+        tx.update(agreementRef, {
+          cancelRequestedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'agreement',
+            title: 'Cancel Requested',
+            message: `${actorName} asked to cancel "${agr.title}". Waiting for ${otherName} to agree.`,
+            highlight: false,
+            createdBy: uid,
+          })
+        );
+      });
+    }, 'requestAgreementCancel');
+  }
+
+  public async respondAgreementCancel(params: {
+    agreementId: string;
+    decision: 'agree' | 'keep' | 'withdraw';
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const agreementRef = doc(db, 'rooms', code, 'agreements', params.agreementId);
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      await runTransaction(db, async (tx) => {
+        const agrSnap = await tx.get(agreementRef);
+        if (!agrSnap.exists()) {
+          throw new GameRuleError('Agreement not found.');
+        }
+        const agr = agrSnap.data();
+        if (agr.status !== 'active') {
+          throw new GameRuleError('Agreement is no longer active.');
+        }
+        const proposerId = String(agr.proposerId);
+        const counterpartyId = String(agr.counterpartyId);
+        if (uid !== proposerId && uid !== counterpartyId) {
+          throw new GameRuleError('Only the two players in this agreement can respond.');
+        }
+        const requester =
+          typeof agr.cancelRequestedBy === 'string' && agr.cancelRequestedBy
+            ? agr.cancelRequestedBy
+            : '';
+        if (!requester) {
+          throw new GameRuleError('No active cancellation request found.');
+        }
+
+        const actorName = uid === proposerId ? String(agr.proposerName) : String(agr.counterpartyName);
+
+        if (params.decision === 'withdraw') {
+          if (requester !== uid) {
+            throw new GameRuleError('Only the player who requested cancellation can withdraw it.');
+          }
+          tx.update(agreementRef, {
+            cancelRequestedBy: deleteField(),
+            updatedAt: serverTimestamp(),
+          });
+          return;
+        }
+
+        if (requester === uid) {
+          throw new GameRuleError('Waiting for the other player to agree.');
+        }
+
+        if (params.decision === 'keep') {
+          tx.update(agreementRef, {
+            cancelRequestedBy: deleteField(),
+            updatedAt: serverTimestamp(),
+          });
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'agreement',
+              title: 'Agreement Kept Active',
+              message: `${actorName} declined to cancel "${agr.title}".`,
+              highlight: false,
+              createdBy: uid,
+            })
+          );
+          return;
+        }
+
+        // 'agree'
+        tx.update(agreementRef, {
+          status: 'voided',
+          cancelRequestedBy: deleteField(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'agreement',
+            title: 'Agreement Cancelled',
+            message: `Both players agreed to cancel "${agr.title}".`,
+            highlight: false,
+            createdBy: uid,
+          })
+        );
+      });
+    }, 'respondAgreementCancel');
   }
 
   public async respondAgreement(params: {
@@ -1734,8 +2109,8 @@ class FirebaseRoomService {
         }
 
         if (params.decision === 'void') {
-          if (agr.status === 'settled' || agr.status === 'declined' || agr.status === 'voided') {
-            throw new GameRuleError('Agreement is already closed.');
+          if (agr.status !== 'pending') {
+            throw new GameRuleError('Both players must agree to cancel an active agreement.');
           }
           tx.update(agreementRef, { status: 'voided', updatedAt: serverTimestamp() });
           tx.set(
@@ -1743,8 +2118,8 @@ class FirebaseRoomService {
             buildNotificationDoc({
               id: ntfId,
               category: 'agreement',
-              title: 'Deal Voided',
-              message: `Agreement "${agr.title}" was voided.`,
+              title: 'Proposal Cancelled',
+              message: `Proposal "${agr.title}" was cancelled.`,
               highlight: false,
               createdBy: uid,
             })
@@ -1798,28 +2173,36 @@ class FirebaseRoomService {
 
         if (params.decision === 'accept') {
           if (agr.status !== 'pending') throw new GameRuleError('Agreement is no longer pending.');
-          if (agr.counterpartyId !== uid && !isBanker) {
-            throw new GameRuleError('Waiting for counterparty to accept.');
+          const requiredApprover = String(agr.pendingApprovalBy || agr.counterpartyId);
+          if (requiredApprover !== uid && !isBanker) {
+            const approverName =
+              requiredApprover === agr.proposerId ? agr.proposerName : agr.counterpartyName;
+            throw new GameRuleError(`Waiting for ${approverName} to agree.`);
           }
+          const clauses = normalizeAgreementClauses(agr.clauses);
           let cashSettled = Boolean(agr.cashSettled);
           let nextStatus: string = 'active';
           if (agr.settleOnAccept && Number(agr.cashTransferAmount) > 0) {
             await settleCashIfNeeded();
             cashSettled = true;
-            nextStatus = 'settled';
+            if (clauses.length === 0) {
+              nextStatus = 'settled';
+            }
           }
           tx.update(agreementRef, {
             status: nextStatus,
             cashSettled,
             updatedAt: serverTimestamp(),
           });
+          const acceptorName = uid === agr.proposerId ? agr.proposerName : agr.counterpartyName;
+          const otherName = uid === agr.proposerId ? agr.counterpartyName : agr.proposerName;
           tx.set(
             ntfRef,
             buildNotificationDoc({
               id: ntfId,
               category: 'agreement',
-              title: 'Deal Accepted',
-              message: `${agr.counterpartyName} accepted "${agr.title}" with ${agr.proposerName}.`,
+              title: 'Deal Agreed',
+              message: `${acceptorName} agreed to "${agr.title}" with ${otherName}.`,
               amount: Number(agr.cashTransferAmount) > 0 ? Number(agr.cashTransferAmount) : undefined,
               highlight: false,
               createdBy: uid,
@@ -1832,10 +2215,22 @@ class FirebaseRoomService {
           if (agr.status !== 'active') {
             throw new GameRuleError('Only active agreements can be settled.');
           }
+          const clauses = normalizeAgreementClauses(agr.clauses);
+          if (clauses.length > 0 && clauses.some((c) => c.usedCount < c.totalUses)) {
+            throw new GameRuleError(
+              'All pass counts must be marked used before completing this agreement.'
+            );
+          }
+          const cashAmt = Number(agr.cashTransferAmount ?? 0);
+          if (cashAmt <= 0 || Boolean(agr.cashSettled)) {
+            throw new GameRuleError(
+              'Both players must agree to cancel an agreement without pending counts.'
+            );
+          }
           await settleCashIfNeeded();
           tx.update(agreementRef, {
             status: 'settled',
-            cashSettled: Number(agr.cashTransferAmount) > 0 ? true : Boolean(agr.cashSettled),
+            cashSettled: true,
             updatedAt: serverTimestamp(),
           });
           tx.set(
@@ -1844,8 +2239,8 @@ class FirebaseRoomService {
               id: ntfId,
               category: 'agreement',
               title: 'Deal Settled',
-              message: `Agreement "${agr.title}" (${formatMoneySimple(curr, Number(agr.cashTransferAmount))}) settled.`,
-              amount: Number(agr.cashTransferAmount) > 0 ? Number(agr.cashTransferAmount) : undefined,
+              message: `Agreement "${agr.title}" (${formatMoneySimple(curr, cashAmt)}) settled.`,
+              amount: cashAmt,
               highlight: false,
               createdBy: uid,
             })

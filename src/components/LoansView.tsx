@@ -1,4 +1,4 @@
-import { Check, HandCoins, Plus, X } from 'lucide-react';
+import { ArrowRight, Check, HandCoins, Landmark, Plus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import { roomService } from '../firebase/roomService';
@@ -6,6 +6,7 @@ import { useAppDispatch, useAppSelector } from '../store';
 import { setLoanFilter, type LoanFilter } from '../store/slices/loansSlice';
 import type { Loan } from '../types/monopoly';
 import { formatMoney, formatTimeShort } from '../utils/format';
+import { ModernSelect, type ModernSelectOption } from './ModernSelect';
 
 const FILTER_OPTIONS: Array<{ id: LoanFilter; label: string }> = [
   { id: 'all', label: 'All' },
@@ -104,7 +105,7 @@ export function LoansView() {
               key={tab.id}
               type="button"
               onClick={() => dispatch(setLoanFilter(tab.id))}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
                 filterStatus === tab.id
                   ? 'bg-amber-500 text-white'
                   : 'bg-white border border-slate-200/80 text-slate-600 hover:text-slate-900'
@@ -134,7 +135,7 @@ export function LoansView() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-4">
           <AnimatePresence initial={false}>
             {filtered.map((loan) => {
               const remaining = Math.max(0, loan.totalDue - loan.amountRepaid);
@@ -161,9 +162,16 @@ export function LoansView() {
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="font-display font-bold text-base text-slate-900">
-                          {loan.borrowerName} ← {loan.lenderName}
+                      <div className="min-w-0">
+                        <h3 className="flex flex-wrap items-center gap-1.5 font-display font-bold text-base text-slate-900">
+                          <span className="truncate">{loan.lenderName}</span>
+                          <span
+                            className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-100 text-amber-700 shrink-0"
+                            aria-label="lends to"
+                          >
+                            <ArrowRight size={12} strokeWidth={2.5} />
+                          </span>
+                          <span className="truncate">{loan.borrowerName}</span>
                         </h3>
                         <p className="text-xs text-slate-400 mt-0.5 font-num">
                           {loan.interestPercent}% interest · {formatTimeShort(loan.createdAt)}
@@ -281,7 +289,7 @@ export function LoansView() {
               exit={{ opacity: 0, y: 24, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onSubmit={handleCreateLoan}
-              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 pb-6 sm:pb-5 pb-safe space-y-4 max-h-[90vh] overflow-y-auto"
             >
               <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between">
@@ -304,21 +312,46 @@ export function LoansView() {
                   >
                     Lender
                   </label>
-                  <select
+                  <ModernSelect
                     id="loan-lender"
+                    accent="amber"
+                    sheetTitle="Select Lender"
                     value={lenderId}
-                    onChange={(e) => setLenderId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
-                  >
-                    <option value="BANK">Bank</option>
-                    {room.players
-                      .filter((p) => p.id !== borrowerId)
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                  </select>
+                    onChange={(nextLender) => {
+                      setLenderId(nextLender);
+                      if (nextLender === borrowerId) {
+                        const fallback = room.players.find((p) => p.id !== nextLender);
+                        if (fallback) setBorrowerId(fallback.id);
+                      }
+                    }}
+                    options={[
+                      {
+                        value: 'BANK',
+                        label: 'Bank',
+                        sublabel: 'Table Vault',
+                        icon: (
+                          <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+                            <Landmark size={14} />
+                          </span>
+                        ),
+                      },
+                      ...room.players
+                        .filter((p) => p.id !== borrowerId)
+                        .map(
+                          (p): ModernSelectOption => ({
+                            value: p.id,
+                            label: p.name,
+                            sublabel: p.isBanker ? 'Banker' : 'Player',
+                            avatar: {
+                              name: p.name,
+                              color: p.color,
+                              photoUrl: p.photoUrl,
+                              isBanker: p.isBanker,
+                            },
+                          })
+                        ),
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -328,21 +361,29 @@ export function LoansView() {
                   >
                     Borrower
                   </label>
-                  <select
+                  <ModernSelect
                     id="loan-borrower"
+                    accent="amber"
+                    sheetTitle="Select Borrower"
                     value={borrowerId}
-                    onChange={(e) => setBorrowerId(e.target.value)}
+                    onChange={setBorrowerId}
                     disabled={!isBanker && lenderId !== currentPlayerId}
-                    className="w-full min-h-[44px] px-3 py-2 text-base border border-slate-200 rounded-xl bg-slate-50 disabled:opacity-60 focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
-                  >
-                    {room.players
+                    options={room.players
                       .filter((p) => p.id !== lenderId)
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                  </select>
+                      .map(
+                        (p): ModernSelectOption => ({
+                          value: p.id,
+                          label: p.name,
+                          sublabel: p.isBanker ? 'Banker' : 'Player',
+                          avatar: {
+                            name: p.name,
+                            color: p.color,
+                            photoUrl: p.photoUrl,
+                            isBanker: p.isBanker,
+                          },
+                        })
+                      )}
+                  />
                 </div>
               </div>
 
@@ -434,7 +475,7 @@ export function LoansView() {
               exit={{ opacity: 0, y: 24, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onSubmit={handleRepaySubmit}
-              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 space-y-4"
+              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 pb-6 sm:pb-5 pb-safe space-y-4"
             >
               <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between">
@@ -483,7 +524,7 @@ export function LoansView() {
                         )
                       )
                     }
-                    className="min-h-[40px] rounded-xl bg-slate-100 text-xs font-semibold text-slate-700"
+                    className="min-h-[44px] rounded-xl bg-slate-100 text-xs sm:text-sm font-semibold text-slate-700"
                   >
                     50%
                   </button>
@@ -494,7 +535,7 @@ export function LoansView() {
                         String(repayingLoan.totalDue - repayingLoan.amountRepaid)
                       )
                     }
-                    className="min-h-[40px] rounded-xl bg-emerald-50 text-xs font-semibold text-emerald-700"
+                    className="min-h-[44px] rounded-xl bg-emerald-50 text-xs sm:text-sm font-semibold text-emerald-700"
                   >
                     Pay Full
                   </button>

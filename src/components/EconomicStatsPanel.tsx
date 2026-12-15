@@ -35,7 +35,7 @@ export function EconomicStatsView() {
               <TrendingUp size={15} />
               <span>Total Cash in Flow</span>
             </div>
-            <p className="font-num text-4xl sm:text-5xl font-extrabold tracking-tight">
+            <p className="font-num text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight">
               {formatMoney(stats.totalCashInFlow, currency)}
             </p>
             <p className="text-xs sm:text-sm text-emerald-50/90 mt-1.5">
@@ -55,20 +55,20 @@ export function EconomicStatsView() {
       </motion.section>
 
       {/* Vibrant Metric Trio */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-white border border-slate-200/80 rounded-2xl p-5"
+          className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500">Bank Payouts</span>
-            <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 inline-flex items-center justify-center">
+            <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 inline-flex items-center justify-center shrink-0">
               <Landmark size={16} />
             </span>
           </div>
-          <p className="font-num text-3xl font-bold text-emerald-600 mt-3">
+          <p className="font-num text-2xl sm:text-3xl font-bold text-emerald-600 mt-3 truncate">
             {formatMoney(stats.totalBankPayouts, currency)}
           </p>
         </motion.div>
@@ -77,15 +77,15 @@ export function EconomicStatsView() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-white border border-slate-200/80 rounded-2xl p-5"
+          className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500">Active Debt</span>
-            <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 inline-flex items-center justify-center">
+            <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 inline-flex items-center justify-center shrink-0">
               <HandCoins size={16} />
             </span>
           </div>
-          <p className="font-num text-3xl font-bold text-amber-600 mt-3">
+          <p className="font-num text-2xl sm:text-3xl font-bold text-amber-600 mt-3 truncate">
             {formatMoney(stats.activeDebt, currency)}
           </p>
         </motion.div>
@@ -94,15 +94,15 @@ export function EconomicStatsView() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-white border border-slate-200/80 rounded-2xl p-5"
+          className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 sm:col-span-1 md:col-span-2 lg:col-span-1"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500">Total Volume</span>
-            <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 inline-flex items-center justify-center">
+            <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 inline-flex items-center justify-center shrink-0">
               <ArrowUpRight size={16} />
             </span>
           </div>
-          <p className="font-num text-3xl font-bold text-blue-600 mt-3">
+          <p className="font-num text-2xl sm:text-3xl font-bold text-blue-600 mt-3 truncate">
             {formatMoney(stats.totalVolume, currency)}
           </p>
         </motion.div>

@@ -89,9 +89,25 @@
       },
       "required": ["id", "lenderId", "lenderName", "borrowerId", "borrowerName", "principal", "interestPercent", "totalDue", "amountRepaid", "status", "note", "createdBy", "createdAt", "updatedAt"]
     },
+    "AgreementClause": {
+      "title": "AgreementClause",
+      "description": "A property perk or free-pass clause inside an agreement with a finite usage limit (1-100).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "beneficiaryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "beneficiaryName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "totalUses": { "type": "number" },
+        "usedCount": { "type": "number" }
+      },
+      "required": ["id", "label", "providerId", "providerName", "beneficiaryId", "beneficiaryName", "totalUses", "usedCount"]
+    },
     "Agreement": {
       "title": "Agreement",
-      "description": "Custom player deal or trade agreement within a room.",
+      "description": "Custom player deal, property pass clauses, or trade agreement within a room.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -100,7 +116,10 @@
         "counterpartyId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "counterpartyName": { "type": "string", "minLength": 1, "maxLength": 40 },
         "title": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "terms": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "terms": { "type": "string", "maxLength": 240 },
+        "clauses": { "type": "array", "description": "Up to 10 agreed property/perk clauses." },
+        "pendingApprovalBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cancelRequestedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "cashTransferAmount": { "type": "number" },
         "cashDirection": { "type": "string", "enum": ["proposer_pays", "counterparty_pays", "none"] },
         "settleOnAccept": { "type": "boolean" },

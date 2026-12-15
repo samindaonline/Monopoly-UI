@@ -45,7 +45,7 @@ export function TransactionHistoryView() {
   return (
     <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
       {/* Desktop Table (fixed layout, zero horizontal scroll) */}
-      <div className="hidden md:block">
+      <div className="hidden lg:block">
         <table className="w-full table-fixed text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-100 text-xs font-semibold text-slate-400">
@@ -92,8 +92,8 @@ export function TransactionHistoryView() {
         </table>
       </div>
 
-      {/* Mobile Stacked List */}
-      <div className="md:hidden divide-y divide-slate-100">
+      {/* Mobile & Tablet Stacked List */}
+      <div className="lg:hidden divide-y divide-slate-100">
         {items.map((tx, idx) => (
           <motion.div
             key={tx.id}

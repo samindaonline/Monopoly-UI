@@ -130,9 +130,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAgreementClause(c) {
+      return c is map
+        && c.keys().hasAll(['id', 'label', 'providerId', 'providerName', 'beneficiaryId', 'beneficiaryName', 'totalUses', 'usedCount'])
+        && c.keys().hasOnly(['id', 'label', 'providerId', 'providerName', 'beneficiaryId', 'beneficiaryName', 'totalUses', 'usedCount'])
+        && isValidId(c.id) && c.id.size() <= 64
+        && c.label is string && c.label.size() >= 1 && c.label.size() <= 80
+        && isValidId(c.providerId)
+        && c.providerName is string && c.providerName.size() >= 1 && c.providerName.size() <= 40
+        && isValidId(c.beneficiaryId)
+        && c.beneficiaryName is string && c.beneficiaryName.size() >= 1 && c.beneficiaryName.size() <= 40
+        && c.providerId != c.beneficiaryId
+        && c.totalUses is number && c.totalUses >= 1 && c.totalUses <= 100
+        && c.usedCount is number && c.usedCount >= 0 && c.usedCount <= c.totalUses;
+    }
+
+    function isValidAgreementClauses(clauses) {
+      return clauses is list
+        && clauses.size() <= 10
+        && (clauses.size() == 0 || isValidAgreementClause(clauses[0]));
+    }
+
     function isValidAgreement(data, agreementId) {
       return data.keys().hasAll(['id', 'proposerId', 'proposerName', 'counterpartyId', 'counterpartyName', 'title', 'terms', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'cashSettled', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'proposerId', 'proposerName', 'counterpartyId', 'counterpartyName', 'title', 'terms', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'cashSettled', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'proposerId', 'proposerName', 'counterpartyId', 'counterpartyName', 'title', 'terms', 'clauses', 'pendingApprovalBy', 'cancelRequestedBy', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'cashSettled', 'status', 'createdBy', 'createdAt', 'updatedAt'])
         && data.id == agreementId
         && isValidId(data.id) && data.id.size() <= 64
         && data.proposerId is string && data.proposerId.size() >= 1 && data.proposerId.size() <= 128
@@ -140,7 +161,11 @@ service cloud.firestore {
         && data.counterpartyId is string && data.counterpartyId.size() >= 1 && data.counterpartyId.size() <= 128
         && data.counterpartyName is string && data.counterpartyName.size() >= 1 && data.counterpartyName.size() <= 40
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
-        && data.terms is string && data.terms.size() >= 1 && data.terms.size() <= 240
+        && data.terms is string && data.terms.size() <= 240
+        && (!('clauses' in data) || isValidAgreementClauses(data.clauses))
+        && (!('pendingApprovalBy' in data) || isValidId(data.pendingApprovalBy))
+        && (!('cancelRequestedBy' in data) || isValidId(data.cancelRequestedBy))
+        && (data.terms.size() >= 1 || ('clauses' in data && data.clauses.size() >= 1))
         && data.cashTransferAmount is number && data.cashTransferAmount >= 0 && data.cashTransferAmount <= 100000000
         && data.cashDirection in ['proposer_pays', 'counterparty_pays', 'none']
         && data.settleOnAccept is bool
@@ -329,6 +354,7 @@ service cloud.firestore {
           && isValidId(agreementId)
           && isValidAgreement(incoming(), agreementId)
           && isRoomMember(roomCode)
+          && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid || isRoomBankerOrOwner(roomCode))
           && incoming().id == existing().id
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
@@ -337,12 +363,41 @@ service cloud.firestore {
           && (
             (
               existing().status == 'pending'
+              && incoming().status == 'pending'
+              && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['clauses', 'pendingApprovalBy', 'updatedAt'])
+            )
+            || (
+              existing().status == 'pending'
               && incoming().status in ['active', 'settled', 'declined', 'voided']
-              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cashSettled', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cashSettled', 'pendingApprovalBy', 'updatedAt'])
             )
             || (
               existing().status == 'active'
-              && incoming().status in ['settled', 'voided']
+              && incoming().status in ['active', 'settled']
+              && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['clauses', 'status', 'updatedAt'])
+            )
+            || (
+              existing().status == 'active'
+              && incoming().status == 'active'
+              && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['cancelRequestedBy', 'updatedAt'])
+            )
+            || (
+              existing().status == 'active'
+              && incoming().status == 'voided'
+              && ('cancelRequestedBy' in existing())
+              && existing().cancelRequestedBy != request.auth.uid
+              && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
+              && !('cancelRequestedBy' in incoming())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelRequestedBy', 'updatedAt'])
+            )
+            || (
+              existing().status == 'active'
+              && incoming().status == 'settled'
+              && existing().cashTransferAmount > 0
+              && !existing().cashSettled
               && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cashSettled', 'updatedAt'])
             )
           );

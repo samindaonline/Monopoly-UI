@@ -1,7 +1,7 @@
 import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
 import { Landmark } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AgreementsView } from './components/AgreementsView';
 import { AppShell } from './components/AppShell';
 import { BankerTabView } from './components/BankerTabView';
@@ -19,6 +19,12 @@ import { auth, googleProvider, testConnection } from './firebase/client';
 import { roomService } from './firebase/roomService';
 import { useAppDispatch, useAppSelector } from './store';
 import { setActiveView } from './store/slices/uiSlice';
+import {
+  initSoundUnlock,
+  playErrorTone,
+  playMoneyReceived,
+  playMoneySent,
+} from './utils/soundEffects';
 
 export default function App() {
   const dispatch = useAppDispatch();
@@ -27,6 +33,7 @@ export default function App() {
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
   const playersCount = players.length;
   const activeView = useAppSelector((s) => s.ui.activeView);
+  const actionBannerError = useAppSelector((s) => s.ui.actionBannerError);
   const currentPlayer = players.find((p) => p.id === currentPlayerId) || null;
   const isBanker = Boolean(currentPlayer?.isBanker);
 
@@ -36,7 +43,12 @@ export default function App() {
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const prevPlayerKeyRef = useRef<string | null>(null);
+  const prevBalanceRef = useRef<number | null>(null);
+  const prevErrorRef = useRef<string | null>(null);
+
   useEffect(() => {
+    initSoundUnlock();
     void testConnection();
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
@@ -71,6 +83,39 @@ export default function App() {
       dispatch(setActiveView('workspace'));
     }
   }, [activeView, dispatch, isBanker, playersCount]);
+
+  // Global sound feedback for balance changes across any screen
+  useEffect(() => {
+    if (!roomCode || !currentPlayer || currentPlayer.balance === undefined) {
+      prevPlayerKeyRef.current = null;
+      prevBalanceRef.current = null;
+      return;
+    }
+    const key = `${roomCode}:${currentPlayer.id}`;
+    if (prevPlayerKeyRef.current !== key) {
+      prevPlayerKeyRef.current = key;
+      prevBalanceRef.current = currentPlayer.balance;
+      return;
+    }
+    const prev = prevBalanceRef.current;
+    if (prev !== null && prev !== currentPlayer.balance) {
+      const delta = currentPlayer.balance - prev;
+      if (delta > 0) {
+        playMoneyReceived();
+      } else if (delta < 0) {
+        playMoneySent();
+      }
+    }
+    prevBalanceRef.current = currentPlayer.balance;
+  }, [roomCode, currentPlayer]);
+
+  // Subtle alert tone when an error banner appears
+  useEffect(() => {
+    if (actionBannerError && actionBannerError !== prevErrorRef.current) {
+      playErrorTone();
+    }
+    prevErrorRef.current = actionBannerError;
+  }, [actionBannerError]);
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
@@ -133,12 +178,12 @@ export default function App() {
             </div>
           </header>
 
-          <main className="flex-1 flex items-center justify-center px-4 py-12">
+          <main className="flex-1 flex items-center justify-center px-4 py-10 sm:py-12">
             <motion.div
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-              className="max-w-md w-full bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-8 text-center space-y-6"
+              className="max-w-md w-full bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-8 text-center space-y-6"
             >
               <div className="space-y-2">
                 <span className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center mx-auto">
