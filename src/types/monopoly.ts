@@ -20,6 +20,9 @@ export interface Player {
   isBanker: boolean;
   isBankrupt: boolean;
   joinedAt: number;
+  tokenId?: string;
+  boardPosition?: number;
+  inJail?: boolean;
 }
 
 export type TransactionType =
@@ -130,6 +133,7 @@ export interface RoomSummary {
   passGoAmount: number;
   playerCount: number;
   isBanker: boolean;
+  boardEnabled?: boolean;
 }
 
 export interface RoomState {
@@ -138,6 +142,7 @@ export interface RoomState {
   settings: RoomSettings;
   bankBalance: number;
   bankerId: string;
+  boardEnabled: boolean;
   createdAt: number;
   players: Player[];
   transactions: Transaction[];
@@ -151,6 +156,7 @@ export interface RoomEventPayload {
   settings?: RoomSettings;
   bankBalance?: number;
   bankerId?: string;
+  boardEnabled?: boolean;
   transaction?: Transaction;
   loan?: Loan;
   agreement?: Agreement;
@@ -165,6 +171,7 @@ export interface SessionCredentials {
 
 export type SidebarView =
   | 'workspace'
+  | 'board'
   | 'bank'
   | 'history'
   | 'agreements'
@@ -172,3 +179,154 @@ export type SidebarView =
   | 'economy'
   | 'settings';
 export type BankerTab = 'banker' | 'money';
+
+// Monopoly Global Edition Board Types
+
+export type BoardSpaceType =
+  | 'corner_go'
+  | 'corner_jail'
+  | 'corner_free_parking'
+  | 'corner_go_to_jail'
+  | 'property'
+  | 'railroad'
+  | 'utility'
+  | 'chance'
+  | 'community_chest'
+  | 'tax';
+
+export type PropertyColorGroup =
+  | 'brown'
+  | 'light_blue'
+  | 'pink'
+  | 'orange'
+  | 'red'
+  | 'yellow'
+  | 'green'
+  | 'dark_blue'
+  | 'railroad'
+  | 'utility';
+
+export type SpaceConfigStatus = 'placeholder' | 'configured';
+
+export type PropertyOwnershipStatus = 'unowned' | 'owned' | 'mortgaged';
+
+export interface PropertyDeedData {
+  id: string;
+  propertyName: string;
+  colorGroup: PropertyColorGroup;
+  purchasePrice: number;
+  mortgageValue: number;
+  baseRent: number;
+  rent1House: number;
+  rent2Houses: number;
+  rent3Houses: number;
+  rent4Houses: number;
+  rentHotel: number;
+  houseCost: number;
+  hotelCost: number;
+  ownerId: string | null;
+  ownerName: string | null;
+  ownershipStatus: PropertyOwnershipStatus;
+  houses: number;
+  hasHotel: boolean;
+  configStatus: SpaceConfigStatus;
+}
+
+export interface BoardSpaceConfig {
+  id: string;
+  index: number; // 0..39
+  name: string;
+  subtitle?: string;
+  type: BoardSpaceType;
+  colorGroup?: PropertyColorGroup;
+  deedRef?: string;
+  icon: string;
+  configStatus: SpaceConfigStatus;
+  defaultDeed?: Omit<PropertyDeedData, 'ownerId' | 'ownerName' | 'ownershipStatus'>;
+}
+
+export interface BoardSpaceOverride {
+  name?: string;
+  purchasePrice?: number;
+  mortgageValue?: number;
+  baseRent?: number;
+  rent1House?: number;
+  rent2Houses?: number;
+  rent3Houses?: number;
+  rent4Houses?: number;
+  rentHotel?: number;
+  houseCost?: number;
+  hotelCost?: number;
+  ownerId?: string | null;
+  ownerName?: string | null;
+  ownershipStatus?: PropertyOwnershipStatus;
+  houses?: number;
+  hasHotel?: boolean;
+  configStatus?: SpaceConfigStatus;
+}
+
+export type CardDeckType = 'chance' | 'community_chest';
+
+export type BoardCardCategory = 'cash' | 'move' | 'jail' | 'special';
+
+export interface BoardCard {
+  id: string;
+  deck: CardDeckType;
+  title: string;
+  description: string;
+  category: BoardCardCategory;
+  actionSummary: string;
+  isPlaceholder: boolean;
+}
+
+export interface DiceRollRecord {
+  rollId: string;
+  die1: number;
+  die2: number;
+  total: number;
+  isDoubles: boolean;
+  rolledById: string;
+  rolledByName: string;
+  fromPosition: number;
+  toPosition: number;
+  passedGo: boolean;
+  sentToJail: boolean;
+  landedSpaceIndex: number;
+  landedSpaceName: string;
+  landedSpaceType: BoardSpaceType;
+  signature: string;
+  rolledAt: number;
+}
+
+export type TurnPhase = 'awaiting_roll' | 'awaiting_card' | 'ready_to_end';
+
+export interface DrawnCardState {
+  drawId: string;
+  deck: CardDeckType;
+  card: BoardCard;
+  drawnById: string;
+  drawnByName: string;
+  spaceIndex: number;
+  drawnAt: number;
+}
+
+export interface BoardActivityEntry {
+  id: string;
+  actorId: string;
+  actorName: string;
+  summary: string;
+  kind: 'roll' | 'move' | 'card' | 'turn' | 'token' | 'config';
+  createdAt: number;
+}
+
+export interface BoardGameState {
+  currentTurnPlayerId: string;
+  turnOrder: string[];
+  turnSeq: number;
+  turnPhase: TurnPhase;
+  lastRoll: DiceRollRecord | null;
+  activeCard: DrawnCardState | null;
+  activityLog: BoardActivityEntry[];
+  updatedAt: number;
+}
+

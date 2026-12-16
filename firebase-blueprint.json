@@ -22,6 +22,7 @@
         "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "bankerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "bankBalance": { "type": "number" },
+        "boardEnabled": { "type": "boolean" },
         "memberUids": { "type": "array", "description": "Active player UIDs in the room (max 16)." },
         "settings": { "type": "object", "$ref": "#/entities/RoomSettings" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -41,6 +42,9 @@
         "balance": { "type": "number" },
         "isBanker": { "type": "boolean" },
         "isBankrupt": { "type": "boolean" },
+        "tokenId": { "type": "string", "maxLength": 32, "pattern": "^[a-z0-9_]+$" },
+        "boardPosition": { "type": "number" },
+        "inJail": { "type": "boolean" },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -146,16 +150,77 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "category", "title", "message", "highlight", "createdBy", "createdAt"]
+    },
+    "BoardState": {
+      "title": "BoardState",
+      "description": "Synchronized Monopoly turn state, last server-verified dice roll, active card modal, and activity log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentTurnPlayerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "turnOrder": { "type": "array", "description": "Ordered active player UIDs (max 16)." },
+        "turnSeq": { "type": "number" },
+        "turnPhase": { "type": "string", "enum": ["awaiting_roll", "awaiting_card", "ready_to_end"] },
+        "lastRoll": { "type": "object" },
+        "activeCard": { "type": "object" },
+        "activityLog": { "type": "array", "description": "Recent board activity entries (max 25)." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "currentTurnPlayerId", "turnOrder", "turnSeq", "turnPhase", "activityLog", "updatedAt"]
+    },
+    "BoardSpaceOverride": {
+      "title": "BoardSpaceOverride",
+      "description": "Banker-configurable property name, price, rent table, ownership, and configuration status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "number" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "purchasePrice": { "type": "number" },
+        "mortgageValue": { "type": "number" },
+        "baseRent": { "type": "number" },
+        "rent1House": { "type": "number" },
+        "rent2Houses": { "type": "number" },
+        "rent3Houses": { "type": "number" },
+        "rent4Houses": { "type": "number" },
+        "rentHotel": { "type": "number" },
+        "houseCost": { "type": "number" },
+        "hotelCost": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 40 },
+        "ownershipStatus": { "type": "string", "enum": ["unowned", "owned", "mortgaged"] },
+        "houses": { "type": "number" },
+        "hasHotel": { "type": "boolean" },
+        "configStatus": { "type": "string", "enum": ["placeholder", "configured"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "index", "name", "purchasePrice", "mortgageValue", "baseRent", "rent1House", "rent2Houses", "rent3Houses", "rent4Houses", "rentHotel", "houseCost", "hotelCost", "ownershipStatus", "configStatus", "updatedAt"]
+    },
+    "BoardCard": {
+      "title": "BoardCard",
+      "description": "Configurable Chance or Community Chest card stored per room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deck": { "type": "string", "enum": ["chance", "community_chest"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "category": { "type": "string", "enum": ["cash", "move", "jail", "special"] },
+        "actionSummary": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isPlaceholder": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "deck", "title", "description", "category", "actionSummary", "isPlaceholder", "updatedAt"]
     }
   },
   "firestore": {
     "/rooms/{roomCode}": {
       "schema": { "$ref": "#/entities/Room" },
-      "description": "Monopoly room metadata, settings, bank reserve, and member UID list."
+      "description": "Monopoly room metadata, settings, boardEnabled flag, bank reserve, and member UID list."
     },
     "/rooms/{roomCode}/players/{playerId}": {
       "schema": { "$ref": "#/entities/Player" },
-      "description": "Seated players and banker inside the room."
+      "description": "Seated players and banker inside the room, including token and board position."
     },
     "/rooms/{roomCode}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
@@ -172,6 +237,18 @@
     "/rooms/{roomCode}/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/RoomNotification" },
       "description": "Live room notifications broadcast to all table members."
+    },
+    "/rooms/{roomCode}/boardState/{stateId}": {
+      "schema": { "$ref": "#/entities/BoardState" },
+      "description": "Live synchronized Monopoly board turn state, last roll, active card, and recent activity."
+    },
+    "/rooms/{roomCode}/boardSpaces/{spaceId}": {
+      "schema": { "$ref": "#/entities/BoardSpaceOverride" },
+      "description": "Banker-configured property deed overrides and ownership states per board space."
+    },
+    "/rooms/{roomCode}/boardCards/{cardId}": {
+      "schema": { "$ref": "#/entities/BoardCard" },
+      "description": "Room-specific Chance and Community Chest card definitions."
     }
   }
 }

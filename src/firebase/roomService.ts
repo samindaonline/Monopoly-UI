@@ -12,15 +12,30 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
+import {
+  BOARD_TOKENS,
+  DEFAULT_CHANCE_CARDS,
+  DEFAULT_COMMUNITY_CHEST_CARDS,
+  MONOPOLY_GLOBAL_SPACES,
+  resolveSpaceDeed,
+} from '../config/monopolyBoardConfig';
 import { store } from '../store';
 import { clearRoomState } from '../store/actions';
 import { setAgreementsList } from '../store/slices/agreementsSlice';
+import {
+  setBoardCustomCards,
+  setBoardDrawingCard,
+  setBoardGameState,
+  setBoardRolling,
+  setBoardSpaceOverrides,
+} from '../store/slices/boardSlice';
 import { setLoansList } from '../store/slices/loansSlice';
 import {
   hydrateReadIds,
@@ -41,6 +56,13 @@ import {
   type Agreement,
   type AgreementCashDirection,
   type AgreementClause,
+  type BoardActivityEntry,
+  type BoardCard,
+  type BoardGameState,
+  type BoardSpaceOverride,
+  type CardDeckType,
+  type DiceRollRecord,
+  type DrawnCardState,
   type Loan,
   type NotificationCategory,
   type Player,
@@ -50,6 +72,7 @@ import {
   type SessionCredentials,
   type Transaction,
   type TransactionType,
+  type TurnPhase,
 } from '../types/monopoly';
 import { playNotificationTone } from '../utils/soundEffects';
 import { auth, db, handleFirestoreError, OperationType } from './client';
@@ -296,6 +319,92 @@ class FirebaseRoomService {
       handleFirestoreError(err, op, path);
     };
 
+    let boardUnsubs: Unsubscribe[] = [];
+    const detachBoardListeners = () => {
+      for (const u of boardUnsubs) {
+        try {
+          u();
+        } catch {
+          // Ignore
+        }
+      }
+      boardUnsubs = [];
+    };
+
+    const attachBoardListeners = () => {
+      if (boardUnsubs.length > 0 || this.activeRoomCode !== cleanedCode) return;
+
+      // 7. Board State listener
+      const boardStatePath = `rooms/${cleanedCode}/boardState/current`;
+      const unsubBoardState = onSnapshot(
+        doc(db, 'rooms', cleanedCode, 'boardState', 'current'),
+        (snap) => {
+          if (this.activeRoomCode !== cleanedCode) return;
+          if (!snap.exists()) {
+            store.dispatch(setBoardGameState(null));
+            return;
+          }
+          const data = snap.data();
+          const turnOrder = Array.isArray(data.turnOrder)
+            ? data.turnOrder.map((v) => String(v))
+            : [];
+          const activityLog: BoardActivityEntry[] = Array.isArray(data.activityLog)
+            ? data.activityLog
+                .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+                .map((item) => ({
+                  id: String(item.id || ''),
+                  actorId: String(item.actorId || ''),
+                  actorName: String(item.actorName || ''),
+                  summary: String(item.summary || ''),
+                  kind: (item.kind as BoardActivityEntry['kind']) || 'move',
+                  createdAt: Number(item.createdAt ?? Date.now()),
+                }))
+            : [];
+          const boardState: BoardGameState = {
+            currentTurnPlayerId: String(data.currentTurnPlayerId || ''),
+            turnOrder,
+            turnSeq: Number(data.turnSeq ?? 1),
+            turnPhase: (data.turnPhase as TurnPhase) || 'awaiting_roll',
+            lastRoll: (data.lastRoll as DiceRollRecord | undefined) ?? null,
+            activeCard: (data.activeCard as DrawnCardState | undefined) ?? null,
+            activityLog,
+            updatedAt: tsToMillis(data.updatedAt),
+          };
+          store.dispatch(setBoardGameState(boardState));
+        },
+        (err) => {
+          void handleSubError(err, boardStatePath, OperationType.GET);
+        }
+      );
+
+      // 8. Board Custom Cards listener
+      const boardCardsPath = `rooms/${cleanedCode}/boardCards`;
+      const unsubBoardCards = onSnapshot(
+        query(collection(db, boardCardsPath), limit(100)),
+        (snap) => {
+          if (this.activeRoomCode !== cleanedCode) return;
+          const cards: BoardCard[] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id || d.id),
+              deck: data.deck === 'community_chest' ? 'community_chest' : 'chance',
+              title: String(data.title || ''),
+              description: String(data.description || ''),
+              category: (data.category as BoardCard['category']) || 'special',
+              actionSummary: String(data.actionSummary || ''),
+              isPlaceholder: Boolean(data.isPlaceholder),
+            };
+          });
+          store.dispatch(setBoardCustomCards(cards));
+        },
+        (err) => {
+          void handleSubError(err, boardCardsPath, OperationType.LIST);
+        }
+      );
+
+      boardUnsubs = [unsubBoardState, unsubBoardCards];
+    };
+
     // 1. Room metadata listener
     const roomRef = doc(db, 'rooms', cleanedCode);
     const unsubRoom = onSnapshot(
@@ -304,6 +413,7 @@ class FirebaseRoomService {
         if (this.activeRoomCode !== cleanedCode) return;
         if (!snap.exists()) {
           if (snap.metadata.fromCache) return;
+          detachBoardListeners();
           this.disconnectLocal('This room was deleted and cleared.');
           return;
         }
@@ -311,9 +421,11 @@ class FirebaseRoomService {
         const members: string[] = Array.isArray(data.memberUids) ? data.memberUids : [];
         if (!members.includes(uid)) {
           if (snap.metadata.fromCache) return;
+          detachBoardListeners();
           this.disconnectLocal('You are no longer a member of this room.');
           return;
         }
+        const boardEnabled = Boolean(data.boardEnabled);
         store.dispatch(
           setRoomMeta({
             code: String(data.code || cleanedCode),
@@ -321,10 +433,18 @@ class FirebaseRoomService {
             settings: data.settings as RoomSettings,
             bankBalance: Number(data.bankBalance ?? 0),
             bankerId: String(data.bankerId || ''),
+            boardEnabled,
           })
         );
+        if (boardEnabled) {
+          attachBoardListeners();
+        } else {
+          detachBoardListeners();
+          store.dispatch(setBoardGameState(null));
+        }
       },
       (err) => {
+        detachBoardListeners();
         void handleSubError(err, `rooms/${cleanedCode}`, OperationType.GET);
       }
     );
@@ -350,6 +470,9 @@ class FirebaseRoomService {
             typeof data.photoUrl === 'string' && data.photoUrl.startsWith('https://')
               ? data.photoUrl
               : undefined;
+          const rawPos = Number(data.boardPosition ?? 0);
+          const boardPosition =
+            Number.isFinite(rawPos) && rawPos >= 0 && rawPos <= 39 ? Math.round(rawPos) : 0;
           return {
             id,
             name: String(data.name || 'Player'),
@@ -358,6 +481,9 @@ class FirebaseRoomService {
             balance: id === uid ? rawBal : undefined,
             isBanker: Boolean(data.isBanker),
             isBankrupt: Boolean(data.isBankrupt),
+            tokenId: typeof data.tokenId === 'string' && data.tokenId ? data.tokenId : undefined,
+            boardPosition,
+            inJail: Boolean(data.inJail),
             joinedAt: tsToMillis(data.joinedAt),
           };
         });
@@ -527,6 +653,49 @@ class FirebaseRoomService {
       }
     );
 
+    // 7. Property Deed & Board Space Overrides listener (always active for Bank Deed Stack & Economic tab)
+    const boardSpacesPath = `rooms/${cleanedCode}/boardSpaces`;
+    const unsubBoardSpaces = onSnapshot(
+      query(collection(db, boardSpacesPath), limit(40)),
+      (snap) => {
+        if (this.activeRoomCode !== cleanedCode) return;
+        const overrides: Record<number, BoardSpaceOverride> = {};
+        for (const d of snap.docs) {
+          const data = d.data();
+          const idx = Number(data.index);
+          if (!Number.isInteger(idx) || idx < 0 || idx > 39) continue;
+          const hasHotel = Boolean(data.hasHotel);
+          const rawHouses = Math.round(Number(data.houses ?? 0));
+          overrides[idx] = {
+            name: typeof data.name === 'string' ? data.name : undefined,
+            purchasePrice: Number(data.purchasePrice ?? 0),
+            mortgageValue: Number(data.mortgageValue ?? 0),
+            baseRent: Number(data.baseRent ?? 0),
+            rent1House: Number(data.rent1House ?? 0),
+            rent2Houses: Number(data.rent2Houses ?? 0),
+            rent3Houses: Number(data.rent3Houses ?? 0),
+            rent4Houses: Number(data.rent4Houses ?? 0),
+            rentHotel: Number(data.rentHotel ?? 0),
+            houseCost: Number(data.houseCost ?? 0),
+            hotelCost: Number(data.hotelCost ?? 0),
+            ownerId: typeof data.ownerId === 'string' && data.ownerId ? data.ownerId : null,
+            ownerName: typeof data.ownerName === 'string' && data.ownerName ? data.ownerName : null,
+            ownershipStatus:
+              data.ownershipStatus === 'owned' || data.ownershipStatus === 'mortgaged'
+                ? data.ownershipStatus
+                : 'unowned',
+            houses: hasHotel ? 0 : Math.max(0, Math.min(4, Number.isFinite(rawHouses) ? rawHouses : 0)),
+            hasHotel,
+            configStatus: data.configStatus === 'configured' ? 'configured' : 'placeholder',
+          };
+        }
+        store.dispatch(setBoardSpaceOverrides(overrides));
+      },
+      (err) => {
+        void handleSubError(err, boardSpacesPath, OperationType.LIST);
+      }
+    );
+
     this.unsubscribers = [
       unsubRoom,
       unsubPlayers,
@@ -534,6 +703,8 @@ class FirebaseRoomService {
       unsubLoans,
       unsubAgreements,
       unsubNtfs,
+      unsubBoardSpaces,
+      detachBoardListeners,
     ];
   }
 
@@ -584,10 +755,11 @@ class FirebaseRoomService {
           code: String(data.code || d.id),
           name: String(settings?.name || 'Monopoly Table'),
           currencySymbol: String(settings?.currencySymbol || '$'),
-          startingCash: Number(settings?.startingCash ?? 1500),
-          passGoAmount: Number(settings?.passGoAmount ?? 200),
+          startingCash: Number(settings?.startingCash ?? 15000),
+          passGoAmount: Number(settings?.passGoAmount ?? 2000),
           playerCount: members.length,
           isBanker: data.bankerId === uid || data.ownerUid === uid,
+          boardEnabled: Boolean(data.boardEnabled),
         };
       });
     } catch (error) {
@@ -611,10 +783,11 @@ class FirebaseRoomService {
         code: String(data.code || cleaned),
         name: String(settings?.name || 'Monopoly Table'),
         currencySymbol: String(settings?.currencySymbol || '$'),
-        startingCash: Number(settings?.startingCash ?? 1500),
-        passGoAmount: Number(settings?.passGoAmount ?? 200),
+        startingCash: Number(settings?.startingCash ?? 15000),
+        passGoAmount: Number(settings?.passGoAmount ?? 2000),
         playerCount: members.length,
         isBanker: data.bankerId === uid || data.ownerUid === uid,
+        boardEnabled: Boolean(data.boardEnabled),
       };
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, path);
@@ -638,8 +811,8 @@ class FirebaseRoomService {
       code = generateRoomCode();
     }
 
-    const startingCash = Math.max(0, Math.min(1000000, Math.round(params.settings.startingCash ?? 1500)));
-    const passGoAmount = Math.max(0, Math.min(100000, Math.round(params.settings.passGoAmount ?? 200)));
+    const startingCash = Math.max(0, Math.min(1000000, Math.round(params.settings.startingCash ?? 15000)));
+    const passGoAmount = Math.max(0, Math.min(100000, Math.round(params.settings.passGoAmount ?? 2000)));
     const settings: RoomSettings = {
       name: (params.settings.name?.trim() || `${trimmedName}'s Table`).slice(0, 40),
       currencySymbol: (params.settings.currencySymbol || '$').slice(0, 4),
@@ -648,7 +821,7 @@ class FirebaseRoomService {
       unlimitedBank: params.settings.unlimitedBank ?? true,
     };
 
-    const bankBalance = settings.unlimitedBank ? 0 : 20580;
+    const bankBalance = settings.unlimitedBank ? 0 : 205800;
     const batch = writeBatch(db);
     const roomRef = doc(db, 'rooms', code);
     const playerRef = doc(db, 'rooms', code, 'players', uid);
@@ -660,6 +833,7 @@ class FirebaseRoomService {
       ownerUid: uid,
       bankerId: uid,
       bankBalance,
+      boardEnabled: false,
       memberUids: [uid],
       settings,
       createdAt: serverTimestamp(),
@@ -674,6 +848,8 @@ class FirebaseRoomService {
       balance: startingCash,
       isBanker: true,
       isBankrupt: false,
+      boardPosition: 0,
+      inJail: false,
       joinedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -742,6 +918,9 @@ class FirebaseRoomService {
         const settings = roomData.settings as RoomSettings;
         const color = PLAYER_AVATAR_COLORS[members.length % PLAYER_AVATAR_COLORS.length];
 
+        const boardStateRef = doc(db, 'rooms', cleaned, 'boardState', 'current');
+        const boardSnap = await tx.get(boardStateRef);
+
         if (!members.includes(uid)) {
           tx.update(roomRef, {
             memberUids: [...members, uid],
@@ -749,14 +928,28 @@ class FirebaseRoomService {
           });
         }
 
+        if (boardSnap.exists()) {
+          const existingOrder: string[] = Array.isArray(boardSnap.data().turnOrder)
+            ? boardSnap.data().turnOrder.map((v: unknown) => String(v))
+            : [];
+          if (!existingOrder.includes(uid) && existingOrder.length < 16) {
+            tx.update(boardStateRef, {
+              turnOrder: [...existingOrder, uid],
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
         const photoUrl = getGooglePhotoUrl();
         const playerDoc: Record<string, unknown> = {
           id: uid,
           name: trimmedName,
           color,
-          balance: Number(settings?.startingCash ?? 1500),
+          balance: Number(settings?.startingCash ?? 15000),
           isBanker: false,
           isBankrupt: false,
+          boardPosition: 0,
+          inJail: false,
           joinedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
@@ -889,7 +1082,7 @@ class FirebaseRoomService {
   }
 
   public async bankPassGo(toPlayerId: string): Promise<boolean> {
-    const passGo = store.getState().room.settings?.passGoAmount ?? 200;
+    const passGo = store.getState().room.settings?.passGoAmount ?? 2000;
     return this.bankPay({
       toPlayerId,
       amount: passGo,
@@ -1275,7 +1468,7 @@ class FirebaseRoomService {
         if (!nextSettings.unlimitedBank && updates.bankBalance !== undefined) {
           nextBankBalance = Math.max(0, Math.min(100000000, Math.round(updates.bankBalance)));
         } else if (!nextSettings.unlimitedBank && prev.unlimitedBank && nextBankBalance === 0) {
-          nextBankBalance = 20580;
+          nextBankBalance = 205800;
         }
 
         tx.update(roomRef, {
@@ -2250,6 +2443,843 @@ class FirebaseRoomService {
     }, 'respondAgreement');
   }
 
+  private async callBoardApi<T>(path: string, body: Record<string, unknown>): Promise<T> {
+    const user = auth.currentUser;
+    if (!user) {
+      throw new GameRuleError('Please sign in first.');
+    }
+    const idToken = await user.getIdToken();
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const json = (await res.json().catch(() => ({}))) as { error?: string } & T;
+    if (!res.ok) {
+      throw new GameRuleError(json.error || `Board server request failed (${res.status}).`);
+    }
+    return json;
+  }
+
+  public async setBoardEnabled(enabled: boolean): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const roomRef = doc(db, 'rooms', code);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      const playersSnap = await getDocs(
+        query(collection(db, 'rooms', code, 'players'), orderBy('joinedAt', 'asc'), limit(16))
+      );
+      const turnOrder = playersSnap.docs
+        .map((d) => String(d.data().id || d.id))
+        .filter(Boolean);
+
+      let syncPayload: {
+        currentTurnPlayerId: string;
+        turnOrder: string[];
+        turnSeq: number;
+        turnPhase: TurnPhase;
+        bankerId: string;
+        ownerUid: string;
+      } | null = null;
+
+      await runTransaction(db, async (tx) => {
+        const roomSnap = await tx.get(roomRef);
+        if (!roomSnap.exists()) {
+          throw new GameRuleError('Room not found.');
+        }
+        const roomData = roomSnap.data();
+        if (roomData.bankerId !== uid && roomData.ownerUid !== uid) {
+          throw new GameRuleError('Only the Banker or room creator can enable or disable the board.');
+        }
+
+        const boardSnap = await tx.get(boardStateRef);
+        tx.update(roomRef, {
+          boardEnabled: enabled,
+          updatedAt: serverTimestamp(),
+        });
+
+        const safeOrder = turnOrder.length > 0 ? turnOrder : [uid];
+        if (enabled && !boardSnap.exists()) {
+          const initialTurn = safeOrder[0];
+          const initLog: BoardActivityEntry[] = [
+            {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: 'Banker',
+              summary: 'Monopoly Global Edition board enabled for this table.',
+              kind: 'config',
+              createdAt: Date.now(),
+            },
+          ];
+          tx.set(boardStateRef, {
+            id: 'current',
+            currentTurnPlayerId: initialTurn,
+            turnOrder: safeOrder,
+            turnSeq: 1,
+            turnPhase: 'awaiting_roll',
+            activityLog: initLog,
+            updatedAt: serverTimestamp(),
+          });
+          syncPayload = {
+            currentTurnPlayerId: initialTurn,
+            turnOrder: safeOrder,
+            turnSeq: 1,
+            turnPhase: 'awaiting_roll',
+            bankerId: String(roomData.bankerId),
+            ownerUid: String(roomData.ownerUid),
+          };
+        } else if (enabled && boardSnap.exists()) {
+          const bs = boardSnap.data();
+          const currentOrder: string[] = Array.isArray(bs.turnOrder)
+            ? bs.turnOrder.map((v: unknown) => String(v))
+            : [];
+          const mergedOrder = [...currentOrder];
+          for (const pid of safeOrder) {
+            if (!mergedOrder.includes(pid) && mergedOrder.length < 16) {
+              mergedOrder.push(pid);
+            }
+          }
+          const finalOrder = mergedOrder.length > 0 ? mergedOrder : safeOrder;
+          const activeTurn = finalOrder.includes(String(bs.currentTurnPlayerId))
+            ? String(bs.currentTurnPlayerId)
+            : finalOrder[0];
+          tx.update(boardStateRef, {
+            turnOrder: finalOrder,
+            currentTurnPlayerId: activeTurn,
+            updatedAt: serverTimestamp(),
+          });
+          syncPayload = {
+            currentTurnPlayerId: activeTurn,
+            turnOrder: finalOrder,
+            turnSeq: Number(bs.turnSeq ?? 1),
+            turnPhase: (bs.turnPhase as TurnPhase) || 'awaiting_roll',
+            bankerId: String(roomData.bankerId),
+            ownerUid: String(roomData.ownerUid),
+          };
+        }
+
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: enabled ? 'Monopoly Board Enabled' : 'Monopoly Board Disabled',
+            message: enabled
+              ? 'The interactive Monopoly Global Edition board is now open for all players.'
+              : 'The Banker disabled the Monopoly Board for this room.',
+            highlight: enabled,
+            createdBy: uid,
+          })
+        );
+      });
+
+      if (enabled && syncPayload) {
+        await this.callBoardApi('/api/board/sync-turn', {
+          roomCode: code,
+          boardEnabled: true,
+          ...(syncPayload as Record<string, unknown>),
+          forceReset: true,
+        }).catch(() => {
+          // Non-fatal if tracker sync occurs lazily on first roll
+        });
+      }
+    }, 'setBoardEnabled');
+  }
+
+  public async selectBoardToken(tokenId: string): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      if (!BOARD_TOKENS.some((t) => t.id === tokenId)) {
+        throw new GameRuleError('Invalid Monopoly token selection.');
+      }
+      const playersSnap = await getDocs(
+        query(collection(db, 'rooms', code, 'players'), limit(16))
+      );
+      const takenByOther = playersSnap.docs.find(
+        (d) => d.id !== uid && d.data().tokenId === tokenId
+      );
+      if (takenByOther) {
+        throw new GameRuleError(
+          `${String(takenByOther.data().name || 'Another player')} already claimed that token.`
+        );
+      }
+      await updateDoc(doc(db, 'rooms', code, 'players', uid), {
+        tokenId,
+        updatedAt: serverTimestamp(),
+      });
+    }, 'selectBoardToken');
+  }
+
+  public async rollBoardDice(): Promise<DiceRollRecord | null> {
+    const code = this.activeRoomCode;
+    const uid = auth.currentUser?.uid;
+    if (!code || !uid) {
+      store.dispatch(setActionBannerError('No active room session.'));
+      return null;
+    }
+
+    const state = store.getState();
+    const room = state.room;
+    const board = state.board.gameState;
+    const player = room.players.find((p) => p.id === uid);
+    if (!room.boardEnabled || !board || !player) {
+      store.dispatch(setActionBannerError('Board is not ready yet.'));
+      return null;
+    }
+    if (board.currentTurnPlayerId !== uid) {
+      store.dispatch(setActionBannerError('Wait for your turn before rolling the dice.'));
+      return null;
+    }
+    if (board.turnPhase !== 'awaiting_roll') {
+      store.dispatch(setActionBannerError('Dice were already rolled this turn.'));
+      return null;
+    }
+
+    store.dispatch(setBoardRolling(true));
+    try {
+      const apiRes = await this.callBoardApi<{
+        ok: boolean;
+        nextPhase: TurnPhase;
+        roll: DiceRollRecord;
+      }>('/api/board/roll-dice', {
+        roomCode: code,
+        expectedTurnSeq: board.turnSeq,
+        currentTurnPlayerId: board.currentTurnPlayerId,
+        currentPosition: player.boardPosition ?? 0,
+        inJail: Boolean(player.inJail),
+        turnOrder: board.turnOrder,
+        turnPhase: board.turnPhase,
+        boardEnabled: room.boardEnabled,
+        playerName: player.name,
+      });
+
+      const roll = apiRes.roll;
+      const nextPhase = apiRes.nextPhase;
+      const roomRef = doc(db, 'rooms', code);
+      const playerRef = doc(db, 'rooms', code, 'players', uid);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+
+      await runTransaction(db, async (tx) => {
+        const roomSnap = await tx.get(roomRef);
+        const playerSnap = await tx.get(playerRef);
+        const bsSnap = await tx.get(boardStateRef);
+        if (!roomSnap.exists() || !playerSnap.exists() || !bsSnap.exists()) {
+          throw new GameRuleError('Board state not found.');
+        }
+        const bsData = bsSnap.data();
+        if (bsData.currentTurnPlayerId !== uid) {
+          throw new GameRuleError('Turn changed before roll completed.');
+        }
+        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
+          ? bsData.activityLog
+          : [];
+        const moveText = roll.sentToJail
+          ? `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) and was sent to Jail.`
+          : `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) → ${roll.landedSpaceName}${roll.passedGo ? ' (Passed GO)' : ''}.`;
+        const entry: BoardActivityEntry = {
+          id: createSafeId('act'),
+          actorId: uid,
+          actorName: player.name,
+          summary: moveText.slice(0, 160),
+          kind: 'roll',
+          createdAt: Date.now(),
+        };
+
+        tx.update(playerRef, {
+          boardPosition: roll.toPosition,
+          inJail: roll.sentToJail ? true : Boolean(playerSnap.data().inJail),
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.update(boardStateRef, {
+          lastRoll: roll,
+          turnPhase: nextPhase,
+          activityLog: [entry, ...prevLog].slice(0, 25),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      return roll;
+    } catch (error) {
+      if (error instanceof GameRuleError) {
+        store.dispatch(setActionBannerError(error.message));
+        return null;
+      }
+      handleFirestoreError(error, OperationType.WRITE, `rooms/${code}/rollBoardDice`);
+    } finally {
+      store.dispatch(setBoardRolling(false));
+    }
+  }
+
+  public async drawBoardCard(deck: CardDeckType, spaceIndex: number): Promise<DrawnCardState | null> {
+    const code = this.activeRoomCode;
+    const uid = auth.currentUser?.uid;
+    if (!code || !uid) {
+      store.dispatch(setActionBannerError('No active room session.'));
+      return null;
+    }
+
+    const state = store.getState();
+    const board = state.board.gameState;
+    const customCards = state.board.customCards;
+    const player = state.room.players.find((p) => p.id === uid);
+    if (!board || !player) return null;
+
+    if (board.currentTurnPlayerId !== uid) {
+      store.dispatch(setActionBannerError('Only the active turn player can draw a card.'));
+      return null;
+    }
+
+    const mergedDeck = customCards.filter((c) => c.deck === deck);
+    const cardsPayload =
+      mergedDeck.length > 0
+        ? mergedDeck
+        : deck === 'chance'
+          ? DEFAULT_CHANCE_CARDS
+          : DEFAULT_COMMUNITY_CHEST_CARDS;
+
+    store.dispatch(setBoardDrawingCard(true));
+    try {
+      const apiRes = await this.callBoardApi<{
+        ok: boolean;
+        nextPhase: TurnPhase;
+        drawId: string;
+        deck: CardDeckType;
+        spaceIndex: number;
+        card: BoardCard;
+        drawnAt: number;
+      }>('/api/board/draw-card', {
+        roomCode: code,
+        deck,
+        spaceIndex,
+        expectedTurnSeq: board.turnSeq,
+        currentTurnPlayerId: board.currentTurnPlayerId,
+        cards: cardsPayload,
+      });
+
+      const drawn: DrawnCardState = {
+        drawId: apiRes.drawId,
+        deck: apiRes.deck,
+        card: apiRes.card,
+        drawnById: uid,
+        drawnByName: player.name,
+        spaceIndex: apiRes.spaceIndex,
+        drawnAt: apiRes.drawnAt,
+      };
+
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      await runTransaction(db, async (tx) => {
+        const bsSnap = await tx.get(boardStateRef);
+        if (!bsSnap.exists()) throw new GameRuleError('Board state not found.');
+        const bsData = bsSnap.data();
+        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
+          ? bsData.activityLog
+          : [];
+        const deckLabel = apiRes.deck === 'chance' ? 'Chance' : 'Community Chest';
+        const entry: BoardActivityEntry = {
+          id: createSafeId('act'),
+          actorId: uid,
+          actorName: player.name,
+          summary: `${player.name} drew ${deckLabel}: "${apiRes.card.title}".`.slice(0, 160),
+          kind: 'card',
+          createdAt: Date.now(),
+        };
+        tx.update(boardStateRef, {
+          activeCard: drawn,
+          turnPhase: apiRes.nextPhase,
+          activityLog: [entry, ...prevLog].slice(0, 25),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      return drawn;
+    } catch (error) {
+      if (error instanceof GameRuleError) {
+        store.dispatch(setActionBannerError(error.message));
+        return null;
+      }
+      handleFirestoreError(error, OperationType.WRITE, `rooms/${code}/drawBoardCard`);
+    } finally {
+      store.dispatch(setBoardDrawingCard(false));
+    }
+  }
+
+  public async dismissBoardCard(): Promise<boolean> {
+    return this.runRoomAction(async (code) => {
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      await updateDoc(boardStateRef, {
+        activeCard: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+    }, 'dismissBoardCard');
+  }
+
+  public async endBoardTurn(isBankerOverride = false): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const state = store.getState();
+      const board = state.board.gameState;
+      const room = state.room;
+      if (!board) throw new GameRuleError('Board state not initialized.');
+
+      const validOrder = board.turnOrder.filter((id) =>
+        room.players.some((p) => p.id === id && !p.isBankrupt)
+      );
+      const effectiveOrder =
+        validOrder.length > 0 ? validOrder : room.players.map((p) => p.id);
+
+      const apiRes = await this.callBoardApi<{
+        ok: boolean;
+        nextTurnPlayerId: string;
+        nextTurnSeq: number;
+        nextPhase: TurnPhase;
+      }>('/api/board/end-turn', {
+        roomCode: code,
+        expectedTurnSeq: board.turnSeq,
+        currentTurnPlayerId: board.currentTurnPlayerId,
+        turnOrder: effectiveOrder,
+        bankerId: room.bankerId,
+        ownerUid: room.ownerUid,
+        isBankerOverride,
+      });
+
+      const nextPlayer = room.players.find((p) => p.id === apiRes.nextTurnPlayerId);
+      const actor = room.players.find((p) => p.id === uid);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+
+      await runTransaction(db, async (tx) => {
+        const bsSnap = await tx.get(boardStateRef);
+        if (!bsSnap.exists()) throw new GameRuleError('Board state not found.');
+        const bsData = bsSnap.data();
+        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
+          ? bsData.activityLog
+          : [];
+        const entry: BoardActivityEntry = {
+          id: createSafeId('act'),
+          actorId: uid,
+          actorName: actor?.name || 'Player',
+          summary: `${isBankerOverride ? 'Banker advanced turn' : `${actor?.name || 'Player'} ended turn`} → ${nextPlayer?.name || 'Next player'}'s turn.`.slice(0, 160),
+          kind: 'turn',
+          createdAt: Date.now(),
+        };
+        tx.update(boardStateRef, {
+          currentTurnPlayerId: apiRes.nextTurnPlayerId,
+          turnOrder: effectiveOrder,
+          turnSeq: apiRes.nextTurnSeq,
+          turnPhase: apiRes.nextPhase,
+          activeCard: deleteField(),
+          activityLog: [entry, ...prevLog].slice(0, 25),
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }, 'endBoardTurn');
+  }
+
+  public async saveBoardSpaceConfig(params: {
+    spaceIndex: number;
+    name: string;
+    purchasePrice: number;
+    mortgageValue: number;
+    baseRent: number;
+    rent1House: number;
+    rent2Houses: number;
+    rent3Houses: number;
+    rent4Houses: number;
+    rentHotel: number;
+    houseCost: number;
+    hotelCost: number;
+    ownershipStatus: BoardSpaceOverride['ownershipStatus'];
+    ownerId: string | null;
+    ownerName: string | null;
+    houses?: number;
+    hasHotel?: boolean;
+    configStatus: BoardSpaceOverride['configStatus'];
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const room = store.getState().room;
+      if (room.bankerId !== uid && room.ownerUid !== uid) {
+        throw new GameRuleError('Only the Banker can configure board spaces and deed values.');
+      }
+      const baseSpace = MONOPOLY_GLOBAL_SPACES[params.spaceIndex];
+      if (!baseSpace) {
+        throw new GameRuleError('Invalid board space index.');
+      }
+      const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
+      const clampNum = (n: number) => Math.max(0, Math.min(10000000, Math.round(Number(n) || 0)));
+
+      const existingOverride = store.getState().board.spaceOverrides[params.spaceIndex];
+      const isUnowned = params.ownershipStatus === 'unowned' || !params.ownerId;
+      const nextHasHotel = isUnowned
+        ? false
+        : Boolean(params.hasHotel ?? existingOverride?.hasHotel);
+      const nextHouses = isUnowned || nextHasHotel
+        ? 0
+        : Math.max(0, Math.min(4, Math.round(params.houses ?? existingOverride?.houses ?? 0)));
+
+      const payload: Record<string, unknown> = {
+        id: baseSpace.id,
+        index: baseSpace.index,
+        name: (params.name.trim() || baseSpace.name).slice(0, 48),
+        purchasePrice: clampNum(params.purchasePrice),
+        mortgageValue: clampNum(params.mortgageValue),
+        baseRent: clampNum(params.baseRent),
+        rent1House: clampNum(params.rent1House),
+        rent2Houses: clampNum(params.rent2Houses),
+        rent3Houses: clampNum(params.rent3Houses),
+        rent4Houses: clampNum(params.rent4Houses),
+        rentHotel: clampNum(params.rentHotel),
+        houseCost: clampNum(params.houseCost),
+        hotelCost: clampNum(params.hotelCost),
+        ownershipStatus: isUnowned ? 'unowned' : params.ownershipStatus,
+        houses: nextHouses,
+        hasHotel: nextHasHotel,
+        configStatus: params.configStatus,
+        updatedAt: serverTimestamp(),
+      };
+      if (!isUnowned && params.ownerId) {
+        payload.ownerId = params.ownerId;
+        payload.ownerName = (params.ownerName || 'Player').slice(0, 40);
+      }
+
+      await setDoc(spaceRef, payload);
+    }, 'saveBoardSpaceConfig');
+  }
+
+  public async sendDeedToPlayer(params: {
+    spaceIndex: number;
+    playerId: string;
+    collectPayment: boolean;
+    customAmount?: number;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const baseSpace = MONOPOLY_GLOBAL_SPACES[params.spaceIndex];
+      if (!baseSpace || !baseSpace.defaultDeed) {
+        throw new GameRuleError('Selected space does not have a Title Deed.');
+      }
+
+      const roomRef = doc(db, 'rooms', code);
+      const playerRef = doc(db, 'rooms', code, 'players', params.playerId);
+      const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
+
+      const txId = createSafeId('tx');
+      const txRef = doc(db, 'rooms', code, 'transactions', txId);
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, playerSnap, spaceSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(playerRef),
+          tx.get(spaceRef),
+        ]);
+        if (!roomSnap.exists() || !playerSnap.exists()) {
+          throw new GameRuleError('Room or recipient player not found.');
+        }
+        const roomData = roomSnap.data();
+        if (roomData.bankerId !== uid && roomData.ownerUid !== uid) {
+          throw new GameRuleError('Only the Banker can issue Title Deeds from the Bank Stack.');
+        }
+
+        const existingData = spaceSnap.exists() ? spaceSnap.data() : null;
+        const resolved = resolveSpaceDeed(
+          baseSpace,
+          existingData
+            ? {
+                name: typeof existingData.name === 'string' ? existingData.name : undefined,
+                purchasePrice: Number(existingData.purchasePrice ?? 0),
+                mortgageValue: Number(existingData.mortgageValue ?? 0),
+                baseRent: Number(existingData.baseRent ?? 0),
+                rent1House: Number(existingData.rent1House ?? 0),
+                rent2Houses: Number(existingData.rent2Houses ?? 0),
+                rent3Houses: Number(existingData.rent3Houses ?? 0),
+                rent4Houses: Number(existingData.rent4Houses ?? 0),
+                rentHotel: Number(existingData.rentHotel ?? 0),
+                houseCost: Number(existingData.houseCost ?? 0),
+                hotelCost: Number(existingData.hotelCost ?? 0),
+                ownerId: typeof existingData.ownerId === 'string' ? existingData.ownerId : null,
+                ownerName: typeof existingData.ownerName === 'string' ? existingData.ownerName : null,
+                ownershipStatus:
+                  existingData.ownershipStatus === 'owned' || existingData.ownershipStatus === 'mortgaged'
+                    ? existingData.ownershipStatus
+                    : 'unowned',
+                configStatus: existingData.configStatus === 'configured' ? 'configured' : 'placeholder',
+              }
+            : undefined
+        );
+        if (!resolved) {
+          throw new GameRuleError('Title Deed details not found.');
+        }
+
+        const playerData = playerSnap.data();
+        const settings = roomData.settings as RoomSettings;
+        const curr = settings.currencySymbol || '$';
+        const chargeAmount = params.collectPayment
+          ? Math.max(0, Math.round(params.customAmount ?? resolved.purchasePrice))
+          : 0;
+
+        if (chargeAmount > 0) {
+          const playerBal = Number(playerData.balance ?? 0);
+          if (playerBal < chargeAmount) {
+            throw new GameRuleError(
+              `${playerData.name} does not have enough funds (${formatMoneySimple(curr, chargeAmount)}) to purchase ${resolved.propertyName}.`
+            );
+          }
+          tx.update(playerRef, {
+            balance: playerBal - chargeAmount,
+            updatedAt: serverTimestamp(),
+          });
+          if (!settings.unlimitedBank) {
+            tx.update(roomRef, {
+              bankBalance: Number(roomData.bankBalance ?? 0) + chargeAmount,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          tx.set(txRef, {
+            id: txId,
+            type: 'bank_collect',
+            fromId: playerData.id,
+            fromName: String(playerData.name),
+            toId: 'BANK',
+            toName: 'Bank',
+            amount: chargeAmount,
+            note: `Title Deed: ${resolved.propertyName}`.slice(0, 100),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+
+        tx.set(spaceRef, {
+          id: baseSpace.id,
+          index: baseSpace.index,
+          name: resolved.propertyName.slice(0, 48),
+          purchasePrice: resolved.purchasePrice,
+          mortgageValue: resolved.mortgageValue,
+          baseRent: resolved.baseRent,
+          rent1House: resolved.rent1House,
+          rent2Houses: resolved.rent2Houses,
+          rent3Houses: resolved.rent3Houses,
+          rent4Houses: resolved.rent4Houses,
+          rentHotel: resolved.rentHotel,
+          houseCost: resolved.houseCost,
+          hotelCost: resolved.hotelCost,
+          ownerId: String(playerData.id),
+          ownerName: String(playerData.name).slice(0, 40),
+          ownershipStatus: 'owned',
+          houses: 0,
+          hasHotel: false,
+          configStatus: resolved.configStatus,
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: chargeAmount > 0 ? 'bank_collect' : 'room',
+            title: 'Title Deed Issued',
+            message:
+              chargeAmount > 0
+                ? `${playerData.name} paid ${formatMoneySimple(curr, chargeAmount)} and received the ${resolved.propertyName} Title Deed.`
+                : `Bank sent the ${resolved.propertyName} Title Deed to ${playerData.name}.`,
+            amount: chargeAmount > 0 ? chargeAmount : undefined,
+            highlight: true,
+            createdBy: uid,
+          })
+        );
+      });
+    }, 'sendDeedToPlayer');
+  }
+
+  public async returnDeedToBank(spaceIndex: number): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const room = store.getState().room;
+      if (room.bankerId !== uid && room.ownerUid !== uid) {
+        throw new GameRuleError('Only the Banker can return a Title Deed to the Bank Stack.');
+      }
+      const baseSpace = MONOPOLY_GLOBAL_SPACES[spaceIndex];
+      if (!baseSpace || !baseSpace.defaultDeed) {
+        throw new GameRuleError('Invalid Title Deed space.');
+      }
+      const existing = store.getState().board.spaceOverrides[spaceIndex];
+      const resolved = resolveSpaceDeed(baseSpace, existing);
+      if (!resolved) return;
+
+      await setDoc(doc(db, 'rooms', code, 'boardSpaces', baseSpace.id), {
+        id: baseSpace.id,
+        index: baseSpace.index,
+        name: resolved.propertyName.slice(0, 48),
+        purchasePrice: resolved.purchasePrice,
+        mortgageValue: resolved.mortgageValue,
+        baseRent: resolved.baseRent,
+        rent1House: resolved.rent1House,
+        rent2Houses: resolved.rent2Houses,
+        rent3Houses: resolved.rent3Houses,
+        rent4Houses: resolved.rent4Houses,
+        rentHotel: resolved.rentHotel,
+        houseCost: resolved.houseCost,
+        hotelCost: resolved.hotelCost,
+        ownershipStatus: 'unowned',
+        houses: 0,
+        hasHotel: false,
+        configStatus: resolved.configStatus,
+        updatedAt: serverTimestamp(),
+      });
+    }, 'returnDeedToBank');
+  }
+
+  public async updateDeedState(params: {
+    spaceIndex: number;
+    houses: number;
+    hasHotel: boolean;
+    ownershipStatus: 'owned' | 'mortgaged';
+    chargeAmount?: number;
+    paymentNote?: string;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const baseSpace = MONOPOLY_GLOBAL_SPACES[params.spaceIndex];
+      if (!baseSpace || !baseSpace.defaultDeed) {
+        throw new GameRuleError('Invalid Title Deed space.');
+      }
+
+      const roomRef = doc(db, 'rooms', code);
+      const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, spaceSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(spaceRef),
+        ]);
+        if (!roomSnap.exists()) {
+          throw new GameRuleError('Room not found.');
+        }
+        const roomData = roomSnap.data();
+        if (roomData.bankerId !== uid && roomData.ownerUid !== uid) {
+          throw new GameRuleError('Only the Banker can update buildings or mortgage status.');
+        }
+        if (!spaceSnap.exists()) {
+          throw new GameRuleError('Property must be owned before managing houses or hotels.');
+        }
+        const existingData = spaceSnap.data();
+        const ownerId = typeof existingData.ownerId === 'string' ? existingData.ownerId : null;
+        if (!ownerId || existingData.ownershipStatus === 'unowned') {
+          throw new GameRuleError('Property must be owned before managing houses or hotels.');
+        }
+
+        const charge = Math.max(0, Math.round(params.chargeAmount || 0));
+        if (charge > 0) {
+          const ownerRef = doc(db, 'rooms', code, 'players', ownerId);
+          const ownerSnap = await tx.get(ownerRef);
+          if (!ownerSnap.exists()) {
+            throw new GameRuleError('Property owner not found.');
+          }
+          const ownerData = ownerSnap.data();
+          const ownerBal = Number(ownerData.balance ?? 0);
+          const settings = roomData.settings as RoomSettings;
+          const curr = settings.currencySymbol || '$';
+          if (ownerBal < charge) {
+            throw new GameRuleError(
+              `${ownerData.name} does not have enough funds (${formatMoneySimple(curr, charge)}).`
+            );
+          }
+          tx.update(ownerRef, {
+            balance: ownerBal - charge,
+            updatedAt: serverTimestamp(),
+          });
+          if (!settings.unlimitedBank) {
+            tx.update(roomRef, {
+              bankBalance: Number(roomData.bankBalance ?? 0) + charge,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          const txId = createSafeId('tx');
+          tx.set(doc(db, 'rooms', code, 'transactions', txId), {
+            id: txId,
+            type: 'bank_collect',
+            fromId: ownerId,
+            fromName: String(ownerData.name),
+            toId: 'BANK',
+            toName: 'Bank',
+            amount: charge,
+            note: (params.paymentNote || `Building update: ${existingData.name}`).slice(0, 100),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+
+        const nextHasHotel = params.ownershipStatus === 'mortgaged' ? false : Boolean(params.hasHotel);
+        const nextHouses =
+          params.ownershipStatus === 'mortgaged' || nextHasHotel
+            ? 0
+            : Math.max(0, Math.min(4, Math.round(params.houses)));
+
+        tx.update(spaceRef, {
+          ownershipStatus: params.ownershipStatus,
+          houses: nextHouses,
+          hasHotel: nextHasHotel,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }, 'updateDeedState');
+  }
+
+  public async saveBoardCard(card: BoardCard): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const room = store.getState().room;
+      if (room.bankerId !== uid && room.ownerUid !== uid) {
+        throw new GameRuleError('Only the Banker can manage Chance and Community Chest cards.');
+      }
+      const safeId = card.id && /^[a-zA-Z0-9_-]{1,64}$/.test(card.id)
+        ? card.id
+        : createSafeId('card');
+      await setDoc(doc(db, 'rooms', code, 'boardCards', safeId), {
+        id: safeId,
+        deck: card.deck === 'community_chest' ? 'community_chest' : 'chance',
+        title: card.title.trim().slice(0, 80) || 'Untitled Card',
+        description: card.description.trim().slice(0, 300) || 'Card instructions.',
+        category: card.category,
+        actionSummary: card.actionSummary.trim().slice(0, 120) || 'Table action',
+        isPlaceholder: Boolean(card.isPlaceholder),
+        updatedAt: serverTimestamp(),
+      });
+    }, 'saveBoardCard');
+  }
+
+  public async deleteBoardCard(cardId: string): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const room = store.getState().room;
+      if (room.bankerId !== uid && room.ownerUid !== uid) {
+        throw new GameRuleError('Only the Banker can delete cards.');
+      }
+      await deleteDoc(doc(db, 'rooms', code, 'boardCards', cardId));
+    }, 'deleteBoardCard');
+  }
+
+  public async resetBoardDeckDefaults(deck: CardDeckType): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const room = store.getState().room;
+      if (room.bankerId !== uid && room.ownerUid !== uid) {
+        throw new GameRuleError('Only the Banker can reset card decks.');
+      }
+      const existing = store.getState().board.customCards.filter((c) => c.deck === deck);
+      const batch = writeBatch(db);
+      for (const c of existing) {
+        batch.delete(doc(db, 'rooms', code, 'boardCards', c.id));
+      }
+      const defaults =
+        deck === 'chance' ? DEFAULT_CHANCE_CARDS : DEFAULT_COMMUNITY_CHEST_CARDS;
+      for (const d of defaults) {
+        batch.set(doc(db, 'rooms', code, 'boardCards', d.id), {
+          ...d,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }, 'resetBoardDeckDefaults');
+  }
+
   public async leaveRoom(): Promise<void> {
     const code = this.activeRoomCode;
     const uid = auth.currentUser?.uid;
@@ -2306,7 +3336,16 @@ class FirebaseRoomService {
     this.detachListeners();
 
     try {
-      const subcollections = ['players', 'transactions', 'loans', 'agreements', 'notifications'];
+      const subcollections = [
+        'players',
+        'transactions',
+        'loans',
+        'agreements',
+        'notifications',
+        'boardState',
+        'boardSpaces',
+        'boardCards',
+      ];
       for (const sub of subcollections) {
         const snap = await getDocs(collection(db, 'rooms', code, sub));
         if (snap.empty) continue;

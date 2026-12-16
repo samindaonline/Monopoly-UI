@@ -1,7 +1,12 @@
 import {
   Check,
+  Edit3,
   Landmark,
+  Layers,
+  LayoutGrid,
+  MapPin,
   Moon,
+  Search,
   Settings2,
   Sliders,
   Sun,
@@ -10,16 +15,46 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  COLOR_GROUP_META,
+  DEFAULT_CHANCE_CARDS,
+  DEFAULT_COMMUNITY_CHEST_CARDS,
+  MONOPOLY_GLOBAL_SPACES,
+  resolveSpaceDeed,
+} from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
-import { setTheme, toggleSoundEnabled } from '../store/slices/uiSlice';
+import { setActiveView, setTheme, toggleSoundEnabled } from '../store/slices/uiSlice';
+import type { PropertyColorGroup } from '../types/monopoly';
+import { formatMoney } from '../utils/format';
 import { playSoundToggleConfirm } from '../utils/soundEffects';
+import { CardDeckManagerModal } from './BoardCardModal';
+import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { DeedCardModal } from './DeedCardModal';
 import { ModernSelect } from './ModernSelect';
+
+const SPACE_GROUP_FILTERS: Array<{ id: 'all' | 'deeds' | 'special' | PropertyColorGroup; label: string }> = [
+  { id: 'all', label: 'All 40 Spaces' },
+  { id: 'deeds', label: 'All Title Deeds (28)' },
+  { id: 'special', label: 'Special, Cards & Tax (12)' },
+  { id: 'brown', label: 'Brown' },
+  { id: 'light_blue', label: 'Light Blue' },
+  { id: 'pink', label: 'Purple' },
+  { id: 'orange', label: 'Orange' },
+  { id: 'red', label: 'Red' },
+  { id: 'yellow', label: 'Yellow' },
+  { id: 'green', label: 'Green' },
+  { id: 'dark_blue', label: 'Dark Blue' },
+  { id: 'railroad', label: 'Airports' },
+  { id: 'utility', label: 'Utilities' },
+];
 
 export function SettingsView() {
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
+  const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const customCards = useAppSelector((s) => s.board.customCards);
   const soundEnabled = useAppSelector((s) => s.ui.soundEnabled);
   const theme = useAppSelector((s) => s.ui.theme);
 
@@ -28,23 +63,30 @@ export function SettingsView() {
 
   const [tableName, setTableName] = useState(room.settings?.name || '');
   const [currencySymbol, setCurrencySymbol] = useState(room.settings?.currencySymbol || '$');
-  const [passGoAmount, setPassGoAmount] = useState(String(room.settings?.passGoAmount ?? 200));
-  const [startingCash, setStartingCash] = useState(String(room.settings?.startingCash ?? 1500));
+  const [passGoAmount, setPassGoAmount] = useState(String(room.settings?.passGoAmount ?? 2000));
+  const [startingCash, setStartingCash] = useState(String(room.settings?.startingCash ?? 15000));
   const [unlimitedBank, setUnlimitedBank] = useState(room.settings?.unlimitedBank ?? true);
-  const [bankBalance, setBankBalance] = useState(String(room.bankBalance ?? 20580));
+  const [bankBalance, setBankBalance] = useState(String(room.bankBalance ?? 205800));
 
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [togglingBoard, setTogglingBoard] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Banker-only property & deck configuration state
+  const [spaceSearch, setSpaceSearch] = useState('');
+  const [spaceFilter, setSpaceFilter] = useState<'all' | 'deeds' | 'special' | PropertyColorGroup>('all');
+  const [editingSpaceIndex, setEditingSpaceIndex] = useState<number | null>(null);
+  const [cardManagerOpen, setCardManagerOpen] = useState(false);
 
   useEffect(() => {
     setTableName(room.settings?.name || '');
     setCurrencySymbol(room.settings?.currencySymbol || '$');
-    setPassGoAmount(String(room.settings?.passGoAmount ?? 200));
-    setStartingCash(String(room.settings?.startingCash ?? 1500));
+    setPassGoAmount(String(room.settings?.passGoAmount ?? 2000));
+    setStartingCash(String(room.settings?.startingCash ?? 15000));
     setUnlimitedBank(room.settings?.unlimitedBank ?? true);
-    setBankBalance(String(room.bankBalance ?? 20580));
+    setBankBalance(String(room.bankBalance ?? 205800));
   }, [
     room.settings?.name,
     room.settings?.currencySymbol,
@@ -95,8 +137,61 @@ export function SettingsView() {
     }
   };
 
+  const currency = room.settings?.currencySymbol || '$';
+
+  const configuredSpaces = useMemo(() => {
+    return MONOPOLY_GLOBAL_SPACES.map((space) => {
+      const override = spaceOverrides[space.index];
+      const deed = resolveSpaceDeed(space, override);
+      const displayName = deed?.propertyName || override?.name?.trim() || space.name;
+      const configStatus = deed?.configStatus || override?.configStatus || space.configStatus;
+      return { space, override, deed, displayName, configStatus };
+    });
+  }, [spaceOverrides]);
+
+  const configuredCount = useMemo(
+    () => configuredSpaces.filter((entry) => entry.configStatus === 'configured').length,
+    [configuredSpaces]
+  );
+
+  const filteredConfigSpaces = useMemo(() => {
+    const query = spaceSearch.trim().toLowerCase();
+    return configuredSpaces.filter(({ space, deed, displayName }) => {
+      if (spaceFilter === 'deeds' && !deed) return false;
+      if (spaceFilter === 'special' && Boolean(deed)) return false;
+      if (
+        spaceFilter !== 'all' &&
+        spaceFilter !== 'deeds' &&
+        spaceFilter !== 'special' &&
+        deed?.colorGroup !== spaceFilter
+      ) {
+        return false;
+      }
+      if (!query) return true;
+      const groupLabel = deed ? COLOR_GROUP_META[deed.colorGroup].label.toLowerCase() : '';
+      return (
+        displayName.toLowerCase().includes(query) ||
+        (space.subtitle || '').toLowerCase().includes(query) ||
+        space.type.replace(/_/g, ' ').includes(query) ||
+        groupLabel.includes(query) ||
+        String(space.index) === query
+      );
+    });
+  }, [configuredSpaces, spaceFilter, spaceSearch]);
+
+  const editingSpace =
+    editingSpaceIndex !== null ? MONOPOLY_GLOBAL_SPACES[editingSpaceIndex] : null;
+  const editingDeed = editingSpace
+    ? resolveSpaceDeed(editingSpace, spaceOverrides[editingSpace.index])
+    : null;
+
+  const customChanceCount = customCards.filter((c) => c.deck === 'chance').length;
+  const customChestCount = customCards.filter((c) => c.deck === 'community_chest').length;
+  const chanceCardCount = customChanceCount > 0 ? customChanceCount : DEFAULT_CHANCE_CARDS.length;
+  const chestCardCount = customChestCount > 0 ? customChestCount : DEFAULT_COMMUNITY_CHEST_CARDS.length;
+
   return (
-    <div className="max-w-2xl space-y-5">
+    <div className="max-w-3xl space-y-5">
       {/* User Preferences (Available to all players + Banker) */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex items-center gap-3">
@@ -204,9 +299,67 @@ export function SettingsView() {
         </div>
       </section>
 
-      {/* Banker-Only Table Banking Settings & Danger Zone */}
+      {/* Banker-Only Table Banking Settings, Board Activation & Danger Zone */}
       {isBanker && (
         <>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+                <LayoutGrid size={19} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                  Monopoly Global Edition Board
+                </h2>
+                <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                  {room.boardEnabled
+                    ? 'Board mode is active. Every player in this room can view the Monopoly Board in the sidebar.'
+                    : 'Disabled by default. Enable to reveal the 40-space Monopoly Board, dice, and cards for all players.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {room.boardEnabled && (
+                <button
+                  type="button"
+                  onClick={() => dispatch(setActiveView('board'))}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  Open Board
+                </button>
+              )}
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                type="button"
+                disabled={togglingBoard}
+                onClick={async () => {
+                  setTogglingBoard(true);
+                  try {
+                    const next = !room.boardEnabled;
+                    const ok = await roomService.setBoardEnabled(next);
+                    if (ok && next) {
+                      dispatch(setActiveView('board'));
+                    }
+                  } finally {
+                    setTogglingBoard(false);
+                  }
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-60 ${
+                  room.boardEnabled
+                    ? 'bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+              >
+                {togglingBoard
+                  ? 'Updating...'
+                  : room.boardEnabled
+                    ? 'Disable Monopoly Board'
+                    : 'Enable Monopoly Board'}
+              </motion.button>
+            </div>
+          </section>
+
           <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6">
             <div className="flex items-center gap-3 mb-5">
               <span className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-slate-800 text-white inline-flex items-center justify-center shrink-0">
@@ -375,6 +528,157 @@ export function SettingsView() {
             </form>
           </section>
 
+          {/* Banker-Only Property & Board Space Configuration */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-amber-500 text-white inline-flex items-center justify-center shrink-0">
+                  <MapPin size={19} />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                    Property &amp; Board Space Configuration
+                  </h2>
+                  <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                    Edit property names, purchase prices, mortgages, rents, house/hotel costs, and board space labels.
+                  </p>
+                </div>
+              </div>
+
+              <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-num font-bold text-slate-700 dark:text-slate-200 self-start sm:self-center shrink-0">
+                {configuredCount} / {MONOPOLY_GLOBAL_SPACES.length} Configured
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search
+                  size={15}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+                />
+                <input
+                  type="text"
+                  value={spaceSearch}
+                  onChange={(e) => setSpaceSearch(e.target.value)}
+                  placeholder="Search space #0–39, city, transit, or group..."
+                  className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <select
+                value={spaceFilter}
+                onChange={(e) =>
+                  setSpaceFilter(
+                    e.target.value as 'all' | 'deeds' | 'special' | PropertyColorGroup
+                  )
+                }
+                aria-label="Filter board spaces"
+                className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                {SPACE_GROUP_FILTERS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {filteredConfigSpaces.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                No board spaces match your search or filter.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
+                {filteredConfigSpaces.map(({ space, deed, displayName, configStatus }) => {
+                  const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
+                  const isConfigured = configStatus === 'configured';
+                  const priceLabel = deed
+                    ? isConfigured || deed.purchasePrice > 0
+                      ? formatMoney(deed.purchasePrice, currency)
+                      : 'Placeholder'
+                    : space.type.replace(/_/g, ' ');
+
+                  return (
+                    <button
+                      key={space.id}
+                      type="button"
+                      onClick={() => setEditingSpaceIndex(space.index)}
+                      className="text-left rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:bg-white dark:hover:bg-slate-800/70 hover:border-slate-300 dark:hover:border-slate-700 p-3 flex items-center gap-3 transition-colors group"
+                    >
+                      <div className="relative shrink-0">
+                        <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 inline-flex items-center justify-center">
+                          <BoardSpaceIllustration space={space} size={26} />
+                        </span>
+                        {groupMeta && (
+                          <span
+                            style={{ backgroundColor: groupMeta.hex }}
+                            className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900"
+                            title={groupMeta.label}
+                          />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[10px] font-bold text-slate-400 dark:text-slate-500 shrink-0">
+                            #{space.index}
+                          </span>
+                          <p className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                            {displayName}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[11px] font-num font-semibold text-slate-500 dark:text-slate-400 capitalize truncate">
+                            {deed ? `${groupMeta?.label} · ${priceLabel}` : priceLabel}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                              isConfigured
+                                ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {isConfigured ? 'Configured' : 'Placeholder'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span className="w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 inline-flex items-center justify-center shrink-0 transition-colors">
+                        <Edit3 size={14} />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Banker-Only Chance & Community Chest Deck Configuration */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-amber-600 text-white inline-flex items-center justify-center shrink-0">
+                <Layers size={19} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                  Chance &amp; Community Chest Decks
+                </h2>
+                <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                  Configure custom Chance ({chanceCardCount}) and Community Chest ({chestCardCount}) cards drawn on the board.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCardManagerOpen(true)}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Layers size={15} className="text-amber-400" />
+              Manage Card Decks
+            </button>
+          </section>
+
           {/* Danger Zone: Delete Room & Clear Data */}
           <section className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="min-w-0">
@@ -463,6 +767,25 @@ export function SettingsView() {
               </div>
             )}
           </AnimatePresence>
+
+          {/* Banker Settings Modals for Property & Card Deck Configuration */}
+          <DeedCardModal
+            open={editingSpace !== null}
+            onClose={() => setEditingSpaceIndex(null)}
+            space={editingSpace}
+            deed={editingDeed}
+            override={editingSpace ? spaceOverrides[editingSpace.index] : undefined}
+            currencySymbol={currency}
+            players={room.players}
+            isBanker={isBanker}
+            allowEdit={true}
+          />
+
+          <CardDeckManagerModal
+            open={cardManagerOpen}
+            onClose={() => setCardManagerOpen(false)}
+            customCards={customCards}
+          />
         </>
       )}
     </div>

@@ -1,0 +1,1022 @@
+import {
+  Crown,
+  HelpCircle,
+  Package,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { motion } from 'motion/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  COLOR_GROUP_META,
+  MONOPOLY_GLOBAL_SPACES,
+  getGridPositionForSpace,
+  resolveSpaceDeed,
+} from '../config/monopolyBoardConfig';
+import { roomService } from '../firebase/roomService';
+import { useAppDispatch, useAppSelector } from '../store';
+import { setActionBannerError } from '../store/slices/uiSlice';
+import type { BoardSpaceConfig, CardDeckType, Player } from '../types/monopoly';
+import { formatMoney, formatTimeShort } from '../utils/format';
+import { playBoardStep, playCardDraw } from '../utils/soundEffects';
+import { DrawnCardModal } from './BoardCardModal';
+import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { BoardTokenIcon } from './BoardTokens';
+import { DeedCardModal } from './DeedCardModal';
+import { DicePair } from './DicePair';
+
+export function MonopolyBoardView() {
+  const dispatch = useAppDispatch();
+  const room = useAppSelector((s) => s.room);
+  const board = useAppSelector((s) => s.board.gameState);
+  const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const rolling = useAppSelector((s) => s.board.rolling);
+  const drawingCard = useAppSelector((s) => s.board.drawingCard);
+
+  const currency = room.settings?.currencySymbol || '$';
+  const currentPlayer =
+    room.players.find((p) => p.id === room.currentPlayerId) || null;
+  const isBanker = Boolean(currentPlayer?.isBanker);
+
+  const [selectedSpaceIndex, setSelectedSpaceIndex] = useState<number | null>(null);
+  const [dismissingCard, setDismissingCard] = useState(false);
+  const [endingTurn, setEndingTurn] = useState(false);
+
+  // Responsive board fit + zoom state (zoom = 1 means fit-to-viewport width)
+  const BASE_BOARD_SIZE = 760;
+  const MIN_ZOOM = 0.7;
+  const MAX_ZOOM = 2.5;
+  const boardMeasureRef = useRef<HTMLDivElement | null>(null);
+  const boardViewportRef = useRef<HTMLDivElement | null>(null);
+  const [viewportWidth, setViewportWidth] = useState<number>(BASE_BOARD_SIZE);
+  const [zoom, setZoom] = useState<number>(1);
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartZoomRef = useRef<number>(1);
+
+  // Step-by-step animated token positions keyed by playerId
+  const [visualPositions, setVisualPositions] = useState<Record<string, number>>({});
+  const handledRollIdRef = useRef<string | null>(board?.lastRoll?.rollId ?? null);
+  const animTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = boardMeasureRef.current;
+    if (!el) return;
+    const measure = () => {
+      const nextWidth = Math.max(240, Math.floor(el.clientWidth));
+      setViewportWidth(nextWidth);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(() => measure());
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  const fitScale = Math.min(1.08, Math.max(0.32, viewportWidth / BASE_BOARD_SIZE));
+  const effectiveScale = Number((fitScale * zoom).toFixed(4));
+  const renderedBoardPx = Math.round(BASE_BOARD_SIZE * effectiveScale);
+  const zoomPercent = Math.round(zoom * 100);
+
+  const clampZoom = (val: number) =>
+    Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(val.toFixed(2))));
+
+  const handleZoomIn = () => setZoom((z) => clampZoom(z + 0.25));
+  const handleZoomOut = () => setZoom((z) => clampZoom(z - 0.25));
+  const handleZoomReset = () => {
+    setZoom(1);
+    boardViewportRef.current?.scrollTo({ top: 0, left: 0 });
+  };
+
+  const getTouchDistance = (touches: React.TouchList) => {
+    const dx = touches[0].clientX - touches[1].clientX;
+    const dy = touches[0].clientY - touches[1].clientY;
+    return Math.hypot(dx, dy);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      pinchStartDistRef.current = getTouchDistance(e.touches);
+      pinchStartZoomRef.current = zoom;
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2 && pinchStartDistRef.current) {
+      const dist = getTouchDistance(e.touches);
+      const ratio = dist / pinchStartDistRef.current;
+      setZoom(clampZoom(pinchStartZoomRef.current * ratio));
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length < 2) {
+      pinchStartDistRef.current = null;
+    }
+  };
+
+  const handleBoardWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.12 : -0.12;
+      setZoom((z) => clampZoom(z + delta));
+    }
+  };
+
+  // Sync visual positions immediately for players not actively animating
+  useEffect(() => {
+    setVisualPositions((prev) => {
+      const next: Record<string, number> = {};
+      for (const p of room.players) {
+        const stored = typeof p.boardPosition === 'number' ? p.boardPosition : 0;
+        // Preserve in-progress animation for the active roll player only if timer active
+        if (
+          animTimerRef.current !== null &&
+          board?.lastRoll?.rolledById === p.id &&
+          prev[p.id] !== undefined
+        ) {
+          next[p.id] = prev[p.id];
+        } else {
+          next[p.id] = stored;
+        }
+      }
+      return next;
+    });
+  }, [room.players, board?.lastRoll?.rolledById]);
+
+  // Animate step-by-step whenever a brand new rollId arrives
+  useEffect(() => {
+    const roll = board?.lastRoll;
+    if (!roll) return;
+    if (handledRollIdRef.current === roll.rollId) return;
+    handledRollIdRef.current = roll.rollId;
+
+    if (animTimerRef.current !== null) {
+      window.clearInterval(animTimerRef.current);
+      animTimerRef.current = null;
+    }
+
+    const totalSteps = roll.total > 0 ? roll.total : 1;
+    let step = 0;
+    const playerId = roll.rolledById;
+
+    setVisualPositions((prev) => ({
+      ...prev,
+      [playerId]: roll.fromPosition,
+    }));
+
+    animTimerRef.current = window.setInterval(() => {
+      step += 1;
+      if (step <= totalSteps) {
+        const pos = (roll.fromPosition + step) % 40;
+        playBoardStep();
+        setVisualPositions((prev) => ({
+          ...prev,
+          [playerId]: pos,
+        }));
+      }
+
+      if (step >= totalSteps) {
+        if (animTimerRef.current !== null) {
+          window.clearInterval(animTimerRef.current);
+          animTimerRef.current = null;
+        }
+        if (roll.sentToJail) {
+          window.setTimeout(() => {
+            setVisualPositions((prev) => ({
+              ...prev,
+              [playerId]: 10,
+            }));
+          }, 260);
+        }
+      }
+    }, 145);
+
+    return () => {
+      if (animTimerRef.current !== null) {
+        window.clearInterval(animTimerRef.current);
+        animTimerRef.current = null;
+      }
+    };
+  }, [board?.lastRoll]);
+
+  const orderedPlayers = useMemo(() => {
+    const order = board?.turnOrder || [];
+    const byId = new Map(room.players.map((p) => [p.id, p]));
+    const result: Player[] = [];
+    for (const id of order) {
+      const p = byId.get(id);
+      if (p) {
+        result.push(p);
+        byId.delete(id);
+      }
+    }
+    for (const p of byId.values()) {
+      result.push(p);
+    }
+    return result;
+  }, [board?.turnOrder, room.players]);
+
+  const tokensBySpace = useMemo(() => {
+    const grouped: Record<number, Player[]> = {};
+    for (const p of orderedPlayers) {
+      const pos = visualPositions[p.id] ?? p.boardPosition ?? 0;
+      const safePos = ((pos % 40) + 40) % 40;
+      if (!grouped[safePos]) grouped[safePos] = [];
+      grouped[safePos].push(p);
+    }
+    return grouped;
+  }, [orderedPlayers, visualPositions]);
+
+  const activeTurnPlayer =
+    room.players.find((p) => p.id === board?.currentTurnPlayerId) || null;
+  const isMyTurn = Boolean(
+    currentPlayer && board && board.currentTurnPlayerId === currentPlayer.id
+  );
+  const turnPhase = board?.turnPhase || 'awaiting_roll';
+
+  const activeTurnPosition = activeTurnPlayer
+    ? (visualPositions[activeTurnPlayer.id] ?? activeTurnPlayer.boardPosition ?? 0)
+    : null;
+
+  const awaitingCardDeck: CardDeckType | null =
+    turnPhase === 'awaiting_card' && board?.lastRoll
+      ? board.lastRoll.landedSpaceType === 'chance'
+        ? 'chance'
+        : board.lastRoll.landedSpaceType === 'community_chest'
+          ? 'community_chest'
+          : null
+      : null;
+
+  const canRoll = isMyTurn && turnPhase === 'awaiting_roll' && !board?.activeCard;
+  const canEndTurn =
+    isMyTurn && turnPhase === 'ready_to_end' && !board?.activeCard && !rolling;
+
+  const selectedSpace =
+    selectedSpaceIndex !== null ? MONOPOLY_GLOBAL_SPACES[selectedSpaceIndex] : null;
+  const selectedDeed = selectedSpace
+    ? resolveSpaceDeed(selectedSpace, spaceOverrides[selectedSpace.index])
+    : null;
+
+  const handleRollDice = () => {
+    void roomService.rollBoardDice();
+  };
+
+  const handleDrawCard = async (deck: CardDeckType, spaceIndex?: number) => {
+    if (!isMyTurn || turnPhase !== 'awaiting_card') {
+      dispatch(
+        setActionBannerError(
+          'Cards are drawn automatically when the active player lands on Chance or Community Chest.'
+        )
+      );
+      return;
+    }
+    if (awaitingCardDeck && awaitingCardDeck !== deck) {
+      dispatch(
+        setActionBannerError(
+          `Draw from the ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} deck.`
+        )
+      );
+      return;
+    }
+    playCardDraw();
+    const targetSpace =
+      spaceIndex ?? board?.lastRoll?.landedSpaceIndex ?? (deck === 'chance' ? 7 : 2);
+    await roomService.drawBoardCard(deck, targetSpace);
+  };
+
+  const handleDismissCard = async () => {
+    setDismissingCard(true);
+    try {
+      await roomService.dismissBoardCard();
+    } finally {
+      setDismissingCard(false);
+    }
+  };
+
+  const handleEndTurn = async (bankerOverride = false) => {
+    setEndingTurn(true);
+    try {
+      await roomService.endBoardTurn(bankerOverride);
+    } finally {
+      setEndingTurn(false);
+    }
+  };
+
+  const handleSpaceClick = (space: BoardSpaceConfig) => {
+    if (
+      isMyTurn &&
+      turnPhase === 'awaiting_card' &&
+      !board?.activeCard &&
+      (space.type === 'chance' || space.type === 'community_chest') &&
+      board?.lastRoll?.landedSpaceIndex === space.index
+    ) {
+      void handleDrawCard(
+        space.type === 'chance' ? 'chance' : 'community_chest',
+        space.index
+      );
+      return;
+    }
+    setSelectedSpaceIndex(space.index);
+  };
+
+  const canDismissActiveCard = Boolean(
+    board?.activeCard &&
+      (board.activeCard.drawnById === currentPlayer?.id || isBanker)
+  );
+
+  const lastDie1 = board?.lastRoll?.die1 ?? 1;
+  const lastDie2 = board?.lastRoll?.die2 ?? 1;
+
+  const getSpaceName = (space: BoardSpaceConfig) =>
+    spaceOverrides[space.index]?.name?.trim() || space.name;
+
+  return (
+    <div className="space-y-4">
+      {/* Top Board Bar */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          {activeTurnPlayer && (
+            <BoardTokenIcon
+              color={activeTurnPlayer.color}
+              photoUrl={activeTurnPlayer.photoUrl}
+              name={activeTurnPlayer.name}
+              size={38}
+            />
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                {isMyTurn ? 'Your Turn' : 'Active Turn'}
+              </span>
+              {board && (
+                <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
+                  Turn #{board.turnSeq}
+                </span>
+              )}
+            </div>
+            <p className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate">
+              {activeTurnPlayer ? activeTurnPlayer.name : 'Initializing board...'}
+              {activeTurnPlayer?.inJail ? ' (In Jail)' : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5">
+            <button
+              type="button"
+              onClick={handleZoomOut}
+              disabled={zoom <= MIN_ZOOM}
+              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              aria-label="Zoom out board"
+              title="Zoom out"
+            >
+              <ZoomOut size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={handleZoomReset}
+              className="min-h-[38px] px-2.5 text-xs font-num font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-colors"
+              aria-label="Reset board zoom to fit screen"
+              title="Fit board to screen"
+            >
+              {zoomPercent}%
+            </button>
+            <button
+              type="button"
+              onClick={handleZoomIn}
+              disabled={zoom >= MAX_ZOOM}
+              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              aria-label="Zoom in board"
+              title="Zoom in"
+            >
+              <ZoomIn size={16} />
+            </button>
+            {zoom !== 1 && (
+              <button
+                type="button"
+                onClick={handleZoomReset}
+                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-colors"
+                aria-label="Reset zoom"
+                title="Reset to fit screen"
+              >
+                <RotateCcw size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Board + HUD Split */}
+      <div className="flex flex-col xl:flex-row gap-4 items-start">
+        {/* Physical Monopoly Global Edition 11x11 Square Board */}
+        <div className="w-full xl:flex-1 min-w-0 space-y-3">
+          <div className="rounded-2xl border-2 border-emerald-950/25 dark:border-emerald-700/40 bg-[#DDECE0] dark:bg-[#0B1714] p-2 sm:p-3 shadow-lg">
+            <div ref={boardMeasureRef} className="w-full h-0 overflow-hidden" aria-hidden="true" />
+            <div
+              ref={boardViewportRef}
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+              onWheel={handleBoardWheel}
+              style={zoom > 1.02 ? { maxHeight: '70vh' } : undefined}
+              className={`w-full overflow-auto rounded-xl ${
+                zoom > 1.02 ? 'touch-pan-x touch-pan-y' : 'touch-pan-y'
+              }`}
+            >
+              <div
+                style={{
+                  width: renderedBoardPx,
+                  height: renderedBoardPx,
+                }}
+                className="relative mx-auto overflow-hidden rounded-xl"
+              >
+                <div
+                  className="absolute top-0 left-0 bg-[#E5F2E6] dark:bg-[#10201C] border-2 border-emerald-950/40 dark:border-emerald-700/50 rounded-xl shadow-inner grid"
+                  style={{
+                    width: BASE_BOARD_SIZE,
+                    height: BASE_BOARD_SIZE,
+                    transform: `scale(${effectiveScale})`,
+                    transformOrigin: 'top left',
+                    gridTemplateColumns: '1.45fr repeat(9, minmax(0, 1fr)) 1.45fr',
+                    gridTemplateRows: '1.45fr repeat(9, minmax(0, 1fr)) 1.45fr',
+                  }}
+                >
+              {MONOPOLY_GLOBAL_SPACES.map((space) => {
+                const pos = getGridPositionForSpace(space.index);
+                const override = spaceOverrides[space.index];
+                const deed = resolveSpaceDeed(space, override);
+                const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
+                const playersHere = tokensBySpace[space.index] || [];
+                const isActiveSpot = activeTurnPosition === space.index;
+                const spaceName = getSpaceName(space);
+
+                const isCorner = pos.side === 'corner';
+                const shouldPromptDraw =
+                  isMyTurn &&
+                  turnPhase === 'awaiting_card' &&
+                  board?.lastRoll?.landedSpaceIndex === space.index &&
+                  (space.type === 'chance' || space.type === 'community_chest');
+
+                return (
+                  <button
+                    key={space.id}
+                    type="button"
+                    onClick={() => handleSpaceClick(space)}
+                    style={{
+                      gridRowStart: pos.row,
+                      gridColumnStart: pos.col,
+                    }}
+                    title={`${space.index}. ${spaceName}`}
+                    className={`relative border border-emerald-950/25 dark:border-emerald-700/35 bg-[#F1F8F2] dark:bg-slate-900/95 hover:bg-white dark:hover:bg-slate-800/95 transition-colors flex flex-col justify-between overflow-hidden text-left select-none focus:outline-none focus:z-20 focus:ring-2 focus:ring-emerald-500 ${
+                      isActiveSpot
+                        ? 'ring-2 ring-inset ring-emerald-600 dark:ring-emerald-400 bg-emerald-50/90 dark:bg-emerald-950/40 z-10'
+                        : ''
+                    } ${shouldPromptDraw ? 'animate-pulse ring-2 ring-amber-500 z-20' : ''}`}
+                  >
+                    {/* Color Bar oriented toward center of board */}
+                    {groupMeta && space.type === 'property' && (
+                      <div
+                        style={{ backgroundColor: groupMeta.hex }}
+                        className={`flex items-center justify-center gap-0.5 ${
+                          pos.side === 'bottom'
+                            ? 'w-full h-[22%] border-b border-emerald-950/20 shrink-0'
+                            : pos.side === 'top'
+                              ? 'w-full h-[22%] border-t border-emerald-950/20 order-last shrink-0'
+                              : pos.side === 'left'
+                                ? 'absolute top-0 right-0 bottom-0 w-[20%] border-l border-emerald-950/20 flex-col'
+                                : 'absolute top-0 left-0 bottom-0 w-[20%] border-r border-emerald-950/20 flex-col'
+                        }`}
+                      >
+                        {deed && deed.ownershipStatus === 'owned' && deed.hasHotel && (
+                          <span
+                            className="w-3.5 h-2.5 rounded-[2px] bg-rose-600 border border-white shadow-xs"
+                            title="Hotel"
+                          />
+                        )}
+                        {deed &&
+                          deed.ownershipStatus === 'owned' &&
+                          !deed.hasHotel &&
+                          deed.houses > 0 &&
+                          Array.from({ length: deed.houses }).map((_, idx) => (
+                            <span
+                              key={idx}
+                              className="w-2 h-2 rounded-[2px] bg-emerald-400 border border-emerald-950/70 shadow-xs"
+                              title={`${deed.houses} ${deed.houses === 1 ? 'House' : 'Houses'}`}
+                            />
+                          ))}
+                      </div>
+                    )}
+
+                    {/* Corner Content */}
+                    {isCorner ? (
+                      <div className="p-1 sm:p-1.5 h-full w-full flex flex-col items-center justify-between text-center">
+                        {space.type === 'corner_go' && (
+                          <>
+                            <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                              Pass & Collect
+                            </span>
+                            <span className="font-display font-black text-base sm:text-xl text-rose-600 dark:text-rose-400 tracking-tight leading-none">
+                              GO
+                            </span>
+                            <BoardSpaceIllustration space={space} size={28} />
+                          </>
+                        )}
+                        {space.type === 'corner_jail' && (
+                          <>
+                            <span className="text-[7px] sm:text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                              Just Visiting
+                            </span>
+                            <BoardSpaceIllustration space={space} size={30} />
+                            <span className="text-[8px] sm:text-[9px] font-extrabold text-amber-900 dark:text-amber-200 leading-tight uppercase">
+                              JAIL
+                            </span>
+                          </>
+                        )}
+                        {space.type === 'corner_free_parking' && (
+                          <>
+                            <span className="text-[7px] sm:text-[9px] font-bold uppercase text-rose-600 dark:text-rose-400">
+                              Free
+                            </span>
+                            <BoardSpaceIllustration space={space} size={30} />
+                            <span className="text-[7px] sm:text-[9px] font-extrabold uppercase text-slate-800 dark:text-slate-200 leading-tight">
+                              Parking
+                            </span>
+                          </>
+                        )}
+                        {space.type === 'corner_go_to_jail' && (
+                          <>
+                            <span className="text-[7px] sm:text-[9px] font-bold uppercase text-indigo-700 dark:text-indigo-300">
+                              Go To
+                            </span>
+                            <BoardSpaceIllustration space={space} size={30} />
+                            <span className="text-[7px] sm:text-[9px] font-extrabold uppercase text-slate-800 dark:text-slate-200 leading-tight">
+                              Jail
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      /* Standard Perimeter Tile Content */
+                      <div
+                        className={`flex-1 flex flex-col items-center justify-between text-center p-0.5 sm:p-1 min-w-0 ${
+                          space.type === 'property' && pos.side === 'left'
+                            ? 'pr-[22%]'
+                            : space.type === 'property' && pos.side === 'right'
+                              ? 'pl-[22%]'
+                              : ''
+                        }`}
+                      >
+                        <span className="text-[7.5px] sm:text-[9px] font-bold leading-[1.06] text-slate-900 dark:text-slate-100 line-clamp-2 break-words w-full">
+                          {spaceName}
+                        </span>
+
+                        <BoardSpaceIllustration
+                          space={space}
+                          size={pos.side === 'left' || pos.side === 'right' ? 20 : 23}
+                          className="shrink-0"
+                        />
+
+                        {deed ? (
+                          <div className="flex items-center justify-center gap-0.5">
+                            {deed.ownershipStatus !== 'unowned' && (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0"
+                                title={`Owned by ${deed.ownerName || 'Player'}`}
+                              />
+                            )}
+                            <span className="font-mono text-[7px] sm:text-[8px] text-slate-500 dark:text-slate-400 truncate">
+                              {deed.purchasePrice > 0
+                                ? formatMoney(deed.purchasePrice, currency)
+                                : 'Deed'}
+                            </span>
+                          </div>
+                        ) : space.type === 'tax' ? (
+                          <span className="font-mono text-[7px] sm:text-[8px] font-bold text-rose-600 dark:text-rose-400">
+                            {formatMoney(space.index === 4 ? 2000 : 1000, currency)}
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[7px] text-slate-400 dark:text-slate-500">
+                            #{space.index}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Multi-Token Cluster Overlay (Non-Overlapping) */}
+                    {playersHere.length > 0 && (
+                      <div className="absolute inset-x-0.5 bottom-0.5 z-20 flex flex-wrap items-center justify-center gap-0.5 pointer-events-none">
+                        {playersHere.map((p) => {
+                          const isTurnOwner = board?.currentTurnPlayerId === p.id;
+                          return (
+                            <motion.div
+                              key={p.id}
+                              layout
+                              transition={{ type: 'spring', stiffness: 450, damping: 28 }}
+                              title={p.name}
+                              className={`rounded-full ${
+                                isTurnOwner
+                                  ? 'ring-2 ring-amber-400 shadow-md scale-110'
+                                  : ''
+                              }`}
+                            >
+                              <BoardTokenIcon
+                                color={p.color}
+                                photoUrl={p.photoUrl}
+                                name={p.name}
+                                size={isCorner ? 24 : 20}
+                              />
+                            </motion.div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* Center Arena (Rows 2..10, Cols 2..10) */}
+              <div
+                style={{ gridRow: '2 / 11', gridColumn: '2 / 11' }}
+                className="relative bg-[#DCECE0]/90 dark:bg-[#0D1A17] border border-emerald-950/20 dark:border-emerald-700/35 p-3 sm:p-5 flex flex-col items-center justify-between overflow-hidden"
+              >
+                {/* Top Center Card Decks + Branding */}
+                <div className="w-full flex items-start justify-between gap-2">
+                  {/* Community Chest Deck */}
+                  <button
+                    type="button"
+                    onClick={() => void handleDrawCard('community_chest')}
+                    disabled={drawingCard}
+                    className={`group w-24 sm:w-32 p-2 rounded-xl border-2 text-left transition-all shadow-sm ${
+                      awaitingCardDeck === 'community_chest' && isMyTurn
+                        ? 'border-sky-500 bg-sky-100 dark:bg-sky-950/80 ring-2 ring-sky-400 animate-pulse'
+                        : 'border-sky-500/50 dark:border-sky-700/60 bg-sky-50/90 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-sky-700 dark:text-sky-300">
+                      <Package size={16} />
+                      <span className="text-[9px] font-bold uppercase tracking-wider">
+                        Deck
+                      </span>
+                    </div>
+                    <p className="font-display font-bold text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 mt-1 leading-tight">
+                      Community Chest
+                    </p>
+                  </button>
+
+                  {/* Centerpiece Brand Emblem */}
+                  <div className="text-center px-2 pt-1">
+                    <div className="inline-block px-3 py-1 rounded-lg bg-rose-600 text-white shadow-sm border border-white/30">
+                      <span className="font-display font-black text-xs sm:text-base tracking-wider uppercase">
+                        MONOPOLY
+                      </span>
+                    </div>
+                    <p className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-emerald-900/75 dark:text-emerald-300/80 mt-1">
+                      Global Edition
+                    </p>
+                  </div>
+
+                  {/* Chance Deck */}
+                  <button
+                    type="button"
+                    onClick={() => void handleDrawCard('chance')}
+                    disabled={drawingCard}
+                    className={`group w-24 sm:w-32 p-2 rounded-xl border-2 text-right transition-all shadow-sm ${
+                      awaitingCardDeck === 'chance' && isMyTurn
+                        ? 'border-amber-500 bg-amber-100 dark:bg-amber-950/80 ring-2 ring-amber-400 animate-pulse'
+                        : 'border-amber-500/50 dark:border-amber-700/60 bg-amber-50/90 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-amber-700 dark:text-amber-300">
+                      <span className="text-[9px] font-bold uppercase tracking-wider">
+                        Deck
+                      </span>
+                      <HelpCircle size={16} />
+                    </div>
+                    <p className="font-display font-bold text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 mt-1 leading-tight">
+                      Chance
+                    </p>
+                  </button>
+                </div>
+
+                {/* Center Dice Tray & Turn Action */}
+                <div className="w-full max-w-xs bg-white/90 dark:bg-slate-900/90 border border-emerald-950/15 dark:border-emerald-700/40 rounded-2xl p-3.5 sm:p-4 shadow-md flex flex-col items-center gap-2.5">
+                  <DicePair
+                    die1={lastDie1}
+                    die2={lastDie2}
+                    rolling={rolling}
+                    canRoll={canRoll}
+                    onRoll={handleRollDice}
+                    rolledByName={board?.lastRoll?.rolledByName}
+                    helperText={
+                      !isMyTurn
+                        ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
+                        : turnPhase === 'awaiting_card'
+                          ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                          : turnPhase === 'ready_to_end'
+                            ? 'Move complete — click End Turn when ready'
+                            : 'Your turn — roll both dice to move'
+                    }
+                  />
+
+                  {isMyTurn && awaitingCardDeck && !board?.activeCard && (
+                    <button
+                      type="button"
+                      disabled={drawingCard}
+                      onClick={() => void handleDrawCard(awaitingCardDeck)}
+                      className={`w-full max-w-[220px] min-h-[42px] px-4 rounded-xl font-display font-bold text-xs uppercase tracking-wide transition-colors ${
+                        awaitingCardDeck === 'chance'
+                          ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                          : 'bg-sky-600 hover:bg-sky-700 text-white'
+                      }`}
+                    >
+                      {drawingCard
+                        ? 'Drawing...'
+                        : `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`}
+                    </button>
+                  )}
+
+                  {canEndTurn && (
+                    <button
+                      type="button"
+                      disabled={endingTurn}
+                      onClick={() => void handleEndTurn(false)}
+                      className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-xs uppercase tracking-wide transition-colors"
+                    >
+                      {endingTurn ? 'Ending Turn...' : 'End Turn'}
+                    </button>
+                  )}
+                </div>
+
+                {/* Bottom Helper Strip */}
+                <p className="text-[10px] sm:text-xs text-emerald-950/70 dark:text-emerald-200/70 text-center">
+                  Tap any property or space to inspect its Title Deed & details
+                </p>
+              </div>
+                </div>
+              </div>
+            </div>
+
+            {zoom > 1.02 && (
+              <p className="text-[11px] text-center text-emerald-950/70 dark:text-emerald-200/70 pt-2">
+                Pinch or drag to pan around the zoomed board · Tap {zoomPercent}% to fit screen
+              </p>
+            )}
+          </div>
+
+          {/* Mobile Thumb-Friendly Quick Turn Controls (< md) */}
+          <div className="md:hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                {isMyTurn
+                  ? turnPhase === 'awaiting_card'
+                    ? `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                    : turnPhase === 'ready_to_end'
+                      ? 'Move complete'
+                      : 'Your turn to roll'
+                  : `Waiting for ${activeTurnPlayer?.name || 'player'}`}
+              </span>
+              {board?.lastRoll && (
+                <span className="font-num font-bold text-slate-900 dark:text-slate-100">
+                  Dice: {board.lastRoll.die1} + {board.lastRoll.die2} = {board.lastRoll.total}
+                </span>
+              )}
+            </div>
+
+            {(canRoll || (isMyTurn && awaitingCardDeck && !board?.activeCard) || canEndTurn) && (
+              <div className="flex items-center gap-2">
+                {canRoll && (
+                  <button
+                    type="button"
+                    disabled={rolling}
+                    onClick={handleRollDice}
+                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-display font-bold text-sm tracking-wide transition-colors"
+                  >
+                    {rolling ? 'ROLLING...' : 'ROLL DICE'}
+                  </button>
+                )}
+
+                {isMyTurn && awaitingCardDeck && !board?.activeCard && (
+                  <button
+                    type="button"
+                    disabled={drawingCard}
+                    onClick={() => void handleDrawCard(awaitingCardDeck)}
+                    className={`flex-1 min-h-[44px] px-4 rounded-xl font-display font-bold text-sm transition-colors ${
+                      awaitingCardDeck === 'chance'
+                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                        : 'bg-sky-600 hover:bg-sky-700 text-white'
+                    }`}
+                  >
+                    {drawingCard
+                      ? 'Drawing...'
+                      : `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`}
+                  </button>
+                )}
+
+                {canEndTurn && (
+                  <button
+                    type="button"
+                    disabled={endingTurn}
+                    onClick={() => void handleEndTurn(false)}
+                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-sm transition-colors"
+                  >
+                    {endingTurn ? 'Ending...' : 'End Turn'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Secondary Sidebar HUD */}
+        <aside className="w-full xl:w-[340px] shrink-0 space-y-4">
+          {/* Turn Controls Card */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
+                Turn & Controls
+              </h2>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] font-bold uppercase ${
+                  isMyTurn
+                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {turnPhase.replace(/_/g, ' ')}
+              </span>
+            </div>
+
+            {board?.lastRoll ? (
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 text-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">Latest Dice</span>
+                  <span className="font-num font-bold text-slate-900 dark:text-slate-100">
+                    {board.lastRoll.die1} + {board.lastRoll.die2} = {board.lastRoll.total}
+                  </span>
+                </div>
+                <p className="text-slate-700 dark:text-slate-300">
+                  <span className="font-semibold">{board.lastRoll.rolledByName}</span> landed on{' '}
+                  <span className="font-semibold">{board.lastRoll.landedSpaceName}</span>
+                  {board.lastRoll.passedGo ? ' · Passed GO' : ''}
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                No dice rolled yet on this board.
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2">
+              {canEndTurn && (
+                <button
+                  type="button"
+                  disabled={endingTurn}
+                  onClick={() => void handleEndTurn(false)}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white font-semibold text-sm transition-colors"
+                >
+                  {endingTurn ? 'Ending Turn...' : 'End My Turn'}
+                </button>
+              )}
+
+              {isBanker && !isMyTurn && (
+                <button
+                  type="button"
+                  disabled={endingTurn}
+                  onClick={() => void handleEndTurn(true)}
+                  className="w-full min-h-[42px] px-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70 text-amber-900 dark:text-amber-200 font-semibold text-xs transition-colors"
+                >
+                  {endingTurn ? 'Advancing...' : 'Banker Override: Advance Turn'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Players List & Positions */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+            <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
+              Players ({orderedPlayers.length})
+            </h2>
+
+            <div className="space-y-2">
+              {orderedPlayers.map((p) => {
+                const activeTurn = board?.currentTurnPlayerId === p.id;
+                const posIdx = visualPositions[p.id] ?? p.boardPosition ?? 0;
+                const safePos = ((posIdx % 40) + 40) % 40;
+                const space = MONOPOLY_GLOBAL_SPACES[safePos];
+                const spaceTitle = space ? getSpaceName(space) : `Space ${safePos}`;
+
+                return (
+                  <div
+                    key={p.id}
+                    className={`rounded-xl border p-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                      activeTurn
+                        ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/35 ring-1 ring-emerald-500/40'
+                        : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <BoardTokenIcon
+                        color={p.color}
+                        photoUrl={p.photoUrl}
+                        name={p.name}
+                        size={32}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                            {p.name}
+                          </span>
+                          {p.isBanker && (
+                            <Crown
+                              size={13}
+                              className="text-amber-500 shrink-0"
+                              aria-label="Banker"
+                            />
+                          )}
+                          {p.inJail && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                              Jail
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          #{safePos} · {spaceTitle}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      {p.balance !== undefined && (
+                        <p className="font-num text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                          {formatMoney(p.balance, currency)}
+                        </p>
+                      )}
+                      {activeTurn && (
+                        <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                          Turn
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Recent Board Activity */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+            <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
+              Board Activity
+            </h2>
+            {board && board.activityLog.length > 0 ? (
+              <ul className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {board.activityLog.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 px-3 py-2 text-xs"
+                  >
+                    <p className="text-slate-800 dark:text-slate-200 leading-snug">
+                      {item.summary}
+                    </p>
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+                      {formatTimeShort(item.createdAt)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Board events will appear here as players roll, move, and draw cards.
+              </p>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* Modals */}
+      <DeedCardModal
+        open={selectedSpace !== null}
+        onClose={() => setSelectedSpaceIndex(null)}
+        space={selectedSpace}
+        deed={selectedDeed}
+        override={selectedSpace ? spaceOverrides[selectedSpace.index] : undefined}
+        currencySymbol={currency}
+        players={room.players}
+        isBanker={isBanker}
+        allowEdit={false}
+      />
+
+      <DrawnCardModal
+        drawnCard={board?.activeCard || null}
+        canDismiss={canDismissActiveCard}
+        onDismiss={handleDismissCard}
+        dismissing={dismissingCard}
+      />
+    </div>
+  );
+}

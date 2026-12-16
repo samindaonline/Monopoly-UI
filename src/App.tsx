@@ -9,6 +9,7 @@ import { EconomicStatsView } from './components/EconomicStatsPanel';
 import { LoansView } from './components/LoansView';
 import { LobbyView } from './components/LobbyView';
 import { MoneyTabView } from './components/MoneyTabView';
+import { MonopolyBoardView } from './components/MonopolyBoardView';
 import {
   NotificationSidebar,
   NotificationToastStack,
@@ -29,6 +30,7 @@ import {
 export default function App() {
   const dispatch = useAppDispatch();
   const roomCode = useAppSelector((s) => s.room.code);
+  const boardEnabled = useAppSelector((s) => s.room.boardEnabled);
   const players = useAppSelector((s) => s.room.players);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
   const playersCount = players.length;
@@ -82,7 +84,10 @@ export default function App() {
     if (playersCount > 0 && !isBanker && activeView === 'bank') {
       dispatch(setActiveView('workspace'));
     }
-  }, [activeView, dispatch, isBanker, playersCount]);
+    if (playersCount > 0 && !boardEnabled && activeView === 'board') {
+      dispatch(setActiveView('workspace'));
+    }
+  }, [activeView, boardEnabled, dispatch, isBanker, playersCount]);
 
   // Global sound feedback for balance changes across any screen
   useEffect(() => {
@@ -244,6 +249,8 @@ export default function App() {
     switch (activeView) {
       case 'bank':
         return isBanker ? <BankerTabView /> : <MoneyTabView />;
+      case 'board':
+        return boardEnabled ? <MonopolyBoardView /> : <MoneyTabView />;
       case 'settings':
         return <SettingsView />;
       case 'history':

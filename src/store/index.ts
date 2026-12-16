@@ -1,6 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { useDispatch, useSelector } from 'react-redux';
 import agreementsReducer from './slices/agreementsSlice';
+import boardReducer from './slices/boardSlice';
 import loansReducer from './slices/loansSlice';
 import notificationsReducer from './slices/notificationsSlice';
 import roomReducer from './slices/roomSlice';
@@ -10,6 +11,7 @@ import uiReducer from './slices/uiSlice';
 export const store = configureStore({
   reducer: {
     room: roomReducer,
+    board: boardReducer,
     transactions: transactionsReducer,
     loans: loansReducer,
     agreements: agreementsReducer,

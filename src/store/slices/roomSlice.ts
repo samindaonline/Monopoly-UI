@@ -10,6 +10,7 @@ export interface RoomSliceState {
   settings: RoomSettings | null;
   bankBalance: number;
   bankerId: string | null;
+  boardEnabled: boolean;
   totalCashInFlow: number;
   players: Player[];
   currentPlayerId: string | null;
@@ -23,6 +24,7 @@ const initialState: RoomSliceState = {
   settings: null,
   bankBalance: 0,
   bankerId: null,
+  boardEnabled: false,
   totalCashInFlow: 0,
   players: [],
   currentPlayerId: null,
@@ -47,6 +49,7 @@ const roomSlice = createSlice({
         settings: RoomSettings;
         bankBalance: number;
         bankerId: string;
+        boardEnabled?: boolean;
       }>
     ) {
       state.code = action.payload.code;
@@ -54,6 +57,7 @@ const roomSlice = createSlice({
       state.settings = action.payload.settings;
       state.bankBalance = action.payload.bankBalance;
       state.bankerId = action.payload.bankerId;
+      state.boardEnabled = Boolean(action.payload.boardEnabled);
       state.connectionStatus = 'connected';
       state.error = null;
     },
@@ -79,6 +83,7 @@ const roomSlice = createSlice({
         state.settings = action.payload.settings;
         state.bankBalance = action.payload.bankBalance;
         state.bankerId = action.payload.bankerId;
+        state.boardEnabled = Boolean(action.payload.boardEnabled);
         state.players = action.payload.players;
         state.connectionStatus = 'connected';
         state.error = null;
@@ -89,6 +94,7 @@ const roomSlice = createSlice({
         if (p.settings) state.settings = p.settings;
         if (p.bankBalance !== undefined) state.bankBalance = p.bankBalance;
         if (p.bankerId) state.bankerId = p.bankerId;
+        if (p.boardEnabled !== undefined) state.boardEnabled = p.boardEnabled;
       })
       .addCase(clearRoomState, () => initialState);
   },

@@ -33,8 +33,8 @@ export function LobbyView({ user }: LobbyViewProps) {
   const [hostName, setHostName] = useState(defaultDisplayName);
   const [roomName, setRoomName] = useState('');
   const [currencySymbol, setCurrencySymbol] = useState('$');
-  const [startingCash, setStartingCash] = useState('1500');
-  const [passGoAmount, setPassGoAmount] = useState('200');
+  const [startingCash, setStartingCash] = useState('15000');
+  const [passGoAmount, setPassGoAmount] = useState('2000');
   const [unlimitedBank, setUnlimitedBank] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -106,8 +106,8 @@ export function LobbyView({ user }: LobbyViewProps) {
         settings: {
           name: roomName.trim() || `${hostName.trim()}'s Table`,
           currencySymbol,
-          startingCash: Math.max(0, Number(startingCash) || 1500),
-          passGoAmount: Math.max(0, Number(passGoAmount) || 200),
+          startingCash: Math.max(0, Number(startingCash) || 15000),
+          passGoAmount: Math.max(0, Number(passGoAmount) || 2000),
           unlimitedBank,
         },
       });
@@ -547,6 +547,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                       {' · '}
                       {r.playerCount} {r.playerCount === 1 ? 'player' : 'players'}
                       {r.isBanker ? ' · Banker' : ''}
+                      {r.boardEnabled ? ' · Board Active' : ''}
                     </p>
                   </div>
                   <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 shrink-0">

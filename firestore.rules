@@ -66,7 +66,7 @@ service cloud.firestore {
 
     function isValidRoom(data, roomCode) {
       return data.keys().hasAll(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'boardEnabled', 'createdAt', 'updatedAt'])
         && data.code == roomCode
         && isValidRoomCode(data.code)
         && isValidId(data.ownerUid)
@@ -75,13 +75,14 @@ service cloud.firestore {
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 16
         && data.memberUids[0] is string && isValidId(data.memberUids[0])
         && isValidRoomSettings(data.settings)
+        && (!('boardEnabled' in data) || data.boardEnabled is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidPlayer(data, playerId) {
       return data.keys().hasAll(['id', 'name', 'color', 'balance', 'isBanker', 'isBankrupt', 'joinedAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'joinedAt', 'updatedAt'])
         && data.id == playerId
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 32
@@ -90,6 +91,9 @@ service cloud.firestore {
         && data.balance is number && data.balance >= 0 && data.balance <= 100000000
         && data.isBanker is bool
         && data.isBankrupt is bool
+        && (!('tokenId' in data) || (data.tokenId is string && data.tokenId.size() >= 1 && data.tokenId.size() <= 32 && data.tokenId.matches('^[a-z0-9_]+$')))
+        && (!('boardPosition' in data) || (data.boardPosition is number && data.boardPosition >= 0 && data.boardPosition <= 39))
+        && (!('inJail' in data) || data.inJail is bool)
         && data.joinedAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -190,6 +194,79 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidBoardState(data, stateId) {
+      return data.keys().hasAll(['id', 'currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'activityLog', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activityLog', 'updatedAt'])
+        && data.id == stateId
+        && isValidId(data.id) && data.id.size() <= 32
+        && isValidId(data.currentTurnPlayerId)
+        && data.turnOrder is list && data.turnOrder.size() >= 1 && data.turnOrder.size() <= 16
+        && isValidId(data.turnOrder[0])
+        && data.turnSeq is number && data.turnSeq >= 1 && data.turnSeq <= 1000000
+        && data.turnPhase in ['awaiting_roll', 'awaiting_card', 'ready_to_end']
+        && (!('lastRoll' in data) || (
+          data.lastRoll is map
+          && data.lastRoll.keys().hasAll(['rollId', 'die1', 'die2', 'total', 'rolledById'])
+          && data.lastRoll.die1 is number && data.lastRoll.die1 >= 1 && data.lastRoll.die1 <= 6
+          && data.lastRoll.die2 is number && data.lastRoll.die2 >= 1 && data.lastRoll.die2 <= 6
+          && data.lastRoll.total == data.lastRoll.die1 + data.lastRoll.die2
+          && isValidId(data.lastRoll.rolledById)
+        ))
+        && (!('activeCard' in data) || (
+          data.activeCard is map
+          && data.activeCard.keys().hasAll(['drawId', 'deck', 'card', 'drawnById'])
+          && data.activeCard.deck in ['chance', 'community_chest']
+          && isValidId(data.activeCard.drawnById)
+        ))
+        && data.activityLog is list && data.activityLog.size() <= 25
+        && (data.activityLog.size() == 0 || (
+          data.activityLog[0] is map
+          && data.activityLog[0].summary is string
+          && data.activityLog[0].summary.size() <= 160
+        ))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoardSpaceOverride(data, spaceId) {
+      return data.keys().hasAll(['id', 'index', 'name', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownershipStatus', 'configStatus', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'index', 'name', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownerId', 'ownerName', 'ownershipStatus', 'houses', 'hasHotel', 'configStatus', 'updatedAt'])
+        && data.id == spaceId
+        && isValidId(data.id) && data.id.size() <= 64
+        && data.index is number && data.index >= 0 && data.index <= 39
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 10000000
+        && data.mortgageValue is number && data.mortgageValue >= 0 && data.mortgageValue <= 10000000
+        && data.baseRent is number && data.baseRent >= 0 && data.baseRent <= 10000000
+        && data.rent1House is number && data.rent1House >= 0 && data.rent1House <= 10000000
+        && data.rent2Houses is number && data.rent2Houses >= 0 && data.rent2Houses <= 10000000
+        && data.rent3Houses is number && data.rent3Houses >= 0 && data.rent3Houses <= 10000000
+        && data.rent4Houses is number && data.rent4Houses >= 0 && data.rent4Houses <= 10000000
+        && data.rentHotel is number && data.rentHotel >= 0 && data.rentHotel <= 10000000
+        && data.houseCost is number && data.houseCost >= 0 && data.houseCost <= 10000000
+        && data.hotelCost is number && data.hotelCost >= 0 && data.hotelCost <= 10000000
+        && (!('ownerId' in data) || isValidId(data.ownerId))
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 40))
+        && data.ownershipStatus in ['unowned', 'owned', 'mortgaged']
+        && (!('houses' in data) || (data.houses is number && data.houses >= 0 && data.houses <= 4))
+        && (!('hasHotel' in data) || data.hasHotel is bool)
+        && data.configStatus in ['placeholder', 'configured']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoardCard(data, cardId) {
+      return data.keys().hasAll(['id', 'deck', 'title', 'description', 'category', 'actionSummary', 'isPlaceholder', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'deck', 'title', 'description', 'category', 'actionSummary', 'isPlaceholder', 'updatedAt'])
+        && data.id == cardId
+        && isValidId(data.id) && data.id.size() <= 64
+        && data.deck in ['chance', 'community_chest']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 300
+        && data.category in ['cash', 'move', 'jail', 'special']
+        && data.actionSummary is string && data.actionSummary.size() >= 1 && data.actionSummary.size() <= 120
+        && data.isPlaceholder is bool
+        && data.updatedAt is timestamp;
+    }
+
     // Room document
     match /rooms/{roomCode} {
       allow get: if isVerified() && isValidRoomCode(roomCode);
@@ -202,6 +279,7 @@ service cloud.firestore {
         && incoming().bankerId == request.auth.uid
         && incoming().memberUids.size() == 1
         && incoming().memberUids[0] == request.auth.uid
+        && (!('boardEnabled' in incoming()) || incoming().boardEnabled == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -233,10 +311,10 @@ service cloud.firestore {
             request.auth.uid in existing().memberUids
             && incoming().diff(existing()).affectedKeys().hasOnly(['bankBalance', 'updatedAt'])
           )
-          // Action: Banker or owner manages room settings, banker role, or membership
+          // Action: Banker or owner manages room settings, board activation, banker role, or membership
           || (
             (existing().ownerUid == request.auth.uid || existing().bankerId == request.auth.uid)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'bankerId', 'memberUids', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'bankerId', 'memberUids', 'boardEnabled', 'updatedAt'])
           )
         );
 
@@ -271,8 +349,16 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedAt'])
             )
             || (
+              playerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['tokenId', 'updatedAt'])
+            )
+            || (
+              playerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['boardPosition', 'inJail', 'updatedAt'])
+            )
+            || (
               isRoomBankerOrOwner(roomCode)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBanker', 'isBankrupt', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'updatedAt'])
             )
           );
 
@@ -422,6 +508,76 @@ service cloud.firestore {
 
         allow delete: if isVerified()
           && isValidId(notificationId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+
+      // Synchronized Monopoly Board State subcollection
+      match /boardState/{stateId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create: if isVerified()
+          && isValidId(stateId)
+          && isValidBoardState(incoming(), stateId)
+          && isRoomBankerOrOwner(roomCode)
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(stateId)
+          && isValidBoardState(incoming(), stateId)
+          && (isRoomMember(roomCode) || isRoomMemberAfter(roomCode))
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isRoomBankerOrOwner(roomCode)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activityLog', 'updatedAt'])
+            )
+            || (
+              existing().currentTurnPlayerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activityLog', 'updatedAt'])
+            )
+            || (
+              isRoomMemberAfter(roomCode)
+              && !(request.auth.uid in existing().turnOrder)
+              && request.auth.uid in incoming().turnOrder
+              && incoming().turnOrder.hasAll(existing().turnOrder)
+              && incoming().turnOrder.size() == existing().turnOrder.size() + 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['turnOrder', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(stateId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+
+      // Configurable Property Space & Deed Overrides subcollection
+      match /boardSpaces/{spaceId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create, update: if isVerified()
+          && isValidId(spaceId)
+          && isValidBoardSpaceOverride(incoming(), spaceId)
+          && isRoomBankerOrOwner(roomCode)
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isVerified()
+          && isValidId(spaceId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+
+      // Configurable Chance & Community Chest Cards subcollection
+      match /boardCards/{cardId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create, update: if isVerified()
+          && isValidId(cardId)
+          && isValidBoardCard(incoming(), cardId)
+          && isRoomBankerOrOwner(roomCode)
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isVerified()
+          && isValidId(cardId)
           && isRoomBankerOrOwner(roomCode);
       }
     }

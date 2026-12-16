@@ -5,8 +5,8 @@ import {
   Crown,
   Flag,
   Landmark,
+  LayoutGrid,
   Settings2,
-  Trash2,
   UserCheck,
   UserX,
   X,
@@ -18,27 +18,25 @@ import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView } from '../store/slices/uiSlice';
 import type { Player } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
+import { BankDeedStack } from './BankDeedStack';
 import { PlayerAvatar } from './PlayerAvatar';
 
-const QUICK_AMOUNTS = [20, 50, 100, 200, 500];
+const QUICK_AMOUNTS = [100, 250, 500, 1000, 2000];
 
 export function BankerTabView() {
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
   const currency = room.settings?.currencySymbol || '$';
-  const passGoAmount = room.settings?.passGoAmount ?? 200;
+  const passGoAmount = room.settings?.passGoAmount ?? 2000;
 
   const [direction, setDirection] = useState<'pay' | 'collect'>('pay');
   const [targetPlayerId, setTargetPlayerId] = useState<string>(room.players[0]?.id || '');
-  const [amountInput, setAmountInput] = useState<string>('200');
+  const [amountInput, setAmountInput] = useState<string>('2000');
   const [noteInput, setNoteInput] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
   const [managedPlayer, setManagedPlayer] = useState<Player | null>(null);
   const [adjustBalanceInput, setAdjustBalanceInput] = useState<string>('');
-
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!room.players.some((p) => p.id === targetPlayerId) && room.players[0]) {
@@ -87,22 +85,12 @@ export function BankerTabView() {
     void roomService.bankPassGo(playerId);
   };
 
-  const handleDeleteRoom = async () => {
-    setDeleting(true);
-    try {
-      await roomService.deleteRoomAndClearStore();
-      setConfirmDeleteOpen(false);
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const selectedPlayer = room.players.find((p) => p.id === targetPlayerId) || null;
   const parsedAmount = Math.round(Number(amountInput) || 0);
 
   return (
     <div className="space-y-5">
-      {/* Minimal Vault Strip */}
+      {/* Bank Vault Header */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
           <span className="w-11 h-11 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
@@ -123,7 +111,19 @@ export function BankerTabView() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {room.boardEnabled && (
+            <motion.button
+              whileTap={{ scale: 0.96 }}
+              type="button"
+              onClick={() => dispatch(setActiveView('board'))}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+            >
+              <LayoutGrid size={16} />
+              <span>Open Board</span>
+            </motion.button>
+          )}
+
           <motion.button
             whileTap={{ scale: 0.96 }}
             type="button"
@@ -132,17 +132,6 @@ export function BankerTabView() {
           >
             <Settings2 size={16} />
             <span>Settings</span>
-          </motion.button>
-
-          <motion.button
-            whileTap={{ scale: 0.96 }}
-            type="button"
-            onClick={() => setConfirmDeleteOpen(true)}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-xs sm:text-sm font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-            title="Delete room and clear data"
-          >
-            <Trash2 size={16} />
-            <span>Delete Room</span>
           </motion.button>
         </div>
       </section>
@@ -371,6 +360,9 @@ export function BankerTabView() {
         </section>
       </div>
 
+      {/* Bank Title Deed Stack */}
+      <BankDeedStack />
+
       {/* Manage Player Sheet */}
       <AnimatePresence>
         {managedPlayer && (
@@ -526,69 +518,6 @@ export function BankerTabView() {
                     </button>
                   </>
                 )}
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Delete Room Confirmation Modal */}
-      <AnimatePresence>
-        {confirmDeleteOpen && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs"
-              onClick={() => !deleting && setConfirmDeleteOpen(false)}
-              aria-hidden="true"
-            />
-            <motion.div
-              initial={{ opacity: 0, y: 24, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 20, scale: 0.97 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4"
-            >
-              <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
-              <div className="flex items-start gap-3">
-                <span className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center shrink-0">
-                  <Trash2 size={20} />
-                </span>
-                <div>
-                  <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
-                    Delete Room &amp; Clear Data?
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                    All players, transactions, loans, agreements, and notifications in room{' '}
-                    <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                      {room.code}
-                    </span>{' '}
-                    will be permanently deleted from Firebase and cleared from the store.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => setConfirmDeleteOpen(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300 transition-colors"
-                >
-                  Cancel
-                </button>
-                <motion.button
-                  whileTap={{ scale: 0.98 }}
-                  type="button"
-                  disabled={deleting}
-                  onClick={handleDeleteRoom}
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
-                >
-                  {deleting ? 'Deleting...' : 'Delete Room & Clear'}
-                </motion.button>
               </div>
             </motion.div>
           </div>

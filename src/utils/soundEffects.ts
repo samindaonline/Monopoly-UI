@@ -217,3 +217,33 @@ export function playSoundToggleConfirm(): void {
     20
   );
 }
+
+export function playDiceRoll(): void {
+  playSequence(
+    [
+      { freq: 340, startOffset: 0, duration: 0.05, type: 'triangle', gain: 0.08 },
+      { freq: 470, startOffset: 0.06, duration: 0.05, type: 'triangle', gain: 0.08 },
+      { freq: 390, startOffset: 0.12, duration: 0.06, type: 'triangle', gain: 0.09 },
+      { freq: 620, startOffset: 0.19, duration: 0.08, type: 'sine', gain: 0.1 },
+    ],
+    150
+  );
+}
+
+export function playBoardStep(): void {
+  playSequence(
+    [{ freq: 660, startOffset: 0, duration: 0.045, type: 'sine', gain: 0.04 }],
+    55
+  );
+}
+
+export function playCardDraw(): void {
+  playSequence(
+    [
+      { freq: 523.25, startOffset: 0, duration: 0.09, type: 'triangle', gain: 0.08 },
+      { freq: 783.99, startOffset: 0.07, duration: 0.15, type: 'sine', gain: 0.1 },
+    ],
+    140
+  );
+}
+

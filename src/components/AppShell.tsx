@@ -6,6 +6,7 @@ import {
   HandCoins,
   History,
   Landmark,
+  LayoutGrid,
   LogOut,
   Menu,
   Settings2,
@@ -34,6 +35,7 @@ interface AppShellProps {
 
 const NAV_ACCENTS: Record<SidebarView, string> = {
   workspace: 'bg-blue-600',
+  board: 'bg-emerald-600',
   bank: 'bg-emerald-600',
   history: 'bg-indigo-600',
   agreements: 'bg-violet-600',
@@ -44,6 +46,7 @@ const NAV_ACCENTS: Record<SidebarView, string> = {
 
 const MOBILE_ACTIVE_TEXT: Record<SidebarView, string> = {
   workspace: 'text-blue-600 dark:text-blue-400',
+  board: 'text-emerald-600 dark:text-emerald-400',
   bank: 'text-emerald-600 dark:text-emerald-400',
   history: 'text-indigo-600 dark:text-indigo-400',
   agreements: 'text-violet-600 dark:text-violet-400',
@@ -86,6 +89,16 @@ export function AppShell({ children }: AppShellProps) {
       mobileLabel: 'Money',
       icon: Wallet,
     },
+    ...(room.boardEnabled
+      ? [
+          {
+            id: 'board' as const,
+            label: 'Monopoly Board',
+            mobileLabel: 'Board',
+            icon: LayoutGrid,
+          },
+        ]
+      : []),
     ...(isBanker
       ? [
           {
@@ -130,13 +143,21 @@ export function AppShell({ children }: AppShellProps) {
     },
   ];
 
-  const mobileBottomItems = isBanker
-    ? navItems.filter((item) =>
-        ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
-      )
-    : navItems.filter((item) =>
-        ['workspace', 'history', 'agreements', 'loans', 'settings'].includes(item.id)
-      );
+  const mobileBottomItems = room.boardEnabled
+    ? isBanker
+      ? navItems.filter((item) =>
+          ['workspace', 'board', 'bank', 'history', 'agreements'].includes(item.id)
+        )
+      : navItems.filter((item) =>
+          ['workspace', 'board', 'history', 'agreements', 'settings'].includes(item.id)
+        )
+    : isBanker
+      ? navItems.filter((item) =>
+          ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
+        )
+      : navItems.filter((item) =>
+          ['workspace', 'history', 'agreements', 'loans', 'settings'].includes(item.id)
+        );
 
   const handleCopyCode = async () => {
     if (!room.code) return;
@@ -429,7 +450,11 @@ export function AppShell({ children }: AppShellProps) {
         </AnimatePresence>
 
         {/* Scrollable Workspace Content */}
-        <main className="flex-1 px-3 sm:px-5 lg:px-6 py-4 sm:py-6 pb-20 md:pb-8 max-w-5xl w-full mx-auto">
+        <main
+          className={`flex-1 px-3 sm:px-5 lg:px-6 py-4 sm:py-6 pb-20 md:pb-8 w-full mx-auto ${
+            ui.activeView === 'board' ? 'max-w-[1380px]' : 'max-w-5xl'
+          }`}
+        >
           {children}
         </main>
       </div>

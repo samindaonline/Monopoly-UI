@@ -1,16 +1,45 @@
-import { ArrowUpRight, Flag, HandCoins, Landmark, TrendingUp, Users } from 'lucide-react';
-import { motion } from 'motion/react';
+import {
+  ArrowUpRight,
+  Building2,
+  ChevronRight,
+  Flag,
+  HandCoins,
+  Home,
+  Landmark,
+  TrendingUp,
+  Users,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useMemo, useState } from 'react';
+import {
+  COLOR_GROUP_META,
+  MONOPOLY_GLOBAL_SPACES,
+  getCurrentDeedRent,
+  resolveSpaceDeed,
+} from '../config/monopolyBoardConfig';
 import { useAppSelector } from '../store';
 import { selectEconomicStats } from '../store/selectors';
+import type { BoardSpaceConfig, Player, PropertyDeedData } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
+import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { PlayerAvatar } from './PlayerAvatar';
+
+interface PlayerOwnedProperty {
+  space: BoardSpaceConfig;
+  deed: PropertyDeedData;
+  activeRent: number;
+}
 
 export function EconomicStatsView() {
   const room = useAppSelector((s) => s.room);
   const transactions = useAppSelector((s) => s.transactions.items);
   const loans = useAppSelector((s) => s.loans.items);
   const agreements = useAppSelector((s) => s.agreements.items);
+  const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const stats = useAppSelector(selectEconomicStats);
+
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   const currency = room.settings?.currencySymbol || '$';
   const activeLoansCount = loans.filter((l) => l.status === 'active').length;
@@ -21,6 +50,64 @@ export function EconomicStatsView() {
     stats.bankruptCount > 0
       ? `${stats.playerCount} players · ${stats.bankruptCount} bankrupt`
       : `${stats.playerCount} ${stats.playerCount === 1 ? 'player' : 'players'}`;
+
+  // Build map of owned deeds per player
+  const propertiesByPlayer = useMemo(() => {
+    const rawList: Array<{ space: typeof MONOPOLY_GLOBAL_SPACES[number]; deed: PropertyDeedData }> = [];
+    const groupCounts = new Map<string, number>();
+
+    for (const space of MONOPOLY_GLOBAL_SPACES) {
+      if (!space.defaultDeed) continue;
+      const deed = resolveSpaceDeed(space, spaceOverrides[space.index]);
+      if (!deed || deed.ownershipStatus === 'unowned' || !deed.ownerId) continue;
+      rawList.push({ space, deed });
+      if (deed.ownershipStatus === 'owned') {
+        const key = `${deed.ownerId}:${deed.colorGroup}`;
+        groupCounts.set(key, (groupCounts.get(key) || 0) + 1);
+      }
+    }
+
+    const map = new Map<string, PlayerOwnedProperty[]>();
+    for (const { space, deed } of rawList) {
+      if (!deed.ownerId) continue;
+      const ownedCount = groupCounts.get(`${deed.ownerId}:${deed.colorGroup}`) || 0;
+      const list = map.get(deed.ownerId) || [];
+      list.push({
+        space,
+        deed,
+        activeRent: getCurrentDeedRent(deed, ownedCount),
+      });
+      map.set(deed.ownerId, list);
+    }
+    return map;
+  }, [spaceOverrides]);
+
+  const selectedPlayer: Player | null = useMemo(() => {
+    if (!selectedPlayerId) return null;
+    const found = room.players.find((p) => p.id === selectedPlayerId);
+    if (found) return found;
+    const passGoFallback = stats.passGoByPlayer.find((p) => p.playerId === selectedPlayerId);
+    if (!passGoFallback) return null;
+    return {
+      id: passGoFallback.playerId,
+      name: passGoFallback.playerName,
+      color: passGoFallback.color,
+      photoUrl: passGoFallback.photoUrl,
+      isBanker: passGoFallback.isBanker,
+      isBankrupt: passGoFallback.isBankrupt,
+      joinedAt: 0,
+    };
+  }, [selectedPlayerId, room.players, stats.passGoByPlayer]);
+
+  const selectedPlayerProperties = useMemo(() => {
+    if (!selectedPlayer) return [];
+    return propertiesByPlayer.get(selectedPlayer.id) || [];
+  }, [selectedPlayer, propertiesByPlayer]);
+
+  const formatDeedValue = (deed: PropertyDeedData, val: number) => {
+    if (deed.configStatus === 'placeholder' && val === 0) return 'Placeholder';
+    return formatMoney(val, currency);
+  };
 
   return (
     <div className="space-y-5">
@@ -116,6 +203,102 @@ export function EconomicStatsView() {
         </motion.div>
       </section>
 
+      {/* Player Properties & Hotel Payments */}
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, delay: 0.13, ease: [0.16, 1, 0.3, 1] }}
+        className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden"
+      >
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-400 inline-flex items-center justify-center shrink-0">
+              <Building2 size={16} />
+            </span>
+            <div>
+              <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
+                Player Properties &amp; Hotels
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Click any player name to view owned properties, houses, and hotels
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {room.players.length === 0 ? (
+          <div className="px-5 py-8 text-center text-sm text-slate-400 dark:text-slate-500">
+            No players in room yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {room.players.map((p) => {
+              const owned = propertiesByPlayer.get(p.id) || [];
+              const totalHouses = owned.reduce((sum, item) => sum + (item.deed.houses || 0), 0);
+              const totalHotels = owned.reduce(
+                (sum, item) => sum + (item.deed.hasHotel ? 1 : 0),
+                0
+              );
+              const isYou = p.id === room.currentPlayerId;
+
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSelectedPlayerId(p.id)}
+                  className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <PlayerAvatar
+                      name={p.name}
+                      color={p.color}
+                      photoUrl={p.photoUrl}
+                      size="sm"
+                      isBanker={p.isBanker}
+                    />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                        {p.name}
+                        {isYou ? ' (You)' : ''}
+                      </p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                        {owned.length} {owned.length === 1 ? 'property' : 'properties'}
+                        {totalHouses > 0 ? ` · ${totalHouses}H` : ''}
+                        {totalHotels > 0 ? ` · ${totalHotels} Hotel${totalHotels > 1 ? 's' : ''}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {owned.length > 0 && (
+                      <div className="hidden sm:flex items-center gap-1">
+                        {owned.slice(0, 5).map(({ space, deed }) => (
+                          <span
+                            key={space.id}
+                            style={{ backgroundColor: COLOR_GROUP_META[deed.colorGroup].hex }}
+                            className="w-3 h-4 rounded-[3px] border border-black/15"
+                            title={deed.propertyName}
+                          />
+                        ))}
+                        {owned.length > 5 && (
+                          <span className="text-[11px] font-num font-bold text-slate-500 dark:text-slate-400 ml-0.5">
+                            +{owned.length - 5}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      Details
+                      <ChevronRight size={15} />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </motion.section>
+
       {/* Pass GO Collected by Each Player */}
       <motion.section
         initial={{ opacity: 0, y: 10 }}
@@ -161,11 +344,13 @@ export function EconomicStatsView() {
               const isYou = entry.playerId === room.currentPlayerId;
 
               return (
-                <div
+                <button
                   key={entry.playerId}
-                  className="px-4 sm:px-5 py-3.5 flex flex-col gap-2.5"
+                  type="button"
+                  onClick={() => setSelectedPlayerId(entry.playerId)}
+                  className="w-full px-4 sm:px-5 py-3.5 flex flex-col gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3 w-full">
                     <div className="flex items-center gap-3 min-w-0">
                       <PlayerAvatar
                         name={entry.playerName}
@@ -175,7 +360,7 @@ export function EconomicStatsView() {
                         isBanker={entry.isBanker}
                       />
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                        <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate hover:text-emerald-600 dark:hover:text-emerald-400">
                           {entry.playerName}
                           {isYou ? ' (You)' : ''}
                         </p>
@@ -217,7 +402,7 @@ export function EconomicStatsView() {
                       className="h-full rounded-full bg-emerald-500"
                     />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -255,6 +440,253 @@ export function EconomicStatsView() {
           </span>
         </div>
       </motion.section>
+
+      {/* Player Owned Properties & Payments Modal */}
+      <AnimatePresence>
+        {selectedPlayer && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selectedPlayer.name} Properties and Payments`}
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => setSelectedPlayerId(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.97 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="relative z-10 w-full sm:max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <PlayerAvatar
+                    name={selectedPlayer.name}
+                    color={selectedPlayer.color}
+                    photoUrl={selectedPlayer.photoUrl}
+                    size="md"
+                    isBanker={selectedPlayer.isBanker}
+                  />
+                  <div className="min-w-0">
+                    <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100 truncate">
+                      {selectedPlayer.name}
+                      {selectedPlayer.id === room.currentPlayerId ? ' (You)' : ''}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {selectedPlayerProperties.length}{' '}
+                      {selectedPlayerProperties.length === 1 ? 'owned property' : 'owned properties'}
+                      {selectedPlayer.isBanker ? ' · Banker' : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlayerId(null)}
+                  className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center shrink-0"
+                  aria-label="Close player properties"
+                >
+                  <X size={19} />
+                </button>
+              </div>
+
+              {/* Scrollable Body */}
+              <div className="p-5 overflow-y-auto space-y-4">
+                {/* Owned Properties & Houses/Hotels */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+                      <Home size={15} className="text-emerald-600 dark:text-emerald-400" />
+                      Owned Properties, Houses &amp; Hotels
+                    </h4>
+                  </div>
+
+                  {selectedPlayerProperties.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                      {selectedPlayer.name} does not own any properties yet. The Banker can send deeds from the Bank tab.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {selectedPlayerProperties.map(({ space, deed, activeRent }) => {
+                        const groupMeta = COLOR_GROUP_META[deed.colorGroup];
+                        const isAirport = deed.colorGroup === 'railroad';
+                        const isUtility = deed.colorGroup === 'utility';
+                        const ownedSameGroup = selectedPlayerProperties.filter(
+                          (item) =>
+                            item.deed.colorGroup === deed.colorGroup &&
+                            item.deed.ownershipStatus === 'owned'
+                        ).length;
+
+                        const tiers = isAirport
+                          ? [
+                              { label: '1 Airport', val: deed.baseRent, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 1 },
+                              { label: '2 Airports', val: deed.rent1House, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 2 },
+                              { label: '3 Airports', val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 3 },
+                              { label: '4 Airports', val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup >= 4 },
+                            ]
+                          : [
+                              { label: 'Base', val: deed.baseRent, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 0 },
+                              { label: '1 House', val: deed.rent1House, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 1 },
+                              { label: '2 Houses', val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 2 },
+                              { label: '3 Houses', val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 3 },
+                              { label: '4 Houses', val: deed.rent4Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 4 },
+                              { label: 'Hotel', val: deed.rentHotel, active: deed.ownershipStatus === 'owned' && deed.hasHotel },
+                            ];
+
+                        return (
+                          <div
+                            key={space.id}
+                            className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/50 dark:bg-slate-950/40"
+                          >
+                            {/* Property Banner */}
+                            <div
+                              style={{
+                                backgroundColor: groupMeta.hex,
+                                color: groupMeta.headerText,
+                              }}
+                              className="px-4 py-2.5 flex items-center justify-between gap-2"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-8 h-8 rounded-lg bg-white/95 inline-flex items-center justify-center shrink-0">
+                                  <BoardSpaceIllustration space={space} size={22} />
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="font-display font-bold text-sm truncate">
+                                    {deed.propertyName}
+                                  </p>
+                                  <p className="text-[10px] opacity-85">
+                                    {groupMeta.label} · #{space.index}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <span className="px-2 py-0.5 rounded-md bg-black/20 text-[11px] font-bold shrink-0">
+                                {deed.ownershipStatus === 'mortgaged'
+                                  ? 'Mortgaged'
+                                  : isAirport || isUtility
+                                    ? `${ownedSameGroup} Owned`
+                                    : deed.hasHotel
+                                      ? '1 Hotel'
+                                      : deed.houses > 0
+                                        ? `${deed.houses} ${deed.houses === 1 ? 'House' : 'Houses'}`
+                                        : 'Unimproved'}
+                              </span>
+                            </div>
+
+                            {/* Rent & Build Costs Breakdown */}
+                            <div className="p-3.5 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  Active Rent Payment:{' '}
+                                  <span className="font-num font-bold text-emerald-600 dark:text-emerald-400">
+                                    {deed.ownershipStatus === 'mortgaged'
+                                      ? `${formatMoney(0, currency)} (Mortgaged)`
+                                      : isUtility
+                                        ? `${ownedSameGroup >= 2 ? '100×' : '40×'} Dice Roll`
+                                        : formatDeedValue(deed, activeRent)}
+                                  </span>
+                                </span>
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  Purchase:{' '}
+                                  <span className="font-num font-semibold text-slate-900 dark:text-slate-100">
+                                    {formatDeedValue(deed, deed.purchasePrice)}
+                                  </span>
+                                </span>
+                              </div>
+
+                              {/* Rent Tiers */}
+                              {isUtility ? (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <div
+                                    className={`rounded-lg border px-2.5 py-2 text-center ${
+                                      deed.ownershipStatus === 'owned' && ownedSameGroup === 1
+                                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                                        : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <p className="text-[10px] font-semibold opacity-80">1 Utility Owned</p>
+                                    <p className="font-num text-xs font-bold mt-0.5">40× Dice</p>
+                                  </div>
+                                  <div
+                                    className={`rounded-lg border px-2.5 py-2 text-center ${
+                                      deed.ownershipStatus === 'owned' && ownedSameGroup >= 2
+                                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                                        : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <p className="text-[10px] font-semibold opacity-80">Both Utilities</p>
+                                    <p className="font-num text-xs font-bold mt-0.5">100× Dice</p>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  className={`grid gap-1.5 ${
+                                    isAirport ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6'
+                                  }`}
+                                >
+                                  {tiers.map((t) => (
+                                    <div
+                                      key={t.label}
+                                      className={`rounded-lg border px-2 py-1.5 text-center ${
+                                        t.active
+                                          ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                                          : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                                      }`}
+                                    >
+                                      <p className="text-[10px] font-semibold opacity-80 truncate">
+                                        {t.label}
+                                      </p>
+                                      <p className="font-num text-xs font-bold truncate mt-0.5">
+                                        {formatDeedValue(deed, t.val)}
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Build / Mortgage Costs Row */}
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
+                                {!isAirport && !isUtility && (
+                                  <>
+                                    <span>
+                                      House Cost:{' '}
+                                      <strong className="font-num text-slate-800 dark:text-slate-200">
+                                        {formatDeedValue(deed, deed.houseCost)}
+                                      </strong>
+                                    </span>
+                                    <span>
+                                      Hotel Cost:{' '}
+                                      <strong className="font-num text-slate-800 dark:text-slate-200">
+                                        {formatDeedValue(deed, deed.hotelCost)}
+                                      </strong>
+                                    </span>
+                                  </>
+                                )}
+                                <span>
+                                  Mortgage:{' '}
+                                  <strong className="font-num text-slate-800 dark:text-slate-200">
+                                    {formatDeedValue(deed, deed.mortgageValue)}
+                                  </strong>
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

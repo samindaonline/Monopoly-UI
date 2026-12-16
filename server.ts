@@ -3,17 +3,20 @@ import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
+import { createBoardRouter } from './server/boardRouter.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 async function bootstrap() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
+
+  app.use('/api/board', createBoardRouter());
 
   const server = http.createServer(app);
 

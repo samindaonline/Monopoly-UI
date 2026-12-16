@@ -1,0 +1,957 @@
+import {
+  ArrowRight,
+  Building2,
+  Check,
+  Eye,
+  Home,
+  Layers,
+  RotateCcw,
+  Search,
+  Send,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useMemo, useState } from 'react';
+import {
+  COLOR_GROUP_META,
+  MONOPOLY_GLOBAL_SPACES,
+  getCurrentDeedRent,
+  resolveSpaceDeed,
+} from '../config/monopolyBoardConfig';
+import { roomService } from '../firebase/roomService';
+import { useAppSelector } from '../store';
+import type {
+  BoardSpaceConfig,
+  PropertyColorGroup,
+  PropertyDeedData,
+} from '../types/monopoly';
+import { formatMoney, formatTimeShort } from '../utils/format';
+import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { DeedCardModal } from './DeedCardModal';
+import { PlayerAvatar } from './PlayerAvatar';
+
+interface ResolvedDeedEntry {
+  space: BoardSpaceConfig;
+  deed: PropertyDeedData;
+}
+
+const GROUP_FILTER_OPTIONS: Array<{ id: 'all' | PropertyColorGroup; label: string }> = [
+  { id: 'all', label: 'All Groups' },
+  { id: 'brown', label: 'Brown' },
+  { id: 'light_blue', label: 'Light Blue' },
+  { id: 'pink', label: 'Purple' },
+  { id: 'orange', label: 'Orange' },
+  { id: 'red', label: 'Red' },
+  { id: 'yellow', label: 'Yellow' },
+  { id: 'green', label: 'Green' },
+  { id: 'dark_blue', label: 'Dark Blue' },
+  { id: 'railroad', label: 'Airports' },
+  { id: 'utility', label: 'Utilities' },
+];
+
+export function BankDeedStack() {
+  const room = useAppSelector((s) => s.room);
+  const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const transactions = useAppSelector((s) => s.transactions.items);
+
+  const currency = room.settings?.currencySymbol || '$';
+  const currentPlayer =
+    room.players.find((p) => p.id === room.currentPlayerId) || null;
+  const isBanker = Boolean(currentPlayer?.isBanker);
+
+  const [stackTab, setStackTab] = useState<'bank_stack' | 'issued' | 'all'>('bank_stack');
+  const [groupFilter, setGroupFilter] = useState<'all' | PropertyColorGroup>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Modal states
+  const [sendEntry, setSendEntry] = useState<ResolvedDeedEntry | null>(null);
+  const [recipientId, setRecipientId] = useState<string>('');
+  const [paymentMode, setPaymentMode] = useState<'already_paid' | 'collect'>('already_paid');
+  const [collectAmount, setCollectAmount] = useState<string>('0');
+  const [sendingDeed, setSendingDeed] = useState(false);
+
+  const [manageEntry, setManageEntry] = useState<ResolvedDeedEntry | null>(null);
+  const [chargeForBuilding, setChargeForBuilding] = useState<boolean>(true);
+  const [updatingBuilding, setUpdatingBuilding] = useState(false);
+
+  const [inspectSpaceIndex, setInspectSpaceIndex] = useState<number | null>(null);
+
+  const allDeeds = useMemo<ResolvedDeedEntry[]>(() => {
+    const list: ResolvedDeedEntry[] = [];
+    for (const space of MONOPOLY_GLOBAL_SPACES) {
+      if (!space.defaultDeed) continue;
+      const deed = resolveSpaceDeed(space, spaceOverrides[space.index]);
+      if (deed) {
+        list.push({ space, deed });
+      }
+    }
+    return list;
+  }, [spaceOverrides]);
+
+  const ownedGroupCountByOwner = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { deed } of allDeeds) {
+      if (deed.ownershipStatus === 'owned' && deed.ownerId) {
+        const key = `${deed.ownerId}:${deed.colorGroup}`;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [allDeeds]);
+
+  const getGroupOwnedCount = (deed: PropertyDeedData) =>
+    deed.ownerId ? ownedGroupCountByOwner.get(`${deed.ownerId}:${deed.colorGroup}`) || 0 : 0;
+
+  const bankStackCount = useMemo(
+    () => allDeeds.filter((d) => d.deed.ownershipStatus === 'unowned').length,
+    [allDeeds]
+  );
+  const issuedCount = allDeeds.length - bankStackCount;
+
+  // Recent payments into the Bank (helps Banker spot who just paid for a deed)
+  const recentBankPayments = useMemo(() => {
+    return transactions
+      .filter(
+        (tx) =>
+          tx.toId === 'BANK' &&
+          tx.fromId !== 'BANK' &&
+          (tx.type === 'bank_collect' || tx.type === 'peer_transfer')
+      )
+      .slice(0, 4);
+  }, [transactions]);
+
+  const latestPaidByPlayerId = useMemo(() => {
+    const map = new Map<string, { amount: number; note: string; createdAt: number }>();
+    for (const tx of recentBankPayments) {
+      if (!map.has(tx.fromId)) {
+        map.set(tx.fromId, {
+          amount: tx.amount,
+          note: tx.note,
+          createdAt: tx.createdAt,
+        });
+      }
+    }
+    return map;
+  }, [recentBankPayments]);
+
+  const filteredDeeds = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allDeeds.filter(({ space, deed }) => {
+      if (stackTab === 'bank_stack' && deed.ownershipStatus !== 'unowned') return false;
+      if (stackTab === 'issued' && deed.ownershipStatus === 'unowned') return false;
+      if (groupFilter !== 'all' && deed.colorGroup !== groupFilter) return false;
+      if (!q) return true;
+      return (
+        deed.propertyName.toLowerCase().includes(q) ||
+        (space.subtitle || '').toLowerCase().includes(q) ||
+        (deed.ownerName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [allDeeds, stackTab, groupFilter, searchQuery]);
+
+  const openSendModal = (entry: ResolvedDeedEntry, preferredPlayerId?: string) => {
+    const defaultRecipient =
+      preferredPlayerId ||
+      recentBankPayments[0]?.fromId ||
+      room.players.find((p) => !p.isBanker)?.id ||
+      room.players[0]?.id ||
+      '';
+    setSendEntry(entry);
+    setRecipientId(defaultRecipient);
+    setPaymentMode('already_paid');
+    setCollectAmount(String(entry.deed.purchasePrice || 0));
+  };
+
+  const handleConfirmSendDeed = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sendEntry || !recipientId || sendingDeed) return;
+    setSendingDeed(true);
+    try {
+      const ok = await roomService.sendDeedToPlayer({
+        spaceIndex: sendEntry.space.index,
+        playerId: recipientId,
+        collectPayment: paymentMode === 'collect',
+        customAmount: paymentMode === 'collect' ? Math.max(0, Number(collectAmount) || 0) : 0,
+      });
+      if (ok) {
+        setSendEntry(null);
+      }
+    } finally {
+      setSendingDeed(false);
+    }
+  };
+
+  const handleBuildingChange = async (params: {
+    entry: ResolvedDeedEntry;
+    houses: number;
+    hasHotel: boolean;
+    ownershipStatus: 'owned' | 'mortgaged';
+    chargeAmount?: number;
+    paymentNote?: string;
+  }) => {
+    if (updatingBuilding) return;
+    setUpdatingBuilding(true);
+    try {
+      await roomService.updateDeedState({
+        spaceIndex: params.entry.space.index,
+        houses: params.houses,
+        hasHotel: params.hasHotel,
+        ownershipStatus: params.ownershipStatus,
+        chargeAmount: params.chargeAmount,
+        paymentNote: params.paymentNote,
+      });
+    } finally {
+      setUpdatingBuilding(false);
+    }
+  };
+
+  const handleReturnToBankStack = async (entry: ResolvedDeedEntry) => {
+    if (updatingBuilding) return;
+    setUpdatingBuilding(true);
+    try {
+      const ok = await roomService.returnDeedToBank(entry.space.index);
+      if (ok) {
+        setManageEntry(null);
+      }
+    } finally {
+      setUpdatingBuilding(false);
+    }
+  };
+
+  // Keep manageEntry live with latest spaceOverrides
+  const activeManageEntry = useMemo(() => {
+    if (!manageEntry) return null;
+    return allDeeds.find((d) => d.space.index === manageEntry.space.index) || manageEntry;
+  }, [manageEntry, allDeeds]);
+
+  const inspectSpace =
+    inspectSpaceIndex !== null ? MONOPOLY_GLOBAL_SPACES[inspectSpaceIndex] : null;
+  const inspectDeed = inspectSpace
+    ? resolveSpaceDeed(inspectSpace, spaceOverrides[inspectSpace.index])
+    : null;
+
+  const formatDeedPrice = (deed: PropertyDeedData, val: number) => {
+    if (deed.configStatus === 'placeholder' && val === 0) return 'Configurable';
+    return formatMoney(val, currency);
+  };
+
+  return (
+    <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
+      {/* Header + Stacked Deck Summary */}
+      <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* Tactile stacked cards visual */}
+            <div className="relative w-11 h-11 shrink-0">
+              <span className="absolute inset-0 translate-x-1 -translate-y-1 rounded-xl bg-amber-200 dark:bg-amber-900/60 border border-amber-300 dark:border-amber-700" />
+              <span className="absolute inset-0 translate-x-0.5 -translate-y-0.5 rounded-xl bg-emerald-200 dark:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-700" />
+              <span className="relative w-full h-full rounded-xl bg-slate-900 dark:bg-emerald-600 text-white inline-flex items-center justify-center shadow-xs">
+                <Layers size={19} />
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                  Bank Title Deed Stack
+                </h2>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-num text-xs font-bold border border-emerald-200/80 dark:border-emerald-800/60">
+                  {bankStackCount} in Stack
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-num text-xs font-semibold">
+                  {issuedCount} Issued
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                Hold unowned Title Deeds here. When a player pays the Bank, send them the matching deed.
+              </p>
+            </div>
+          </div>
+
+          {/* Stack View Filter Tabs */}
+          <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 gap-1 shrink-0 self-start sm:self-auto">
+            {[
+              { id: 'bank_stack' as const, label: `Bank Stack (${bankStackCount})` },
+              { id: 'issued' as const, label: `Issued (${issuedCount})` },
+              { id: 'all' as const, label: `All (${allDeeds.length})` },
+            ].map((tab) => {
+              const active = stackTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStackTab(tab.id)}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Recent Payments to Bank Strip */}
+        {recentBankPayments.length > 0 && (
+          <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 px-3.5 py-2.5 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 shrink-0">
+              Recent Bank Payments:
+            </span>
+            {recentBankPayments.map((tx) => (
+              <span
+                key={tx.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 text-xs text-slate-700 dark:text-slate-200"
+              >
+                <span className="font-semibold">{tx.fromName}</span>
+                <span className="font-num font-bold text-emerald-600 dark:text-emerald-400">
+                  {formatMoney(tx.amount, currency)}
+                </span>
+                {tx.note && (
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500 truncate max-w-[120px]">
+                    · {tx.note}
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Search + Color Group Filters */}
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search property, city, transit, or owner..."
+              className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          <select
+            value={groupFilter}
+            onChange={(e) => setGroupFilter(e.target.value as 'all' | PropertyColorGroup)}
+            aria-label="Filter deeds by color group"
+            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            {GROUP_FILTER_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Deed Cards Grid */}
+      <div className="p-4 sm:p-5">
+        {filteredDeeds.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-10 px-4 text-center space-y-1.5">
+            <p className="font-display font-bold text-sm text-slate-700 dark:text-slate-200">
+              {stackTab === 'bank_stack'
+                ? 'No unowned deeds match this filter'
+                : stackTab === 'issued'
+                  ? 'No deeds have been issued to players yet'
+                  : 'No deeds match this filter'}
+            </p>
+            <p className="text-xs text-slate-400 dark:text-slate-500">
+              {stackTab === 'issued'
+                ? 'Switch to Bank Stack to send a Title Deed to a player.'
+                : 'Clear your search or switch tabs to view all 28 Title Deeds.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {filteredDeeds.map(({ space, deed }) => {
+              const groupMeta = COLOR_GROUP_META[deed.colorGroup];
+              const isOwned = deed.ownershipStatus !== 'unowned';
+              const ownerPlayer = deed.ownerId
+                ? room.players.find((p) => p.id === deed.ownerId) || null
+                : null;
+              const currentRent = getCurrentDeedRent(deed, getGroupOwnedCount(deed));
+              const isUtility = deed.colorGroup === 'utility';
+              const ownedUtilityMult = getGroupOwnedCount(deed) >= 2 ? '100× Dice' : '40× Dice';
+
+              return (
+                <div
+                  key={space.id}
+                  className="group rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 overflow-hidden flex flex-col justify-between transition-all hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-sm"
+                >
+                  {/* Deed Color Strip */}
+                  <div>
+                    <div
+                      style={{
+                        backgroundColor: groupMeta.hex,
+                        color: groupMeta.headerText,
+                      }}
+                      className="px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <span className="text-[10px] font-bold uppercase tracking-wider truncate">
+                        {groupMeta.label}
+                      </span>
+                      <span className="font-mono text-[10px] font-bold opacity-85 shrink-0">
+                        #{space.index}
+                      </span>
+                    </div>
+
+                    <div className="p-3.5 space-y-2.5">
+                      <div className="flex items-start gap-2.5">
+                        <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 inline-flex items-center justify-center shrink-0">
+                          <BoardSpaceIllustration space={space} size={26} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                            {deed.propertyName}
+                          </h3>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {space.subtitle || space.type}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Price & Rent Quick Metrics */}
+                      <div className="grid grid-cols-2 gap-1.5 text-xs">
+                        <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-1.5">
+                          <span className="block text-[10px] text-slate-400 dark:text-slate-500">
+                            Price
+                          </span>
+                          <span className="font-num font-bold text-slate-900 dark:text-slate-100 truncate block">
+                            {formatDeedPrice(deed, deed.purchasePrice)}
+                          </span>
+                        </div>
+                        <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-1.5">
+                          <span className="block text-[10px] text-slate-400 dark:text-slate-500">
+                            {isOwned ? 'Active Rent' : isUtility ? 'Rent Rule' : 'Base Rent'}
+                          </span>
+                          <span className="font-num font-bold text-emerald-600 dark:text-emerald-400 truncate block">
+                            {isOwned
+                              ? deed.ownershipStatus === 'mortgaged'
+                                ? 'Mortgaged'
+                                : isUtility
+                                  ? ownedUtilityMult
+                                  : formatDeedPrice(deed, currentRent)
+                              : isUtility
+                                ? '40× / 100× Dice'
+                                : formatDeedPrice(deed, deed.baseRent)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Owner & Buildings Summary (if issued) */}
+                      {isOwned && (
+                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <PlayerAvatar
+                              name={ownerPlayer?.name || deed.ownerName || 'Player'}
+                              color={ownerPlayer?.color || '#059669'}
+                              photoUrl={ownerPlayer?.photoUrl}
+                              size="sm"
+                            />
+                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                              {ownerPlayer?.name || deed.ownerName || 'Player'}
+                            </span>
+                          </div>
+
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                              deed.ownershipStatus === 'mortgaged'
+                                ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                                : deed.hasHotel
+                                  ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                                  : deed.houses > 0
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            {deed.ownershipStatus === 'mortgaged'
+                              ? 'Mortgaged'
+                              : deed.hasHotel
+                                ? '1 Hotel'
+                                : deed.houses > 0
+                                  ? `${deed.houses}H`
+                                  : 'Owned'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Footer Actions */}
+                  <div className="px-3.5 pb-3.5 flex items-center gap-2">
+                    {!isOwned ? (
+                      <motion.button
+                        whileTap={{ scale: 0.97 }}
+                        type="button"
+                        onClick={() => openSendModal({ space, deed })}
+                        className="flex-1 min-h-[38px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Send size={13} />
+                        Send to Player
+                      </motion.button>
+                    ) : (
+                      <motion.button
+                        whileTap={{ scale: 0.97 }}
+                        type="button"
+                        onClick={() => setManageEntry({ space, deed })}
+                        className="flex-1 min-h-[38px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Building2 size={13} />
+                        Houses / Manage
+                      </motion.button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setInspectSpaceIndex(space.index)}
+                      className="min-w-[38px] min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center justify-center transition-colors"
+                      title="View Title Deed"
+                      aria-label={`View ${deed.propertyName} Title Deed`}
+                    >
+                      <Eye size={14} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Send Deed to Player Modal */}
+      <AnimatePresence>
+        {sendEntry && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Send ${sendEntry.deed.propertyName} Title Deed`}
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => !sendingDeed && setSendEntry(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.97 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            >
+              {/* Color Banner */}
+              <div
+                style={{
+                  backgroundColor: COLOR_GROUP_META[sendEntry.deed.colorGroup].hex,
+                  color: COLOR_GROUP_META[sendEntry.deed.colorGroup].headerText,
+                }}
+                className="px-5 py-4 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-11 h-11 rounded-xl bg-white/95 inline-flex items-center justify-center shrink-0">
+                    <BoardSpaceIllustration space={sendEntry.space} size={30} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-wider opacity-85">
+                      Send Title Deed from Stack
+                    </p>
+                    <h3 className="font-display font-extrabold text-xl truncate">
+                      {sendEntry.deed.propertyName}
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={sendingDeed}
+                  onClick={() => setSendEntry(null)}
+                  className="min-w-[38px] min-h-[38px] rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center justify-center shrink-0"
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleConfirmSendDeed} className="p-5 overflow-y-auto space-y-4">
+                {/* Recipient Selection */}
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
+                    Select Player
+                  </span>
+                  <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2">
+                    {room.players.map((p) => {
+                      const active = p.id === recipientId;
+                      const paidInfo = latestPaidByPlayerId.get(p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setRecipientId(p.id)}
+                          className={`min-h-[52px] p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
+                            active
+                              ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/50 ring-1 ring-emerald-500/40'
+                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          }`}
+                        >
+                          <PlayerAvatar
+                            name={p.name}
+                            color={p.color}
+                            photoUrl={p.photoUrl}
+                            size="sm"
+                            isBanker={p.isBanker}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {p.name}
+                            </p>
+                            {paidInfo ? (
+                              <p className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                                Paid {formatMoney(paidInfo.amount, currency)} · {formatTimeShort(paidInfo.createdAt)}
+                              </p>
+                            ) : (
+                              <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                                {p.isBanker ? 'Banker' : 'Player'}
+                              </p>
+                            )}
+                          </div>
+                          {active && (
+                            <Check size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Payment Mode */}
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Payment Handling
+                  </span>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMode('already_paid')}
+                      className={`p-3 rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
+                        paymentMode === 'already_paid'
+                          ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <ShieldCheck
+                        size={17}
+                        className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+                      />
+                      <div>
+                        <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
+                          Player Already Paid — Send Deed Only
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Transfers the Title Deed from the Bank Stack without deducting cash again.
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMode('collect')}
+                      className={`p-3 rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
+                        paymentMode === 'collect'
+                          ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <ArrowRight
+                        size={17}
+                        className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+                      />
+                      <div className="flex-1">
+                        <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
+                          Collect Price &amp; Send Deed
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Deducts the amount below into the Bank and issues the deed in one step.
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
+                  {paymentMode === 'collect' && (
+                    <div className="pt-1">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        Purchase Amount ({currency})
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={collectAmount}
+                        onChange={(e) => setCollectAmount(e.target.value)}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-num font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={sendingDeed}
+                    onClick={() => setSendEntry(null)}
+                    className="min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!recipientId || sendingDeed}
+                    className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2"
+                  >
+                    <Send size={15} />
+                    {sendingDeed ? 'Sending...' : 'Send Deed'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Manage Issued Deed (Houses / Hotels / Mortgage / Return to Stack) */}
+      <AnimatePresence>
+        {activeManageEntry && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Manage ${activeManageEntry.deed.propertyName}`}
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => !updatingBuilding && setManageEntry(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.97 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            >
+              <div
+                style={{
+                  backgroundColor: COLOR_GROUP_META[activeManageEntry.deed.colorGroup].hex,
+                  color: COLOR_GROUP_META[activeManageEntry.deed.colorGroup].headerText,
+                }}
+                className="px-5 py-4 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-11 h-11 rounded-xl bg-white/95 inline-flex items-center justify-center shrink-0">
+                    <BoardSpaceIllustration space={activeManageEntry.space} size={30} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-wider opacity-85 truncate">
+                      Owned by {activeManageEntry.deed.ownerName || 'Player'}
+                    </p>
+                    <h3 className="font-display font-extrabold text-xl truncate">
+                      {activeManageEntry.deed.propertyName}
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={updatingBuilding}
+                  onClick={() => setManageEntry(null)}
+                  className="min-w-[38px] min-h-[38px] rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center justify-center shrink-0"
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                    <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                      Current Rent
+                    </p>
+                    <p className="font-num font-bold text-lg text-emerald-600 dark:text-emerald-400">
+                      {activeManageEntry.deed.ownershipStatus === 'mortgaged'
+                        ? 'Mortgaged'
+                        : activeManageEntry.deed.colorGroup === 'utility'
+                          ? `${getGroupOwnedCount(activeManageEntry.deed) >= 2 ? '100×' : '40×'} Dice`
+                          : formatDeedPrice(
+                              activeManageEntry.deed,
+                              getCurrentDeedRent(
+                                activeManageEntry.deed,
+                                getGroupOwnedCount(activeManageEntry.deed)
+                              )
+                            )}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                    <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                      Development
+                    </p>
+                    <p className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
+                      {activeManageEntry.deed.ownershipStatus === 'mortgaged'
+                        ? 'Mortgaged'
+                        : activeManageEntry.deed.hasHotel
+                          ? '1 Hotel'
+                          : activeManageEntry.deed.houses > 0
+                            ? `${activeManageEntry.deed.houses} ${activeManageEntry.deed.houses === 1 ? 'House' : 'Houses'}`
+                            : 'No Buildings'}
+                    </p>
+                  </div>
+                </div>
+
+                {activeManageEntry.space.type === 'property' && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
+                        <Home size={14} className="text-emerald-600 dark:text-emerald-400" />
+                        Houses &amp; Hotel
+                      </span>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={chargeForBuilding}
+                          onChange={(e) => setChargeForBuilding(e.target.checked)}
+                          className="accent-emerald-600 rounded"
+                        />
+                        Charge owner if cost &gt; 0
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {[0, 1, 2, 3, 4].map((count) => {
+                        const isActive =
+                          activeManageEntry.deed.ownershipStatus === 'owned' &&
+                          !activeManageEntry.deed.hasHotel &&
+                          activeManageEntry.deed.houses === count;
+                        const delta = Math.max(0, count - activeManageEntry.deed.houses);
+                        const upgradeCost =
+                          chargeForBuilding && !activeManageEntry.deed.hasHotel && delta > 0
+                            ? delta * activeManageEntry.deed.houseCost
+                            : 0;
+
+                        return (
+                          <button
+                            key={count}
+                            type="button"
+                            disabled={updatingBuilding}
+                            onClick={() =>
+                              void handleBuildingChange({
+                                entry: activeManageEntry,
+                                houses: count,
+                                hasHotel: false,
+                                ownershipStatus: 'owned',
+                                chargeAmount: upgradeCost,
+                                paymentNote:
+                                  count === 0
+                                    ? `Cleared houses on ${activeManageEntry.deed.propertyName}`
+                                    : `${count} ${count === 1 ? 'House' : 'Houses'} on ${activeManageEntry.deed.propertyName}`,
+                              })
+                            }
+                            className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                              isActive
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+                            }`}
+                          >
+                            {count === 0 ? '0 Houses' : `${count} ${count === 1 ? 'House' : 'Houses'}`}
+                          </button>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        disabled={updatingBuilding}
+                        onClick={() =>
+                          void handleBuildingChange({
+                            entry: activeManageEntry,
+                            houses: 0,
+                            hasHotel: true,
+                            ownershipStatus: 'owned',
+                            chargeAmount:
+                              chargeForBuilding && !activeManageEntry.deed.hasHotel
+                                ? activeManageEntry.deed.hotelCost
+                                : 0,
+                            paymentNote: `Hotel built on ${activeManageEntry.deed.propertyName}`,
+                          })
+                        }
+                        className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                          activeManageEntry.deed.ownershipStatus === 'owned' &&
+                          activeManageEntry.deed.hasHotel
+                            ? 'border-rose-600 bg-rose-600 text-white'
+                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-rose-400'
+                        }`}
+                      >
+                        1 Hotel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={updatingBuilding}
+                    onClick={() =>
+                      void handleBuildingChange({
+                        entry: activeManageEntry,
+                        houses: activeManageEntry.deed.houses,
+                        hasHotel: activeManageEntry.deed.hasHotel,
+                        ownershipStatus:
+                          activeManageEntry.deed.ownershipStatus === 'mortgaged'
+                            ? 'owned'
+                            : 'mortgaged',
+                      })
+                    }
+                    className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 transition-colors"
+                  >
+                    {activeManageEntry.deed.ownershipStatus === 'mortgaged'
+                      ? 'Unmortgage Property'
+                      : 'Mark as Mortgaged'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={updatingBuilding}
+                    onClick={() => void handleReturnToBankStack(activeManageEntry)}
+                    className="w-full min-h-[44px] px-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/70 text-xs sm:text-sm font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <RotateCcw size={15} />
+                    Return Deed to Bank Stack
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* View Full Title Deed Modal (Read-Only) */}
+      <DeedCardModal
+        open={inspectSpace !== null}
+        onClose={() => setInspectSpaceIndex(null)}
+        space={inspectSpace}
+        deed={inspectDeed}
+        override={inspectSpace ? spaceOverrides[inspectSpace.index] : undefined}
+        currencySymbol={currency}
+        players={room.players}
+        isBanker={isBanker}
+        allowEdit={false}
+      />
+    </section>
+  );
+}
