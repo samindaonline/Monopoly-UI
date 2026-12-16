@@ -1,4 +1,5 @@
 import jsQR from 'jsqr';
+import QRCode from 'qrcode';
 
 export interface ParsedPlayerQrPayload {
   roomCode: string;
@@ -8,15 +9,17 @@ export interface ParsedPlayerQrPayload {
 export function encodePlayerPaymentQr(roomCode: string, playerId: string): string {
   const cleanRoom = roomCode.trim().toUpperCase();
   const cleanPlayer = playerId.trim();
-  return `monovault://pay?v=1&room=${encodeURIComponent(cleanRoom)}&to=${encodeURIComponent(cleanPlayer)}`;
+  return `monowallet://pay?v=1&room=${encodeURIComponent(cleanRoom)}&to=${encodeURIComponent(cleanPlayer)}`;
 }
 
 export function parsePlayerPaymentQr(raw: string): ParsedPlayerQrPayload | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  // 1. Primary URI format: monovault://pay?v=1&room=ABC123&to=PLAYER_ID
-  if (trimmed.toLowerCase().startsWith('monovault://')) {
+  const lower = trimmed.toLowerCase();
+
+  // 1. Primary URI format: monowallet://pay?v=1&room=ABC123&to=PLAYER_ID (backwards-compatible with monovault://)
+  if (lower.startsWith('monowallet://') || lower.startsWith('monovault://')) {
     try {
       const url = new URL(trimmed);
       if (url.hostname.toLowerCase() !== 'pay') return null;
@@ -29,11 +32,11 @@ export function parsePlayerPaymentQr(raw: string): ParsedPlayerQrPayload | null 
     }
   }
 
-  // 2. Fallback JSON format: {"app":"monovault","room":"ABC123","to":"PLAYER_ID"}
+  // 2. Fallback JSON format: {"app":"monowallet","room":"ABC123","to":"PLAYER_ID"}
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
     try {
       const parsed = JSON.parse(trimmed) as { app?: string; room?: string; to?: string };
-      if (parsed.app !== 'monovault') return null;
+      if (parsed.app !== 'monowallet' && parsed.app !== 'monovault') return null;
       const roomCode = String(parsed.room || '').trim().toUpperCase();
       const playerId = String(parsed.to || '').trim();
       if (!roomCode || !playerId) return null;
@@ -44,6 +47,25 @@ export function parsePlayerPaymentQr(raw: string): ParsedPlayerQrPayload | null 
   }
 
   return null;
+}
+
+export async function downloadPlayerQrPng(value: string, filename: string): Promise<void> {
+  const dataUrl = await QRCode.toDataURL(value, {
+    width: 640,
+    margin: 3,
+    errorCorrectionLevel: 'M',
+    color: {
+      dark: '#0F172A',
+      light: '#FFFFFF',
+    },
+  });
+
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
 }
 
 export async function decodeQrFromImageFile(file: File): Promise<string | null> {

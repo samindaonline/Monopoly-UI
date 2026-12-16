@@ -35,11 +35,11 @@ async function bootstrap() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`MonoVault server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Mono Wallet server listening on http://0.0.0.0:${PORT}`);
   });
 }
 
 bootstrap().catch((err) => {
-  console.error('Failed to start MonoVault server:', err);
+  console.error('Failed to start Mono Wallet server:', err);
   process.exit(1);
 });

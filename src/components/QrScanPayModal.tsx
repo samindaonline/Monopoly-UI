@@ -6,6 +6,7 @@ import {
   RotateCcw,
   ScanLine,
   Send,
+  SwitchCamera,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -45,8 +46,10 @@ export function QrScanPayModal({
 }: QrScanPayModalProps) {
   const [step, setStep] = useState<'scan' | 'confirm'>('scan');
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('initializing');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [scanError, setScanError] = useState<string | null>(null);
   const [decodingImage, setDecodingImage] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
 
   const [targetPlayer, setTargetPlayer] = useState<Player | null>(null);
@@ -90,7 +93,7 @@ export function QrScanPayModal({
       };
 
       if (!parsed) {
-        reject('Not a valid MonoVault player QR code.');
+        reject('Not a valid Mono Wallet player QR code.');
         return;
       }
 
@@ -127,6 +130,7 @@ export function QrScanPayModal({
   useEffect(() => {
     if (!open) {
       stopCameraTracks();
+      setDragActive(false);
       return;
     }
     setStep('scan');
@@ -134,6 +138,7 @@ export function QrScanPayModal({
     setTargetPlayer(null);
     setConfirmNote('');
     setSubmitting(false);
+    setDragActive(false);
     lastInvalidScanRef.current = { value: '', at: 0 };
   }, [open, stopCameraTracks]);
 
@@ -176,7 +181,7 @@ export function QrScanPayModal({
       try {
         activeStream = await navigator.mediaDevices.getUserMedia({
           video: {
-            facingMode: { ideal: 'environment' },
+            facingMode: { ideal: facingMode },
             width: { ideal: 720 },
             height: { ideal: 720 },
           },
@@ -260,13 +265,9 @@ export function QrScanPayModal({
       }
       stopCameraTracks();
     };
-  }, [open, step, cameraRetryKey, handleDecodedString, stopCameraTracks]);
+  }, [open, step, facingMode, cameraRetryKey, handleDecodedString, stopCameraTracks]);
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
+  const processQrFile = async (file: File) => {
     setDecodingImage(true);
     setScanError(null);
     try {
@@ -282,6 +283,25 @@ export function QrScanPayModal({
       playErrorTone();
     } finally {
       setDecodingImage(false);
+    }
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processQrFile(file);
+  };
+
+  const handleDropFile = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      void processQrFile(file);
+    } else if (file) {
+      setScanError('Please drop an image file containing a Mono Wallet QR code.');
+      playErrorTone();
     }
   };
 
@@ -323,7 +343,7 @@ export function QrScanPayModal({
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-5 lg:p-8"
           role="dialog"
           aria-modal="true"
           aria-labelledby="qr-scan-pay-title"
@@ -336,7 +356,7 @@ export function QrScanPayModal({
             onClick={() => {
               if (!submitting) onClose();
             }}
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/50 dark:bg-black/65 backdrop-blur-xs"
             aria-hidden="true"
           />
 
@@ -345,11 +365,11 @@ export function QrScanPayModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 shadow-2xl p-5 sm:p-6 pb-6 pb-safe max-h-[90vh] overflow-y-auto"
+            className="relative z-10 w-full sm:max-w-md md:max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-4 sm:p-6 pb-6 pb-safe max-h-[92dvh] overflow-y-auto"
           >
-            <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
+            <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-3 sm:hidden" />
 
-            <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-9 h-9 rounded-xl bg-blue-600 text-white inline-flex items-center justify-center shrink-0">
                   <ScanLine size={18} />
@@ -357,13 +377,13 @@ export function QrScanPayModal({
                 <div className="min-w-0">
                   <h2
                     id="qr-scan-pay-title"
-                    className="font-display font-bold text-base sm:text-lg text-slate-900 truncate"
+                    className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate"
                   >
                     {step === 'scan' ? 'Scan Player QR' : 'Confirm QR Payment'}
                   </h2>
-                  <p className="text-xs text-slate-500 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {step === 'scan'
-                      ? "Point camera at a player's card QR"
+                      ? "Point camera at a player's card QR or upload an image"
                       : 'Enter amount and confirm transfer'}
                   </p>
                 </div>
@@ -373,7 +393,7 @@ export function QrScanPayModal({
                 type="button"
                 disabled={submitting}
                 onClick={onClose}
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 disabled:opacity-50 shrink-0"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 shrink-0"
                 aria-label="Close QR scanner"
               >
                 <X size={20} />
@@ -381,239 +401,324 @@ export function QrScanPayModal({
             </div>
 
             {step === 'scan' ? (
-              <div className="space-y-4">
-                <div className="relative aspect-square w-full max-w-[300px] mx-auto rounded-2xl overflow-hidden bg-slate-950 border border-slate-200">
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    autoPlay
-                    className={`w-full h-full object-cover transition-opacity duration-200 ${
-                      cameraStatus === 'scanning' ? 'opacity-100' : 'opacity-0'
-                    }`}
-                  />
-                  <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 items-stretch">
+                {/* Left: Camera Viewfinder */}
+                <div className="md:col-span-6 flex items-center justify-center">
+                  <div className="relative aspect-square w-full max-w-[260px] sm:max-w-[290px] md:max-w-none rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-slate-700">
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      autoPlay
+                      className={`w-full h-full object-cover transition-opacity duration-200 ${
+                        cameraStatus === 'scanning' ? 'opacity-100' : 'opacity-0'
+                      }`}
+                    />
+                    <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
 
-                  {/* Corner Reticle Overlay */}
-                  {cameraStatus === 'scanning' && (
-                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-8">
-                      <div className="relative w-full h-full">
-                        <span className="absolute top-0 left-0 w-7 h-7 border-t-[3px] border-l-[3px] border-emerald-400 rounded-tl-xl" />
-                        <span className="absolute top-0 right-0 w-7 h-7 border-t-[3px] border-r-[3px] border-emerald-400 rounded-tr-xl" />
-                        <span className="absolute bottom-0 left-0 w-7 h-7 border-b-[3px] border-l-[3px] border-emerald-400 rounded-bl-xl" />
-                        <span className="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] border-emerald-400 rounded-br-xl" />
-                      </div>
-                    </div>
-                  )}
+                    {/* Corner Reticle & Flip Camera Overlay */}
+                    {cameraStatus === 'scanning' && (
+                      <>
+                        <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-7 sm:p-8">
+                          <div className="relative w-full h-full">
+                            <span className="absolute top-0 left-0 w-7 h-7 border-t-[3px] border-l-[3px] border-emerald-400 rounded-tl-xl" />
+                            <span className="absolute top-0 right-0 w-7 h-7 border-t-[3px] border-r-[3px] border-emerald-400 rounded-tr-xl" />
+                            <span className="absolute bottom-0 left-0 w-7 h-7 border-b-[3px] border-l-[3px] border-emerald-400 rounded-bl-xl" />
+                            <span className="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] border-emerald-400 rounded-br-xl" />
+                          </div>
+                        </div>
 
-                  {cameraStatus === 'initializing' && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-slate-200 p-6 text-center">
-                      <Camera size={28} className="text-slate-400" />
-                      <p className="text-sm font-semibold">Starting camera...</p>
-                      <p className="text-xs text-slate-400">
-                        Allow camera permission if prompted.
-                      </p>
-                    </div>
-                  )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))
+                          }
+                          className="absolute bottom-3 right-3 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl bg-slate-900/75 hover:bg-slate-900 text-white backdrop-blur-xs border border-white/15 transition-colors"
+                          aria-label="Switch camera"
+                          title="Switch camera"
+                        >
+                          <SwitchCamera size={18} />
+                        </button>
+                      </>
+                    )}
 
-                  {(cameraStatus === 'permission_denied' || cameraStatus === 'unavailable') && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-slate-100 p-6 text-center bg-slate-900">
-                      <span className="w-11 h-11 rounded-2xl bg-slate-800 text-amber-400 inline-flex items-center justify-center">
-                        <Camera size={22} />
-                      </span>
-                      <div>
-                        <p className="text-sm font-semibold">
-                          {cameraStatus === 'permission_denied'
-                            ? 'Camera access blocked'
-                            : 'Camera not available'}
-                        </p>
-                        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                          {cameraStatus === 'permission_denied'
-                            ? 'Allow camera access in your browser settings or upload a QR image below.'
-                            : 'No rear or webcam stream detected. Upload a QR screenshot or photo below.'}
+                    {cameraStatus === 'initializing' && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-slate-200 p-6 text-center">
+                        <Camera size={28} className="text-slate-400" />
+                        <p className="text-sm font-semibold">Starting camera...</p>
+                        <p className="text-xs text-slate-400">
+                          Allow camera permission if prompted.
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setCameraRetryKey((k) => k + 1)}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        <RotateCcw size={14} />
-                        Retry Camera
-                      </button>
-                    </div>
-                  )}
+                    )}
+
+                    {(cameraStatus === 'permission_denied' || cameraStatus === 'unavailable') && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-slate-100 p-5 text-center bg-slate-900">
+                        <span className="w-11 h-11 rounded-2xl bg-slate-800 text-amber-400 inline-flex items-center justify-center">
+                          <Camera size={22} />
+                        </span>
+                        <div>
+                          <p className="text-sm font-semibold">
+                            {cameraStatus === 'permission_denied'
+                              ? 'Camera access blocked'
+                              : 'Camera not available'}
+                          </p>
+                          <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                            {cameraStatus === 'permission_denied'
+                              ? 'Allow camera access in browser settings or upload a QR image.'
+                              : 'No camera stream detected. Upload or drop a QR image.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCameraRetryKey((k) => k + 1)}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <RotateCcw size={14} />
+                          Retry Camera
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                {scanError && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-800">
-                    <AlertCircle size={15} className="text-rose-600 shrink-0 mt-0.5" />
-                    <span>{scanError}</span>
+                {/* Right: Image Drop/Upload Fallback, Errors & Actions */}
+                <div className="md:col-span-6 flex flex-col justify-between gap-3.5">
+                  <div className="space-y-3">
+                    {scanError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900/70 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-800 dark:text-rose-200"
+                      >
+                        <AlertCircle
+                          size={15}
+                          className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5"
+                        />
+                        <span>{scanError}</span>
+                      </div>
+                    )}
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageUpload}
+                      className="hidden"
+                    />
+
+                    {/* Desktop/Tablet Drag & Drop Zone + Mobile Upload Button */}
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragActive(true);
+                      }}
+                      onDragLeave={() => setDragActive(false)}
+                      onDrop={handleDropFile}
+                      className={`hidden md:flex flex-col items-center justify-center text-center rounded-2xl border-2 border-dashed p-5 transition-colors ${
+                        dragActive
+                          ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60'
+                      }`}
+                    >
+                      <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 inline-flex items-center justify-center mb-2.5">
+                        <ImageUp size={18} />
+                      </span>
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                        {decodingImage ? 'Reading QR image...' : 'Drop a QR image here'}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-3">
+                        Or choose a screenshot or photo from your device
+                      </p>
+                      <button
+                        type="button"
+                        disabled={decodingImage}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+                      >
+                        <ImageUp size={15} />
+                        Browse Image
+                      </button>
+                    </div>
+
+                    <div className="hidden md:block text-xs text-slate-500 dark:text-slate-400 leading-relaxed px-1">
+                      Align the QR code inside the green corners. Once recognized, you can enter the
+                      exact amount before sending.
+                    </div>
                   </div>
-                )}
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageUpload}
-                  className="hidden"
-                />
+                  <div className="flex flex-col sm:flex-row md:flex-col gap-2.5">
+                    <button
+                      type="button"
+                      disabled={decodingImage}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="md:hidden flex-1 min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                    >
+                      <ImageUp size={16} />
+                      {decodingImage ? 'Reading image...' : 'Upload QR Image'}
+                    </button>
 
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <button
-                    type="button"
-                    disabled={decodingImage}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                  >
-                    <ImageUp size={16} />
-                    {decodingImage ? 'Reading image...' : 'Upload QR Image'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="min-h-[44px] px-4 py-2.5 rounded-xl text-slate-500 hover:bg-slate-100 text-sm font-semibold transition-colors"
-                  >
-                    Cancel
-                  </button>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 md:border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : targetPlayer ? (
-              <form onSubmit={handleConfirmSubmit} className="space-y-4">
-                <div className="rounded-2xl bg-blue-50/70 border border-blue-200/80 p-3.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <PlayerAvatar
-                      name={targetPlayer.name}
-                      color={targetPlayer.color}
-                      photoUrl={targetPlayer.photoUrl}
-                      size="md"
-                      isBanker={targetPlayer.isBanker}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-semibold text-blue-700">
-                        Paying via QR
-                      </p>
-                      <p className="font-semibold text-sm sm:text-base text-slate-900 truncate">
-                        {targetPlayer.name}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {targetPlayer.isBanker ? 'Banker' : 'Player'}
-                        {targetPlayer.isBankrupt ? ' · Bankrupt' : ''}
-                      </p>
+              <form
+                onSubmit={handleConfirmSubmit}
+                className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 items-start"
+              >
+                {/* Left Column on Tablet/Desktop: Recipient Summary */}
+                <div className="md:col-span-5 space-y-3">
+                  <div className="rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 p-3.5 sm:p-4 flex items-center md:flex-col md:items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PlayerAvatar
+                        name={targetPlayer.name}
+                        color={targetPlayer.color}
+                        photoUrl={targetPlayer.photoUrl}
+                        size="md"
+                        isBanker={targetPlayer.isBanker}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                          Paying via QR
+                        </p>
+                        <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
+                          {targetPlayer.name}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {targetPlayer.isBanker ? 'Banker' : 'Player'}
+                          {targetPlayer.isBankrupt ? ' · Bankrupt' : ''}
+                        </p>
+                      </div>
                     </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => {
-                      setStep('scan');
-                      setTargetPlayer(null);
-                      setScanError(null);
-                    }}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 shrink-0 transition-colors"
-                  >
-                    Scan Again
-                  </button>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label
-                      className="text-xs font-semibold text-slate-500"
-                      htmlFor="qr-confirm-amount"
-                    >
-                      Amount to send ({currency})
-                    </label>
                     <button
                       type="button"
-                      onClick={() => setConfirmAmount('0')}
-                      className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors"
+                      disabled={submitting}
+                      onClick={() => {
+                        setStep('scan');
+                        setTargetPlayer(null);
+                        setScanError(null);
+                      }}
+                      className="min-h-[40px] md:w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 transition-colors"
                     >
-                      Clear
+                      Scan Another QR
                     </button>
                   </div>
 
-                  <input
-                    id="qr-confirm-amount"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    autoFocus
-                    placeholder="0"
-                    value={confirmAmount}
-                    onFocus={(e) => e.target.select()}
-                    onChange={(e) => setConfirmAmount(e.target.value)}
-                    className="w-full min-h-[52px] px-4 py-2.5 text-2xl font-num font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600"
-                    required
-                  />
-
-                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-2.5">
-                    {QUICK_CHIPS.map((amt) => (
-                      <motion.button
-                        whileTap={{ scale: 0.94 }}
-                        key={amt}
-                        type="button"
-                        onClick={() => handleQuickAdd(amt)}
-                        className="min-h-[44px] rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 font-num text-xs font-bold text-slate-700 transition-colors"
-                      >
-                        +{currency}
-                        {amt}
-                      </motion.button>
-                    ))}
+                  <div className="hidden md:block rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-3.5 space-y-1">
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      Your Available Balance
+                    </p>
+                    <p className="font-num text-xl font-bold text-slate-900 dark:text-slate-100">
+                      {formatMoney(myBalance, currency)}
+                    </p>
                   </div>
+                </div>
 
-                  <div className="mt-1.5 flex items-center justify-between text-xs">
-                    <span className="text-slate-400 font-num">
-                      Available: {formatMoney(myBalance, currency)}
-                    </span>
-                    {parsedAmount > myBalance && (
-                      <span className="text-rose-600 font-semibold font-num">
-                        Exceeds balance
+                {/* Right Column on Tablet/Desktop: Amount, Note, Actions */}
+                <div className="md:col-span-7 space-y-4">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        className="text-xs font-semibold text-slate-500 dark:text-slate-400"
+                        htmlFor="qr-confirm-amount"
+                      >
+                        Amount to send ({currency})
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAmount('0')}
+                        className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        Clear
+                      </button>
+                    </div>
+
+                    <input
+                      id="qr-confirm-amount"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      autoFocus
+                      placeholder="0"
+                      value={confirmAmount}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setConfirmAmount(e.target.value)}
+                      className="w-full min-h-[52px] px-4 py-2.5 text-2xl font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
+                      required
+                    />
+
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-2.5">
+                      {QUICK_CHIPS.map((amt) => (
+                        <motion.button
+                          whileTap={{ scale: 0.94 }}
+                          key={amt}
+                          type="button"
+                          onClick={() => handleQuickAdd(amt)}
+                          className="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-700 dark:hover:text-blue-300 font-num text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors"
+                        >
+                          +{currency}
+                          {amt}
+                        </motion.button>
+                      ))}
+                    </div>
+
+                    <div className="mt-1.5 flex items-center justify-between text-xs">
+                      <span className="md:hidden text-slate-400 dark:text-slate-500 font-num">
+                        Available: {formatMoney(myBalance, currency)}
                       </span>
+                      {parsedAmount > myBalance && (
+                        <span className="text-rose-600 dark:text-rose-400 font-semibold font-num">
+                          Exceeds {formatMoney(myBalance, currency)} balance
+                        </span>
+                      )}
+                    </div>
+
+                    {currentPlayer.isBankrupt && (
+                      <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400 font-semibold">
+                        Your account is bankrupt · Transfers are paused
+                      </p>
                     )}
                   </div>
 
-                  {currentPlayer.isBankrupt && (
-                    <p className="mt-1.5 text-xs text-rose-600 font-semibold">
-                      Your account is bankrupt · Transfers are paused
-                    </p>
-                  )}
-                </div>
+                  <input
+                    id="qr-confirm-note"
+                    type="text"
+                    value={confirmNote}
+                    onChange={(e) => setConfirmNote(e.target.value)}
+                    placeholder="Note (optional, e.g. Rent)"
+                    maxLength={80}
+                    className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
+                  />
 
-                <input
-                  id="qr-confirm-note"
-                  type="text"
-                  value={confirmNote}
-                  onChange={(e) => setConfirmNote(e.target.value)}
-                  placeholder="Note (optional, e.g. Rent)"
-                  maxLength={80}
-                  className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600"
-                />
+                  <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                    <motion.button
+                      whileTap={{ scale: 0.985 }}
+                      type="submit"
+                      disabled={!canConfirmSend}
+                      className="flex-1 min-h-[48px] px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm sm:text-base font-num inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Send size={17} />
+                      {submitting
+                        ? 'Sending...'
+                        : `Confirm & Send ${formatMoney(parsedAmount, currency)}`}
+                    </motion.button>
 
-                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-                  <motion.button
-                    whileTap={{ scale: 0.985 }}
-                    type="submit"
-                    disabled={!canConfirmSend}
-                    className="flex-1 min-h-[48px] px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm sm:text-base font-num inline-flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <Send size={17} />
-                    {submitting
-                      ? 'Sending...'
-                      : `Confirm & Send ${formatMoney(parsedAmount, currency)}`}
-                  </motion.button>
-
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={onClose}
-                    className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold text-sm transition-colors disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={onClose}
+                      className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-sm transition-colors disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               </form>
             ) : null}

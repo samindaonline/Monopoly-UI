@@ -16,14 +16,14 @@ const TYPE_LABELS: Record<TransactionType, string> = {
 };
 
 const TYPE_COLORS: Record<TransactionType, string> = {
-  bank_pay: 'text-emerald-600',
-  pass_go: 'text-emerald-600',
-  bank_collect: 'text-rose-600',
-  peer_transfer: 'text-blue-600',
-  loan_disburse: 'text-amber-600',
-  loan_repay: 'text-amber-600',
-  agreement_settle: 'text-violet-600',
-  bank_adjust: 'text-slate-600',
+  bank_pay: 'text-emerald-600 dark:text-emerald-400',
+  pass_go: 'text-emerald-600 dark:text-emerald-400',
+  bank_collect: 'text-rose-600 dark:text-rose-400',
+  peer_transfer: 'text-blue-600 dark:text-blue-400',
+  loan_disburse: 'text-amber-600 dark:text-amber-400',
+  loan_repay: 'text-amber-600 dark:text-amber-400',
+  agreement_settle: 'text-violet-600 dark:text-violet-400',
+  bank_adjust: 'text-slate-600 dark:text-slate-400',
 };
 
 export function TransactionHistoryView() {
@@ -33,9 +33,9 @@ export function TransactionHistoryView() {
 
   if (items.length === 0) {
     return (
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-8 text-center space-y-2">
-        <History size={28} className="mx-auto text-slate-300" />
-        <p className="font-display font-semibold text-base text-slate-900">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
+        <History size={28} className="mx-auto text-slate-300 dark:text-slate-600" />
+        <p className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
           No transactions yet
         </p>
       </div>
@@ -43,12 +43,12 @@ export function TransactionHistoryView() {
   }
 
   return (
-    <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
       {/* Desktop Table (fixed layout, zero horizontal scroll) */}
       <div className="hidden lg:block">
         <table className="w-full table-fixed text-left border-collapse">
           <thead>
-            <tr className="border-b border-slate-100 text-xs font-semibold text-slate-400">
+            <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-400 dark:text-slate-500">
               <th className="py-3 px-4 w-[84px]">Time</th>
               <th className="py-3 px-4 w-[124px]">Type</th>
               <th className="py-3 px-4 w-[18%]">From</th>
@@ -57,28 +57,28 @@ export function TransactionHistoryView() {
               <th className="py-3 px-4 w-[120px] text-right">Amount</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-sm">
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
             {items.map((tx, idx) => (
               <motion.tr
                 key={tx.id}
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18, delay: Math.min(idx * 0.02, 0.2) }}
-                className="hover:bg-slate-50/70"
+                className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50"
               >
-                <td className="py-3 px-4 font-num text-xs text-slate-400 truncate">
+                <td className="py-3 px-4 font-num text-xs text-slate-400 dark:text-slate-500 truncate">
                   {formatTimeShort(tx.createdAt)}
                 </td>
                 <td className={`py-3 px-4 text-xs font-semibold truncate ${TYPE_COLORS[tx.type]}`}>
                   {TYPE_LABELS[tx.type]}
                 </td>
-                <td className="py-3 px-4 font-semibold text-slate-900 truncate">
+                <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {tx.fromName}
                 </td>
-                <td className="py-3 px-4 font-semibold text-slate-900 truncate">
+                <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {tx.toName}
                 </td>
-                <td className="py-3 px-4 text-slate-500 truncate">
+                <td className="py-3 px-4 text-slate-500 dark:text-slate-400 truncate">
                   {tx.note || '—'}
                 </td>
                 <td
@@ -93,7 +93,7 @@ export function TransactionHistoryView() {
       </div>
 
       {/* Mobile & Tablet Stacked List */}
-      <div className="lg:hidden divide-y divide-slate-100">
+      <div className="lg:hidden divide-y divide-slate-100 dark:divide-slate-800">
         {items.map((tx, idx) => (
           <motion.div
             key={tx.id}
@@ -104,12 +104,12 @@ export function TransactionHistoryView() {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
                   <span className="truncate">{tx.fromName}</span>
-                  <ArrowRight size={13} className="text-slate-400 shrink-0" />
+                  <ArrowRight size={13} className="text-slate-400 dark:text-slate-500 shrink-0" />
                   <span className="truncate">{tx.toName}</span>
                 </p>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
                   <span className={`font-semibold ${TYPE_COLORS[tx.type]}`}>
                     {TYPE_LABELS[tx.type]}
                   </span>
@@ -121,7 +121,9 @@ export function TransactionHistoryView() {
                 {formatMoney(tx.amount, currency)}
               </span>
             </div>
-            {tx.note && <p className="text-xs text-slate-500 break-words">{tx.note}</p>}
+            {tx.note && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 break-words">{tx.note}</p>
+            )}
           </motion.div>
         ))}
       </div>

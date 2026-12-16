@@ -130,7 +130,7 @@ export function MoneyTabView() {
               : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
           }
           aria-label="Tap card to show your payment QR code"
-          className="w-full text-left cursor-pointer bg-[#0F172A] hover:bg-[#131E36] text-white rounded-2xl border shadow-[0_14px_30px_-10px_rgba(15,23,42,0.28)] p-5 sm:p-6 flex flex-col justify-between gap-6 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+          className="w-full text-left cursor-pointer bg-[#0F172A] hover:bg-[#131E36] text-white rounded-2xl border dark:border-slate-700/80 shadow-[0_14px_30px_-10px_rgba(15,23,42,0.28)] dark:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.55)] p-5 sm:p-6 flex flex-col justify-between gap-6 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
         >
           {/* Card Header: EMV Chip + Contactless + Brand */}
           <div className="flex items-center justify-between gap-3">
@@ -169,7 +169,7 @@ export function MoneyTabView() {
 
             <div className="text-right">
               <p className="font-display font-bold text-sm tracking-tight text-white">
-                MonoVault
+                Mono Wallet
               </p>
               <p
                 className={`text-[11px] font-semibold ${
@@ -260,16 +260,16 @@ export function MoneyTabView() {
         </motion.button>
 
         {/* Minimal Send Money Form */}
-        <section className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3 mb-4">
-            <h2 className="font-display font-bold text-base text-slate-900">
+            <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
               Send Money
             </h2>
             <motion.button
               whileTap={{ scale: 0.95 }}
               type="button"
               onClick={() => setShowScanQr(true)}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
               aria-label="Scan player payment QR code"
             >
               <ScanLine size={16} />
@@ -285,16 +285,18 @@ export function MoneyTabView() {
                 onClick={() => setRecipientId('BANK')}
                 className={`min-h-[48px] px-3 py-2 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
                   recipientId === 'BANK'
-                    ? 'border-blue-600 bg-blue-50/80'
-                    : 'border-slate-200 hover:bg-slate-50'
+                    ? 'border-blue-600 dark:border-blue-500 bg-blue-50/80 dark:bg-blue-950/50'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                 }`}
               >
                 <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
                   <Landmark size={15} />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-900">Bank</p>
-                  <p className="text-[11px] text-slate-400 truncate">Fees &amp; Buy</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">Bank</p>
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+                    Fees &amp; Buy
+                  </p>
                 </div>
               </motion.button>
 
@@ -308,8 +310,8 @@ export function MoneyTabView() {
                     onClick={() => setRecipientId(p.id)}
                     className={`min-h-[48px] px-3 py-2 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
                       active
-                        ? 'border-blue-600 bg-blue-50/80'
-                        : 'border-slate-200 hover:bg-slate-50'
+                        ? 'border-blue-600 dark:border-blue-500 bg-blue-50/80 dark:bg-blue-950/50'
+                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                     }`}
                   >
                     <PlayerAvatar
@@ -320,10 +322,10 @@ export function MoneyTabView() {
                       isBanker={p.isBanker}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-900 truncate">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {p.name}
                       </p>
-                      <p className="text-[11px] text-slate-400 truncate">
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
                         {p.isBanker ? 'Banker' : 'Player'}
                       </p>
                     </div>
@@ -334,13 +336,16 @@ export function MoneyTabView() {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-400" htmlFor="send-amount">
+                <label
+                  className="text-xs font-semibold text-slate-400 dark:text-slate-500"
+                  htmlFor="send-amount"
+                >
                   Amount
                 </label>
                 <button
                   type="button"
                   onClick={() => setAmountInput('0')}
-                  className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors"
+                  className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   Clear
                 </button>
@@ -352,7 +357,7 @@ export function MoneyTabView() {
                 min={1}
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
-                className="w-full min-h-[50px] px-4 py-2.5 text-2xl font-num font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600"
+                className="w-full min-h-[50px] px-4 py-2.5 text-2xl font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
                 required
               />
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-2.5">
@@ -362,7 +367,7 @@ export function MoneyTabView() {
                     key={amt}
                     type="button"
                     onClick={() => handleQuickAdd(amt)}
-                    className="min-h-[44px] rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 font-num text-xs font-bold text-slate-700 transition-colors"
+                    className="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-700 dark:hover:text-blue-300 font-num text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors"
                   >
                     +{currency}
                     {amt}
@@ -370,7 +375,7 @@ export function MoneyTabView() {
                 ))}
               </div>
               {parsedAmount > myBalance && (
-                <p className="mt-1.5 text-xs text-rose-600 font-semibold font-num">
+                <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400 font-semibold font-num">
                   Exceeds {formatMoney(myBalance, currency)} balance
                 </p>
               )}
@@ -383,7 +388,7 @@ export function MoneyTabView() {
               onChange={(e) => setNoteInput(e.target.value)}
               placeholder="Note (optional)"
               maxLength={80}
-              className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600"
+              className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
             />
 
             <motion.button
@@ -402,17 +407,17 @@ export function MoneyTabView() {
       </div>
 
       {/* Players List (Private Balances Hidden) */}
-      <section className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="font-display font-bold text-base text-slate-900">
+      <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
             Table Players
           </h2>
-          <span className="font-num text-xs font-semibold text-slate-400">
+          <span className="font-num text-xs font-semibold text-slate-400 dark:text-slate-500">
             {room.players.length} players
           </span>
         </div>
 
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {room.players.map((p) => (
             <div
               key={p.id}
@@ -427,11 +432,11 @@ export function MoneyTabView() {
                   isBanker={p.isBanker}
                 />
                 <div className="min-w-0">
-                  <p className="font-semibold text-sm sm:text-base text-slate-900 truncate">
+                  <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
                     {p.name}
                     {p.id === currentPlayer.id ? ' (You)' : ''}
                   </p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-400 dark:text-slate-500">
                     {p.isBanker ? 'Banker' : 'Player'}
                     {p.isBankrupt ? ' · Bankrupt' : ''}
                   </p>
@@ -440,7 +445,7 @@ export function MoneyTabView() {
 
               <div className="flex items-center gap-2.5 shrink-0">
                 {p.id === currentPlayer.id ? (
-                  <span className="font-num text-base sm:text-lg font-bold text-emerald-600">
+                  <span className="font-num text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400">
                     {formatMoney(myBalance, currency)}
                   </span>
                 ) : (
@@ -448,7 +453,7 @@ export function MoneyTabView() {
                     whileTap={{ scale: 0.95 }}
                     type="button"
                     onClick={() => setRecipientId(p.id)}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs sm:text-sm font-semibold text-blue-700 inline-flex items-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-xs sm:text-sm font-semibold text-blue-700 dark:text-blue-300 inline-flex items-center gap-1.5 transition-colors"
                   >
                     Pay
                     <ArrowRight size={14} />

@@ -11,8 +11,6 @@ import {
   Settings2,
   Share2,
   TrendingUp,
-  Volume2,
-  VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
@@ -25,11 +23,9 @@ import {
   setActiveView,
   toggleMobileSidebar,
   toggleNotificationSidebar,
-  toggleSoundEnabled,
 } from '../store/slices/uiSlice';
 import type { SidebarView } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
-import { playSoundToggleConfirm } from '../utils/soundEffects';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface AppShellProps {
@@ -43,17 +39,17 @@ const NAV_ACCENTS: Record<SidebarView, string> = {
   agreements: 'bg-violet-600',
   loans: 'bg-amber-500',
   economy: 'bg-teal-600',
-  settings: 'bg-slate-800',
+  settings: 'bg-slate-800 dark:bg-slate-700',
 };
 
 const MOBILE_ACTIVE_TEXT: Record<SidebarView, string> = {
-  workspace: 'text-blue-600',
-  bank: 'text-emerald-600',
-  history: 'text-indigo-600',
-  agreements: 'text-violet-600',
-  loans: 'text-amber-600',
-  economy: 'text-teal-600',
-  settings: 'text-slate-900',
+  workspace: 'text-blue-600 dark:text-blue-400',
+  bank: 'text-emerald-600 dark:text-emerald-400',
+  history: 'text-indigo-600 dark:text-indigo-400',
+  agreements: 'text-violet-600 dark:text-violet-400',
+  loans: 'text-amber-600 dark:text-amber-400',
+  economy: 'text-teal-600 dark:text-teal-400',
+  settings: 'text-slate-900 dark:text-slate-100',
 };
 
 export function AppShell({ children }: AppShellProps) {
@@ -126,31 +122,21 @@ export function AppShell({ children }: AppShellProps) {
       mobileLabel: 'Economy',
       icon: TrendingUp,
     },
-    ...(isBanker
-      ? [
-          {
-            id: 'settings' as const,
-            label: 'Settings',
-            mobileLabel: 'Settings',
-            icon: Settings2,
-          },
-        ]
-      : []),
+    {
+      id: 'settings',
+      label: 'Settings',
+      mobileLabel: 'Settings',
+      icon: Settings2,
+    },
   ];
 
   const mobileBottomItems = isBanker
     ? navItems.filter((item) =>
         ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
       )
-    : navItems;
-
-  const handleToggleSound = () => {
-    const next = !ui.soundEnabled;
-    dispatch(toggleSoundEnabled(next));
-    if (next) {
-      playSoundToggleConfirm();
-    }
-  };
+    : navItems.filter((item) =>
+        ['workspace', 'history', 'agreements', 'loans', 'settings'].includes(item.id)
+      );
 
   const handleCopyCode = async () => {
     if (!room.code) return;
@@ -180,21 +166,21 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   const renderSidebarContent = (isMobile = false) => (
-    <div className="flex flex-col h-full bg-white border-r border-slate-200/80">
+    <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800">
       {/* Brand Header */}
-      <div className="h-14 px-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+      <div className="h-14 px-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
           <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
             <Landmark size={17} />
           </span>
-          <span className="font-display font-bold text-base tracking-tight text-slate-900 whitespace-nowrap">
-            MonoVault
+          <span className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+            Mono Wallet
           </span>
         </div>
         <button
           type="button"
           onClick={() => dispatch(toggleMobileSidebar(false))}
-          className="md:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+          className="md:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           aria-label="Close navigation menu"
         >
           <X size={20} />
@@ -202,17 +188,17 @@ export function AppShell({ children }: AppShellProps) {
       </div>
 
       {/* Minimal Room Code Strip */}
-      <div className="p-4 border-b border-slate-100">
+      <div className="p-4 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center justify-between gap-2 mb-1">
-          <span className="text-xs font-medium text-slate-400 truncate">
+          <span className="text-xs font-medium text-slate-400 dark:text-slate-500 truncate">
             {room.settings?.name || 'Table'}
           </span>
-          <span className="text-xs font-semibold text-emerald-600 shrink-0">
+          <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
             {room.connectionStatus === 'connected' ? 'Live' : 'Syncing'}
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-lg lg:text-xl font-bold tracking-widest text-slate-900 tabular-nums">
+          <span className="font-mono text-lg lg:text-xl font-bold tracking-widest text-slate-900 dark:text-slate-100 tabular-nums">
             {room.code}
           </span>
           <div className="flex items-center gap-1">
@@ -220,21 +206,29 @@ export function AppShell({ children }: AppShellProps) {
               whileTap={{ scale: 0.94 }}
               type="button"
               onClick={handleCopyCode}
-              className="min-w-[44px] min-h-[44px] md:min-w-[40px] md:min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+              className="min-w-[44px] min-h-[44px] md:min-w-[40px] md:min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               title="Copy room code"
               aria-label="Copy room code"
             >
-              {copiedCode ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
+              {copiedCode ? (
+                <Check size={16} className="text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Copy size={16} />
+              )}
             </motion.button>
             <motion.button
               whileTap={{ scale: 0.94 }}
               type="button"
               onClick={handleCopyInviteLink}
-              className="min-w-[44px] min-h-[44px] md:min-w-[40px] md:min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+              className="min-w-[44px] min-h-[44px] md:min-w-[40px] md:min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               title="Copy invite link"
               aria-label="Copy invite link"
             >
-              {copiedLink ? <Check size={16} className="text-emerald-600" /> : <Share2 size={16} />}
+              {copiedLink ? (
+                <Check size={16} className="text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Share2 size={16} />
+              )}
             </motion.button>
           </div>
         </div>
@@ -251,7 +245,9 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={() => dispatch(setActiveView(item.id))}
               className={`relative w-full min-h-[44px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors whitespace-nowrap z-10 ${
-                active ? 'text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                active
+                  ? 'text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {active && (
@@ -268,7 +264,7 @@ export function AppShell({ children }: AppShellProps) {
               {item.badgeCount ? (
                 <span
                   className={`font-num text-xs font-bold ${
-                    active ? 'text-white/90' : 'text-amber-600'
+                    active ? 'text-white/90' : 'text-amber-600 dark:text-amber-400'
                   }`}
                 >
                   {item.badgeCount}
@@ -280,7 +276,7 @@ export function AppShell({ children }: AppShellProps) {
       </nav>
 
       {/* Current Seat & Leave Room Actions */}
-      <div className="p-3 border-t border-slate-100 space-y-1.5 pb-safe">
+      <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 pb-safe">
         {currentPlayer && (
           <div className="px-2.5 py-2 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -292,15 +288,15 @@ export function AppShell({ children }: AppShellProps) {
                 isBanker={currentPlayer.isBanker}
               />
               <div className="min-w-0">
-                <p className="text-[11px] text-slate-400 truncate">
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
                   {currentPlayer.isBanker ? 'Banker' : 'Player'}
                 </p>
-                <p className="text-sm font-semibold text-slate-900 truncate">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {currentPlayer.name}
                 </p>
               </div>
             </div>
-            <span className="font-num text-sm font-bold text-emerald-600 shrink-0">
+            <span className="font-num text-sm font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
               {formatMoney(currentPlayer.balance ?? 0, currency)}
             </span>
           </div>
@@ -308,7 +304,7 @@ export function AppShell({ children }: AppShellProps) {
         <button
           type="button"
           onClick={handleLeaveRoom}
-          className="w-full min-h-[44px] px-3 py-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full min-h-[44px] px-3 py-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
         >
           <LogOut size={16} />
           Leave Room
@@ -321,7 +317,7 @@ export function AppShell({ children }: AppShellProps) {
     navItems.find((item) => item.id === ui.activeView)?.label || 'Workspace';
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
       {/* Tablet & Desktop Permanent Sidebar */}
       <aside className="hidden md:block md:w-56 lg:w-64 shrink-0 sticky top-0 h-screen">
         {renderSidebarContent(false)}
@@ -336,7 +332,7 @@ export function AppShell({ children }: AppShellProps) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+              className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs"
               onClick={() => dispatch(toggleMobileSidebar(false))}
               aria-hidden="true"
             />
@@ -356,22 +352,22 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-30 h-12 md:h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3">
+        <header className="sticky top-0 z-30 h-12 md:h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => dispatch(toggleMobileSidebar(true))}
-              className="md:hidden min-w-[44px] min-h-[44px] -ml-1.5 inline-flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 shrink-0"
+              className="md:hidden min-w-[44px] min-h-[44px] -ml-1.5 inline-flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               aria-label="Open menu and room info"
             >
               <Menu size={20} />
             </button>
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="font-display font-bold text-base text-slate-900 truncate">
+              <h1 className="font-display font-bold text-base text-slate-900 dark:text-slate-100 truncate">
                 {activeTitle}
               </h1>
-              <span className="hidden sm:inline text-xs text-slate-300">·</span>
-              <span className="hidden sm:inline text-xs font-mono text-slate-400">
+              <span className="hidden sm:inline text-xs text-slate-300 dark:text-slate-700">·</span>
+              <span className="hidden sm:inline text-xs font-mono text-slate-400 dark:text-slate-500">
                 {room.code}
               </span>
             </div>
@@ -379,7 +375,7 @@ export function AppShell({ children }: AppShellProps) {
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {currentPlayer && (
-              <span className="font-num text-sm sm:text-lg font-bold text-emerald-600">
+              <span className="font-num text-sm sm:text-lg font-bold text-emerald-600 dark:text-emerald-400">
                 {formatMoney(currentPlayer.balance ?? 0, currency)}
               </span>
             )}
@@ -387,23 +383,8 @@ export function AppShell({ children }: AppShellProps) {
             <motion.button
               whileTap={{ scale: 0.94 }}
               type="button"
-              onClick={handleToggleSound}
-              className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl transition-colors ${
-                ui.soundEnabled
-                  ? 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-700'
-                  : 'bg-slate-100/60 hover:bg-slate-200/70 text-slate-400'
-              }`}
-              aria-label={ui.soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-              title={ui.soundEnabled ? 'Sounds On' : 'Sounds Muted'}
-            >
-              {ui.soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-            </motion.button>
-
-            <motion.button
-              whileTap={{ scale: 0.94 }}
-              type="button"
               onClick={() => dispatch(toggleNotificationSidebar())}
-              className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl bg-slate-100/80 hover:bg-slate-200/70 text-slate-700 transition-colors"
+              className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl bg-slate-100/80 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
               aria-label={`Open notifications (${unreadCount} unread)`}
             >
               <Bell size={19} />
@@ -432,13 +413,13 @@ export function AppShell({ children }: AppShellProps) {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.18 }}
-              className="bg-rose-50 border-b border-rose-200 px-4 py-2.5 flex items-center justify-between gap-3 text-sm text-rose-800"
+              className="bg-rose-50 dark:bg-rose-950/70 border-b border-rose-200 dark:border-rose-900/70 px-4 py-2.5 flex items-center justify-between gap-3 text-sm text-rose-800 dark:text-rose-200"
             >
               <span>{ui.actionBannerError}</span>
               <button
                 type="button"
                 onClick={() => dispatch(setActionBannerError(null))}
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg hover:bg-rose-100 shrink-0"
+                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/50 shrink-0"
                 aria-label="Dismiss error"
               >
                 <X size={16} />
@@ -455,7 +436,7 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Mobile Bottom Thumb-Zone Navigation Bar (< 768px only) */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/80 pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 pb-safe"
         aria-label="Mobile navigation"
       >
         <div className="grid grid-cols-5 h-14">
@@ -468,7 +449,9 @@ export function AppShell({ children }: AppShellProps) {
                 type="button"
                 onClick={() => dispatch(setActiveView(item.id))}
                 className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors ${
-                  active ? MOBILE_ACTIVE_TEXT[item.id] : 'text-slate-400 hover:text-slate-700'
+                  active
+                    ? MOBILE_ACTIVE_TEXT[item.id]
+                    : 'text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
                 }`}
               >
                 <div className="relative">

@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>MonoVault — Monopoly Banking &amp; Money Manager</title>
+    <title>Mono Wallet — Monopoly Banking &amp; Money Manager</title>
     <meta name="description" content="Real-time multi-device Monopoly banking, money transfers, loans, agreements, and live notifications." />
-    <meta property="og:title" content="MonoVault — Monopoly Banking & Money Manager" />
+    <meta property="og:title" content="Mono Wallet — Monopoly Banking & Money Manager" />
     <meta property="og:description" content="Real-time multi-device Monopoly banking, money transfers, loans, agreements, and live notifications." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -15,8 +15,15 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      try {
+        if (localStorage.getItem('monovault_theme_v1') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-[#F8FAFC] text-slate-900 antialiased selection:bg-emerald-600 selection:text-white">
+  <body class="bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-emerald-600 selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

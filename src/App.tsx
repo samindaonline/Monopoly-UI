@@ -79,7 +79,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (playersCount > 0 && !isBanker && (activeView === 'bank' || activeView === 'settings')) {
+    if (playersCount > 0 && !isBanker && activeView === 'bank') {
       dispatch(setActiveView('workspace'));
     }
   }, [activeView, dispatch, isBanker, playersCount]);
@@ -139,7 +139,7 @@ export default function App() {
   if (!authReady || restoring) {
     return (
       <MotionConfig reducedMotion="user">
-        <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6 text-center">
+        <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
           <motion.div
             initial={{ opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -149,8 +149,8 @@ export default function App() {
             <span className="w-12 h-12 rounded-2xl bg-emerald-600 text-white inline-flex items-center justify-center mb-3 shadow-sm">
               <Landmark size={24} />
             </span>
-            <p className="font-display font-bold text-base text-slate-900">
-              {restoring ? 'Connecting to your table...' : 'Loading MonoVault...'}
+            <p className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
+              {restoring ? 'Connecting to your table...' : 'Loading Mono Wallet...'}
             </p>
           </motion.div>
         </div>
@@ -161,18 +161,18 @@ export default function App() {
   if (!user) {
     return (
       <MotionConfig reducedMotion="user">
-        <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
-          <header className="border-b border-slate-200/80 bg-white">
+        <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+          <header className="border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5 shrink-0">
                 <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center">
                   <Landmark size={17} />
                 </span>
-                <span className="font-display font-bold text-lg tracking-tight text-slate-900 whitespace-nowrap">
-                  MonoVault
+                <span className="font-display font-bold text-lg tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                  Mono Wallet
                 </span>
               </div>
-              <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
+              <span className="text-xs font-medium text-slate-400 dark:text-slate-500 whitespace-nowrap">
                 Monopoly Banking
               </span>
             </div>
@@ -183,16 +183,16 @@ export default function App() {
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-              className="max-w-md w-full bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-8 text-center space-y-6"
+              className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-8 text-center space-y-6"
             >
               <div className="space-y-2">
-                <span className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center mx-auto">
+                <span className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center mx-auto">
                   <Landmark size={24} />
                 </span>
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 text-balance">
+                <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
                   Sign in to Play
                 </h1>
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
                   Sync your Monopoly bank, loans, and player deals in real time across devices.
                 </p>
               </div>
@@ -200,7 +200,7 @@ export default function App() {
               {authError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 text-left"
+                  className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/60 px-4 py-3 text-sm text-rose-800 dark:text-rose-200 text-left"
                 >
                   {authError}
                 </div>
@@ -211,7 +211,7 @@ export default function App() {
                 type="button"
                 disabled={signingIn}
                 onClick={handleGoogleSignIn}
-                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#0F172A] hover:bg-slate-800 disabled:opacity-60 text-white font-semibold text-base inline-flex items-center justify-center gap-3 transition-colors"
+                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold text-base inline-flex items-center justify-center gap-3 transition-colors"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                   <path
@@ -245,7 +245,7 @@ export default function App() {
       case 'bank':
         return isBanker ? <BankerTabView /> : <MoneyTabView />;
       case 'settings':
-        return isBanker ? <SettingsView /> : <MoneyTabView />;
+        return <SettingsView />;
       case 'history':
         return <TransactionHistoryView />;
       case 'agreements':

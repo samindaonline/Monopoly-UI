@@ -103,19 +103,19 @@ export function BankerTabView() {
   return (
     <div className="space-y-5">
       {/* Minimal Vault Strip */}
-      <section className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
           <span className="w-11 h-11 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
             <Landmark size={21} />
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-slate-400 truncate">
+            <p className="text-xs font-medium text-slate-400 dark:text-slate-500 truncate">
               Bank Vault · GO{' '}
-              <span className="font-num font-semibold text-emerald-600">
+              <span className="font-num font-semibold text-emerald-600 dark:text-emerald-400">
                 {formatMoney(passGoAmount, currency)}
               </span>
             </p>
-            <p className="font-num text-xl sm:text-2xl font-bold text-slate-900">
+            <p className="font-num text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
               {room.settings?.unlimitedBank
                 ? 'Unlimited'
                 : formatMoney(room.bankBalance, currency)}
@@ -128,7 +128,7 @@ export function BankerTabView() {
             whileTap={{ scale: 0.96 }}
             type="button"
             onClick={() => dispatch(setActiveView('settings'))}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-xs sm:text-sm font-semibold text-slate-700 inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
           >
             <Settings2 size={16} />
             <span>Settings</span>
@@ -138,7 +138,7 @@ export function BankerTabView() {
             whileTap={{ scale: 0.96 }}
             type="button"
             onClick={() => setConfirmDeleteOpen(true)}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-xs sm:text-sm font-semibold text-rose-700 inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-xs sm:text-sm font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
             title="Delete room and clear data"
           >
             <Trash2 size={16} />
@@ -149,13 +149,15 @@ export function BankerTabView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Bank Pay / Collect Console */}
-        <section className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5">
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl mb-4 relative">
+        <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl mb-4 relative">
             <button
               type="button"
               onClick={() => setDirection('pay')}
               className={`relative min-h-[44px] px-3 py-2 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap z-10 ${
-                direction === 'pay' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                direction === 'pay'
+                  ? 'text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               {direction === 'pay' && (
@@ -172,7 +174,9 @@ export function BankerTabView() {
               type="button"
               onClick={() => setDirection('collect')}
               className={`relative min-h-[44px] px-3 py-2 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap z-10 ${
-                direction === 'collect' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                direction === 'collect'
+                  ? 'text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               {direction === 'collect' && (
@@ -189,7 +193,7 @@ export function BankerTabView() {
 
           <form onSubmit={handleBankAction} className="space-y-4">
             <div>
-              <span className="block text-xs font-semibold text-slate-400 mb-2">
+              <span className="block text-xs font-semibold text-slate-400 dark:text-slate-500 mb-2">
                 Player
               </span>
               <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2">
@@ -204,9 +208,9 @@ export function BankerTabView() {
                       className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left flex items-center gap-2 transition-colors ${
                         active
                           ? direction === 'pay'
-                            ? 'border-emerald-500 bg-emerald-50/80'
-                            : 'border-rose-500 bg-rose-50/80'
-                          : 'border-slate-200 hover:bg-slate-50'
+                            ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/50'
+                            : 'border-rose-500 bg-rose-50/80 dark:bg-rose-950/50'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
                       <PlayerAvatar
@@ -217,10 +221,10 @@ export function BankerTabView() {
                         isBanker={p.isBanker}
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-slate-900 truncate">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {p.name}
                         </p>
-                        <p className="text-[11px] text-slate-400 truncate">
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
                           {p.isBanker ? 'Banker' : 'Player'}
                         </p>
                       </div>
@@ -232,13 +236,16 @@ export function BankerTabView() {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-400" htmlFor="bank-amount">
+                <label
+                  className="text-xs font-semibold text-slate-400 dark:text-slate-500"
+                  htmlFor="bank-amount"
+                >
                   Amount
                 </label>
                 <button
                   type="button"
                   onClick={() => setAmountInput('0')}
-                  className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors"
+                  className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   Clear
                 </button>
@@ -250,7 +257,7 @@ export function BankerTabView() {
                 min={1}
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
-                className="w-full min-h-[50px] px-4 py-2.5 text-2xl font-num font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                className="w-full min-h-[50px] px-4 py-2.5 text-2xl font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                 required
               />
 
@@ -261,7 +268,7 @@ export function BankerTabView() {
                     key={amt}
                     type="button"
                     onClick={() => handleQuickAdd(amt)}
-                    className="min-h-[44px] rounded-xl bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-num text-xs font-bold text-slate-700 transition-colors"
+                    className="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-300 font-num text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors"
                   >
                     +{currency}
                     {amt}
@@ -278,7 +285,7 @@ export function BankerTabView() {
                 onChange={(e) => setNoteInput(e.target.value)}
                 placeholder="Note (optional)"
                 maxLength={80}
-                className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
@@ -302,17 +309,17 @@ export function BankerTabView() {
         </section>
 
         {/* Minimal Player Roster (Private Balances Hidden) */}
-        <section className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-            <h2 className="font-display font-bold text-base text-slate-900">
+        <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
               Players
             </h2>
-            <span className="font-num text-xs font-semibold text-slate-400">
+            <span className="font-num text-xs font-semibold text-slate-400 dark:text-slate-500">
               {room.players.length} at table
             </span>
           </div>
 
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {room.players.map((player) => (
               <div
                 key={player.id}
@@ -327,11 +334,11 @@ export function BankerTabView() {
                     isBanker={player.isBanker}
                   />
                   <div className="min-w-0">
-                    <p className="font-semibold text-sm sm:text-base text-slate-900 truncate">
+                    <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
                       {player.name}
                       {player.id === room.currentPlayerId ? ' (You)' : ''}
                     </p>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-400 dark:text-slate-500">
                       {player.isBanker ? 'Banker' : 'Player'}
                       {player.isBankrupt ? ' · Bankrupt' : ''}
                     </p>
@@ -353,7 +360,7 @@ export function BankerTabView() {
                     whileTap={{ scale: 0.95 }}
                     type="button"
                     onClick={() => openManagePlayer(player)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 font-semibold text-xs sm:text-sm inline-flex items-center justify-center transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm inline-flex items-center justify-center transition-colors whitespace-nowrap shrink-0"
                   >
                     Manage
                   </motion.button>
@@ -373,7 +380,7 @@ export function BankerTabView() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+              className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs"
               onClick={() => setManagedPlayer(null)}
               aria-hidden="true"
             />
@@ -382,9 +389,9 @@ export function BankerTabView() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 24, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 space-y-5 max-h-[90vh] overflow-y-auto"
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 max-h-[90vh] overflow-y-auto"
             >
-              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
+              <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <PlayerAvatar
@@ -395,15 +402,15 @@ export function BankerTabView() {
                     isBanker={managedPlayer.isBanker}
                   />
                   <div className="min-w-0">
-                    <h3 className="font-display font-bold text-base text-slate-900 truncate">
+                    <h3 className="font-display font-bold text-base text-slate-900 dark:text-slate-100 truncate">
                       {managedPlayer.name}
                     </h3>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-400 dark:text-slate-500">
                       {managedPlayer.isBanker ? 'Banker' : 'Player'}
                       {managedPlayer.id === room.currentPlayerId && (
                         <>
                           {' · '}
-                          <span className="font-num font-semibold text-emerald-600">
+                          <span className="font-num font-semibold text-emerald-600 dark:text-emerald-400">
                             {formatMoney(managedPlayer.balance ?? 0, currency)}
                           </span>
                         </>
@@ -414,7 +421,7 @@ export function BankerTabView() {
                 <button
                   type="button"
                   onClick={() => setManagedPlayer(null)}
-                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                   aria-label="Close"
                 >
                   <X size={20} />
@@ -432,10 +439,10 @@ export function BankerTabView() {
                   });
                   setManagedPlayer(null);
                 }}
-                className="space-y-2 pt-2 border-t border-slate-100"
+                className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800"
               >
                 <label
-                  className="block text-xs font-semibold text-slate-500"
+                  className="block text-xs font-semibold text-slate-500 dark:text-slate-400"
                   htmlFor="adjust-balance"
                 >
                   Set Balance
@@ -449,19 +456,19 @@ export function BankerTabView() {
                     value={adjustBalanceInput}
                     onChange={(e) => setAdjustBalanceInput(e.target.value)}
                     placeholder="Enter amount"
-                    className="flex-1 min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                    className="flex-1 min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     type="submit"
                     disabled={adjustBalanceInput === ''}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
                   >
                     Apply
                   </button>
                 </div>
               </form>
 
-              <div className="space-y-2 pt-2 border-t border-slate-100">
+              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
@@ -471,16 +478,16 @@ export function BankerTabView() {
                     });
                     setManagedPlayer(null);
                   }}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-sm font-semibold text-slate-800 inline-flex items-center gap-2.5"
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2.5 transition-colors"
                 >
                   {managedPlayer.isBankrupt ? (
                     <>
-                      <UserCheck size={17} className="text-emerald-600" />
+                      <UserCheck size={17} className="text-emerald-600 dark:text-emerald-400" />
                       Restore Player
                     </>
                   ) : (
                     <>
-                      <Ban size={17} className="text-amber-600" />
+                      <Ban size={17} className="text-amber-600 dark:text-amber-400" />
                       Mark Bankrupt
                     </>
                   )}
@@ -497,9 +504,9 @@ export function BankerTabView() {
                         });
                         setManagedPlayer(null);
                       }}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-sm font-semibold text-slate-800 inline-flex items-center gap-2.5"
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2.5 transition-colors"
                     >
-                      <Crown size={17} className="text-emerald-600" />
+                      <Crown size={17} className="text-emerald-600 dark:text-emerald-400" />
                       Make Banker
                     </button>
 
@@ -512,7 +519,7 @@ export function BankerTabView() {
                         });
                         setManagedPlayer(null);
                       }}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-sm font-semibold text-rose-700 inline-flex items-center gap-2.5"
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-sm font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-2.5 transition-colors"
                     >
                       <UserX size={17} />
                       Remove Player
@@ -534,7 +541,7 @@ export function BankerTabView() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+              className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs"
               onClick={() => !deleting && setConfirmDeleteOpen(false)}
               aria-hidden="true"
             />
@@ -543,21 +550,23 @@ export function BankerTabView() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4"
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4"
             >
-              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
+              <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-start gap-3">
-                <span className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0">
+                <span className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center shrink-0">
                   <Trash2 size={20} />
                 </span>
                 <div>
-                  <h3 className="font-display font-bold text-lg text-slate-900">
+                  <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
                     Delete Room &amp; Clear Data?
                   </h3>
-                  <p className="text-sm text-slate-600 mt-1">
+                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
                     All players, transactions, loans, agreements, and notifications in room{' '}
-                    <span className="font-mono font-bold text-slate-900">{room.code}</span> will be
-                    permanently deleted from Firebase and cleared from the store.
+                    <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      {room.code}
+                    </span>{' '}
+                    will be permanently deleted from Firebase and cleared from the store.
                   </p>
                 </div>
               </div>
@@ -567,7 +576,7 @@ export function BankerTabView() {
                   type="button"
                   disabled={deleting}
                   onClick={() => setConfirmDeleteOpen(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-sm font-semibold text-slate-700 transition-colors"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300 transition-colors"
                 >
                   Cancel
                 </button>

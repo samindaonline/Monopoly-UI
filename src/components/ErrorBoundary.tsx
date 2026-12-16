@@ -42,15 +42,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       }
 
       return (
-        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-slate-200/80 rounded-2xl p-6 text-center space-y-4">
-            <span className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 inline-flex items-center justify-center mx-auto">
+        <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-6 text-center space-y-4">
+            <span className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center mx-auto">
               <AlertTriangle size={24} />
             </span>
-            <h1 className="font-display font-bold text-lg text-slate-900">
+            <h1 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
               Connection Interrupted
             </h1>
-            <p className="text-sm text-slate-600 break-words">{friendly}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-400 break-words">{friendly}</p>
             <button
               type="button"
               onClick={this.handleReset}

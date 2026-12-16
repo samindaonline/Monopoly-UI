@@ -1,6 +1,7 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { BankerTab, SidebarView } from '../../types/monopoly';
 import { isSoundEnabled, setSoundEnabledPref } from '../../utils/soundEffects';
+import { applyTheme, getStoredTheme, setThemePref, type ThemeMode } from '../../utils/theme';
 import { clearRoomState } from '../actions';
 
 export interface UiSliceState {
@@ -10,7 +11,11 @@ export interface UiSliceState {
   mobileSidebarOpen: boolean;
   actionBannerError: string | null;
   soundEnabled: boolean;
+  theme: ThemeMode;
 }
+
+const initialTheme = getStoredTheme();
+applyTheme(initialTheme);
 
 const initialState: UiSliceState = {
   activeView: 'workspace',
@@ -19,6 +24,7 @@ const initialState: UiSliceState = {
   mobileSidebarOpen: false,
   actionBannerError: null,
   soundEnabled: isSoundEnabled(),
+  theme: initialTheme,
 };
 
 const uiSlice = createSlice({
@@ -54,11 +60,16 @@ const uiSlice = createSlice({
       state.soundEnabled = next;
       setSoundEnabledPref(next);
     },
+    setTheme(state, action: PayloadAction<ThemeMode>) {
+      state.theme = action.payload;
+      setThemePref(action.payload);
+    },
   },
   extraReducers: (builder) => {
     builder.addCase(clearRoomState, (state) => ({
       ...initialState,
       soundEnabled: state.soundEnabled,
+      theme: state.theme,
     }));
   },
 });
@@ -70,5 +81,6 @@ export const {
   toggleMobileSidebar,
   setActionBannerError,
   toggleSoundEnabled,
+  setTheme,
 } = uiSlice.actions;
 export default uiSlice.reducer;

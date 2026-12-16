@@ -5,8 +5,6 @@ import {
   Landmark,
   LogOut,
   SlidersHorizontal,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
@@ -14,9 +12,7 @@ import { auth } from '../firebase/client';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setRoomError } from '../store/slices/roomSlice';
-import { toggleSoundEnabled } from '../store/slices/uiSlice';
 import type { RoomSummary } from '../types/monopoly';
-import { playSoundToggleConfirm } from '../utils/soundEffects';
 import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -27,7 +23,6 @@ interface LobbyViewProps {
 export function LobbyView({ user }: LobbyViewProps) {
   const dispatch = useAppDispatch();
   const roomError = useAppSelector((s) => s.room.error);
-  const soundEnabled = useAppSelector((s) => s.ui.soundEnabled);
 
   const defaultDisplayName = (user.displayName || user.email?.split('@')[0] || '').slice(0, 28);
 
@@ -157,15 +152,15 @@ export function LobbyView({ user }: LobbyViewProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
-      <header className="border-b border-slate-200/80 bg-white">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+      <header className="border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
             <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center">
               <Landmark size={17} />
             </span>
-            <span className="font-display font-bold text-lg tracking-tight text-slate-900 whitespace-nowrap">
-              MonoVault
+            <span className="font-display font-bold text-lg tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+              Mono Wallet
             </span>
           </div>
 
@@ -180,26 +175,13 @@ export function LobbyView({ user }: LobbyViewProps) {
               }
               size="sm"
             />
-            <span className="hidden sm:inline text-xs font-medium text-slate-500 truncate max-w-[180px]">
+            <span className="hidden sm:inline text-xs font-medium text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
               {user.displayName || user.email}
             </span>
             <button
               type="button"
-              onClick={() => {
-                const next = !soundEnabled;
-                dispatch(toggleSoundEnabled(next));
-                if (next) playSoundToggleConfirm();
-              }}
-              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 transition-colors shrink-0"
-              aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-              title={soundEnabled ? 'Sounds On' : 'Sounds Muted'}
-            >
-              {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            </button>
-            <button
-              type="button"
               onClick={handleSignOut}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut size={14} />
               Sign out
@@ -215,16 +197,16 @@ export function LobbyView({ user }: LobbyViewProps) {
           transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
           className="text-center"
         >
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 text-balance">
+          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
             Monopoly Bank, Simplified
           </h1>
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             Create a room as Banker or join with a 6-character code.
           </p>
         </motion.div>
 
         {/* Smooth Sliding Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 rounded-2xl relative">
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-2xl relative">
           <button
             type="button"
             onClick={() => {
@@ -232,7 +214,9 @@ export function LobbyView({ user }: LobbyViewProps) {
               setLocalError(null);
             }}
             className={`relative min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap z-10 ${
-              mode === 'create' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+              mode === 'create'
+                ? 'text-white'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             {mode === 'create' && (
@@ -251,7 +235,9 @@ export function LobbyView({ user }: LobbyViewProps) {
               setLocalError(null);
             }}
             className={`relative min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap z-10 ${
-              mode === 'join' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+              mode === 'join'
+                ? 'text-white'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             {mode === 'join' && (
@@ -273,7 +259,7 @@ export function LobbyView({ user }: LobbyViewProps) {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18 }}
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+              className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/60 px-4 py-3 text-sm text-rose-800 dark:text-rose-200"
             >
               {activeError}
             </motion.div>
@@ -283,7 +269,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         <motion.div
           layout
           transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 overflow-hidden"
+          className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 overflow-hidden"
         >
           <AnimatePresence mode="wait">
             {mode === 'create' ? (
@@ -298,7 +284,7 @@ export function LobbyView({ user }: LobbyViewProps) {
               >
                 <div>
                   <label
-                    className="block text-xs font-semibold text-slate-500 mb-1.5"
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                     htmlFor="host-name"
                   >
                     Banker Name
@@ -310,7 +296,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                     onChange={(e) => setHostName(e.target.value)}
                     placeholder="Your name"
                     maxLength={28}
-                    className="w-full min-h-[46px] px-3.5 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                    className="w-full min-h-[46px] px-3.5 py-2.5 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                     required
                   />
                 </div>
@@ -319,7 +305,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                   <button
                     type="button"
                     onClick={() => setShowAdvanced(!showAdvanced)}
-                    className="min-h-[40px] inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                    className="min-h-[40px] inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
                   >
                     <SlidersHorizontal size={15} />
                     {showAdvanced ? 'Hide room settings' : 'Customize cash & rules'}
@@ -332,11 +318,11 @@ export function LobbyView({ user }: LobbyViewProps) {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -6 }}
                         transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                        className="mt-3 space-y-3.5 pt-3.5 border-t border-slate-100"
+                        className="mt-3 space-y-3.5 pt-3.5 border-t border-slate-100 dark:border-slate-800"
                       >
                         <div>
                           <label
-                            className="block text-xs font-semibold text-slate-500 mb-1"
+                            className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
                             htmlFor="room-name"
                           >
                             Table Name
@@ -348,14 +334,14 @@ export function LobbyView({ user }: LobbyViewProps) {
                             onChange={(e) => setRoomName(e.target.value)}
                             placeholder="Game Night"
                             maxLength={40}
-                            className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                            className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                           />
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
                             <label
-                              className="block text-xs font-semibold text-slate-500 mb-1"
+                              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
                               htmlFor="currency-select"
                             >
                               Currency
@@ -377,7 +363,7 @@ export function LobbyView({ user }: LobbyViewProps) {
 
                           <div>
                             <label
-                              className="block text-xs font-semibold text-slate-500 mb-1"
+                              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
                               htmlFor="starting-cash"
                             >
                               Start Cash
@@ -389,13 +375,13 @@ export function LobbyView({ user }: LobbyViewProps) {
                               min={0}
                               value={startingCash}
                               onChange={(e) => setStartingCash(e.target.value)}
-                              className="w-full min-h-[44px] px-3 py-2 text-base font-num font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                              className="w-full min-h-[44px] px-3 py-2 text-base font-num font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                             />
                           </div>
 
                           <div>
                             <label
-                              className="block text-xs font-semibold text-slate-500 mb-1"
+                              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
                               htmlFor="pass-go"
                             >
                               Pass GO
@@ -407,13 +393,13 @@ export function LobbyView({ user }: LobbyViewProps) {
                               min={0}
                               value={passGoAmount}
                               onChange={(e) => setPassGoAmount(e.target.value)}
-                              className="w-full min-h-[44px] px-3 py-2 text-base font-num font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                              className="w-full min-h-[44px] px-3 py-2 text-base font-num font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                             />
                           </div>
                         </div>
 
                         <label className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
-                          <span className="text-sm font-medium text-slate-700">
+                          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
                             Unlimited Bank Reserve
                           </span>
                           <input
@@ -450,7 +436,7 @@ export function LobbyView({ user }: LobbyViewProps) {
               >
                 <div>
                   <label
-                    className="block text-xs font-semibold text-slate-500 mb-1.5"
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                     htmlFor="room-code"
                   >
                     Room Code
@@ -458,7 +444,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                   <div className="relative">
                     <KeyRound
                       size={18}
-                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
                     />
                     <input
                       id="room-code"
@@ -474,7 +460,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                       }
                       placeholder="MK7492"
                       maxLength={6}
-                      className="w-full min-h-[48px] pl-10 pr-4 py-2.5 text-lg font-mono tracking-widest uppercase bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600"
+                      className="w-full min-h-[48px] pl-10 pr-4 py-2.5 text-lg font-mono tracking-widest uppercase bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
                       required
                     />
                   </div>
@@ -484,7 +470,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                         initial={{ opacity: 0, y: -4 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0 }}
-                        className="mt-2 text-xs text-blue-600 font-semibold font-num"
+                        className="mt-2 text-xs text-blue-600 dark:text-blue-400 font-semibold font-num"
                       >
                         {roomPreview.name} · {roomPreview.playerCount} players ·{' '}
                         {roomPreview.currencySymbol}
@@ -496,7 +482,7 @@ export function LobbyView({ user }: LobbyViewProps) {
 
                 <div>
                   <label
-                    className="block text-xs font-semibold text-slate-500 mb-1.5"
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                     htmlFor="player-name"
                   >
                     Player Name
@@ -508,7 +494,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                     onChange={(e) => setPlayerName(e.target.value)}
                     placeholder="Your name"
                     maxLength={28}
-                    className="w-full min-h-[46px] px-3.5 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600"
+                    className="w-full min-h-[46px] px-3.5 py-2.5 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
                     required
                   />
                 </div>
@@ -532,32 +518,38 @@ export function LobbyView({ user }: LobbyViewProps) {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22, delay: 0.05 }}
-            className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden"
+            className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden"
           >
-            <div className="px-4 sm:px-5 py-3 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="font-display font-bold text-sm text-slate-900">Your Active Tables</h2>
-              <span className="font-num text-xs font-semibold text-slate-400">
+            <div className="px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h2 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100">
+                Your Active Tables
+              </h2>
+              <span className="font-num text-xs font-semibold text-slate-400 dark:text-slate-500">
                 {myRooms.length}
               </span>
             </div>
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {myRooms.map((r) => (
                 <button
                   key={r.code}
                   type="button"
                   onClick={() => roomService.subscribeToRoom(r.code)}
-                  className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors"
+                  className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
                 >
                   <div className="min-w-0">
-                    <p className="font-semibold text-sm text-slate-900 truncate">{r.name}</p>
-                    <p className="text-xs text-slate-400 mt-0.5 font-num">
-                      <span className="font-mono font-semibold text-slate-600">{r.code}</span>
+                    <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                      {r.name}
+                    </p>
+                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 font-num">
+                      <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
+                        {r.code}
+                      </span>
                       {' · '}
                       {r.playerCount} {r.playerCount === 1 ? 'player' : 'players'}
                       {r.isBanker ? ' · Banker' : ''}
                     </p>
                   </div>
-                  <span className="text-xs font-semibold text-emerald-600 inline-flex items-center gap-1 shrink-0">
+                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 shrink-0">
                     Open
                     <ArrowRight size={14} />
                   </span>

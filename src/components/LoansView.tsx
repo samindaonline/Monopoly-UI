@@ -86,13 +86,13 @@ export function LoansView() {
   const statusText = (status: Loan['status']) => {
     switch (status) {
       case 'pending':
-        return <span className="text-amber-600 font-semibold">Pending</span>;
+        return <span className="text-amber-600 dark:text-amber-400 font-semibold">Pending</span>;
       case 'active':
-        return <span className="text-emerald-600 font-semibold">Active</span>;
+        return <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Active</span>;
       case 'repaid':
-        return <span className="text-blue-600 font-semibold">Repaid</span>;
+        return <span className="text-blue-600 dark:text-blue-400 font-semibold">Repaid</span>;
       case 'declined':
-        return <span className="text-rose-600 font-semibold">Declined</span>;
+        return <span className="text-rose-600 dark:text-rose-400 font-semibold">Declined</span>;
     }
   };
 
@@ -108,7 +108,7 @@ export function LoansView() {
               className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
                 filterStatus === tab.id
                   ? 'bg-amber-500 text-white'
-                  : 'bg-white border border-slate-200/80 text-slate-600 hover:text-slate-900'
+                  : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {tab.label}
@@ -128,9 +128,9 @@ export function LoansView() {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-8 text-center space-y-2">
-          <HandCoins size={28} className="mx-auto text-slate-300" />
-          <p className="font-display font-semibold text-base text-slate-900">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
+          <HandCoins size={28} className="mx-auto text-slate-300 dark:text-slate-600" />
+          <p className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
             No loans yet
           </p>
         </div>
@@ -158,22 +158,22 @@ export function LoansView() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.96 }}
                   transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                  className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
+                  className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <h3 className="flex flex-wrap items-center gap-1.5 font-display font-bold text-base text-slate-900">
+                        <h3 className="flex flex-wrap items-center gap-1.5 font-display font-bold text-base text-slate-900 dark:text-slate-100">
                           <span className="truncate">{loan.lenderName}</span>
                           <span
-                            className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-100 text-amber-700 shrink-0"
+                            className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 shrink-0"
                             aria-label="lends to"
                           >
                             <ArrowRight size={12} strokeWidth={2.5} />
                           </span>
                           <span className="truncate">{loan.borrowerName}</span>
                         </h3>
-                        <p className="text-xs text-slate-400 mt-0.5 font-num">
+                        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 font-num">
                           {loan.interestPercent}% interest · {formatTimeShort(loan.createdAt)}
                         </p>
                       </div>
@@ -182,20 +182,20 @@ export function LoansView() {
 
                     <div className="grid grid-cols-3 gap-2 pt-1">
                       <div>
-                        <p className="text-[11px] text-slate-400">Principal</p>
-                        <p className="font-num text-base font-bold text-slate-900">
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500">Principal</p>
+                        <p className="font-num text-base font-bold text-slate-900 dark:text-slate-100">
                           {formatMoney(loan.principal, currency)}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] text-slate-400">Total Due</p>
-                        <p className="font-num text-base font-bold text-slate-900">
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500">Total Due</p>
+                        <p className="font-num text-base font-bold text-slate-900 dark:text-slate-100">
                           {formatMoney(loan.totalDue, currency)}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] text-slate-400">Remaining</p>
-                        <p className="font-num text-base font-bold text-amber-600">
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500">Remaining</p>
+                        <p className="font-num text-base font-bold text-amber-600 dark:text-amber-400">
                           {formatMoney(remaining, currency)}
                         </p>
                       </div>
@@ -203,23 +203,25 @@ export function LoansView() {
 
                     {loan.status === 'active' || loan.status === 'repaid' ? (
                       <div className="space-y-1">
-                        <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                           <div
                             className="h-full bg-emerald-500 transition-all duration-300"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
-                        <p className="font-num text-xs text-slate-400">
+                        <p className="font-num text-xs text-slate-400 dark:text-slate-500">
                           {formatMoney(loan.amountRepaid, currency)} repaid ({pct}%)
                         </p>
                       </div>
                     ) : null}
 
-                    {loan.note && <p className="text-xs text-slate-500">{loan.note}</p>}
+                    {loan.note && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{loan.note}</p>
+                    )}
                   </div>
 
                   {(canRespond || canRepay) && (
-                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                       {canRespond && (
                         <>
                           <motion.button
@@ -245,7 +247,7 @@ export function LoansView() {
                                 decision: 'decline',
                               })
                             }
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs sm:text-sm font-semibold"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold"
                           >
                             Decline
                           </motion.button>
@@ -279,7 +281,7 @@ export function LoansView() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+              className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs"
               onClick={() => setCreateOpen(false)}
               aria-hidden="true"
             />
@@ -289,15 +291,17 @@ export function LoansView() {
               exit={{ opacity: 0, y: 24, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onSubmit={handleCreateLoan}
-              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 pb-6 sm:pb-5 pb-safe space-y-4 max-h-[90vh] overflow-y-auto"
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:pb-5 pb-safe space-y-4 max-h-[90vh] overflow-y-auto"
             >
-              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
+              <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between">
-                <h3 className="font-display font-bold text-lg text-slate-900">New Loan</h3>
+                <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
+                  New Loan
+                </h3>
                 <button
                   type="button"
                   onClick={() => setCreateOpen(false)}
-                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                   aria-label="Close"
                 >
                   <X size={20} />
@@ -307,7 +311,7 @@ export function LoansView() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label
-                    className="block text-xs font-semibold text-slate-500 mb-1"
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
                     htmlFor="loan-lender"
                   >
                     Lender
@@ -356,7 +360,7 @@ export function LoansView() {
 
                 <div>
                   <label
-                    className="block text-xs font-semibold text-slate-500 mb-1"
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
                     htmlFor="loan-borrower"
                   >
                     Borrower
@@ -390,7 +394,7 @@ export function LoansView() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label
-                    className="block text-xs font-semibold text-slate-500 mb-1"
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
                     htmlFor="loan-principal"
                   >
                     Amount ({currency})
@@ -402,14 +406,14 @@ export function LoansView() {
                     min={1}
                     value={principalInput}
                     onChange={(e) => setPrincipalInput(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
                     required
                   />
                 </div>
 
                 <div>
                   <label
-                    className="block text-xs font-semibold text-slate-500 mb-1"
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
                     htmlFor="loan-interest"
                   >
                     Interest (%)
@@ -422,14 +426,14 @@ export function LoansView() {
                     max={200}
                     value={interestInput}
                     onChange={(e) => setInterestInput(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
               </div>
 
-              <div className="rounded-xl bg-amber-50 px-3.5 py-2.5 flex items-center justify-between text-sm">
-                <span className="text-amber-900 font-medium">Total Due</span>
-                <span className="font-num text-base font-bold text-amber-700">
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 px-3.5 py-2.5 flex items-center justify-between text-sm">
+                <span className="text-amber-900 dark:text-amber-200 font-medium">Total Due</span>
+                <span className="font-num text-base font-bold text-amber-700 dark:text-amber-300">
                   {formatMoney(totalDuePreview, currency)}
                 </span>
               </div>
@@ -441,12 +445,12 @@ export function LoansView() {
                 onChange={(e) => setNoteInput(e.target.value)}
                 placeholder="Note (optional)"
                 maxLength={80}
-                className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
               />
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-base"
+                className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-base transition-colors"
               >
                 {(lenderId === 'BANK' && isBanker) || lenderId === currentPlayerId
                   ? 'Issue Loan'
@@ -465,7 +469,7 @@ export function LoansView() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+              className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs"
               onClick={() => setRepayingLoan(null)}
               aria-hidden="true"
             />
@@ -475,26 +479,26 @@ export function LoansView() {
               exit={{ opacity: 0, y: 24, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onSubmit={handleRepaySubmit}
-              className="relative z-10 w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 pb-6 sm:pb-5 pb-safe space-y-4"
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:pb-5 pb-safe space-y-4"
             >
-              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
+              <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between">
-                <h3 className="font-display font-bold text-lg text-slate-900">
+                <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
                   Repay {repayingLoan.lenderName}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setRepayingLoan(null)}
-                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                   aria-label="Close"
                 >
                   <X size={20} />
                 </button>
               </div>
 
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-500 dark:text-slate-400">
                 Remaining:{' '}
-                <span className="font-num font-bold text-slate-900">
+                <span className="font-num font-bold text-slate-900 dark:text-slate-100">
                   {formatMoney(repayingLoan.totalDue - repayingLoan.amountRepaid, currency)}
                 </span>
               </p>
@@ -508,7 +512,7 @@ export function LoansView() {
                   max={repayingLoan.totalDue - repayingLoan.amountRepaid}
                   value={repayAmountInput}
                   onChange={(e) => setRepayAmountInput(e.target.value)}
-                  className="w-full min-h-[50px] px-4 py-2 text-2xl font-num font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                  className="w-full min-h-[50px] px-4 py-2 text-2xl font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                   required
                 />
                 <div className="grid grid-cols-2 gap-2 mt-2">
@@ -524,7 +528,7 @@ export function LoansView() {
                         )
                       )
                     }
-                    className="min-h-[44px] rounded-xl bg-slate-100 text-xs sm:text-sm font-semibold text-slate-700"
+                    className="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors"
                   >
                     50%
                   </button>
@@ -535,7 +539,7 @@ export function LoansView() {
                         String(repayingLoan.totalDue - repayingLoan.amountRepaid)
                       )
                     }
-                    className="min-h-[44px] rounded-xl bg-emerald-50 text-xs sm:text-sm font-semibold text-emerald-700"
+                    className="min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-300 transition-colors"
                   >
                     Pay Full
                   </button>
@@ -544,7 +548,7 @@ export function LoansView() {
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-base"
+                className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-base transition-colors"
               >
                 Confirm Repayment
               </button>

@@ -46,7 +46,7 @@ export function PlayerAvatar({
           alt={name}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className={`${sizeClass} rounded-xl object-cover select-none bg-slate-100 ring-1 ring-slate-200/80`}
+          className={`${sizeClass} rounded-xl object-cover select-none bg-slate-100 dark:bg-slate-800 ring-1 ring-slate-200/80 dark:ring-slate-700`}
         />
       ) : (
         <span
@@ -59,7 +59,7 @@ export function PlayerAvatar({
       )}
       {isBanker && (
         <span
-          className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-slate-900 inline-flex items-center justify-center ring-2 ring-white"
+          className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-slate-900 inline-flex items-center justify-center ring-2 ring-white dark:ring-slate-900"
           title="Banker"
         >
           <Crown size={9} strokeWidth={2.6} />
