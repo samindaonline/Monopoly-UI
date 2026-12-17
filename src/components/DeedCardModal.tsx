@@ -1,4 +1,18 @@
-import { Building2, Edit3, Home, Plane, Save, ShieldAlert, UserCheck, X, Zap } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Building2,
+  Check,
+  Edit3,
+  Home,
+  Landmark,
+  Plane,
+  Save,
+  ShieldAlert,
+  ShieldCheck,
+  UserCheck,
+  X,
+  Zap,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -54,6 +68,17 @@ export function DeedCardModal({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [buyingBuilding, setBuyingBuilding] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  // Building sell / transfer dialog state
+  const [sellBuildingMode, setSellBuildingMode] = useState<'none' | 'bank' | 'player'>('none');
+  const [hotelBankMode, setHotelBankMode] = useState<'downgrade_to_4_houses' | 'sell_all_buildings'>('downgrade_to_4_houses');
+  const [buildingTargetPlayerId, setBuildingTargetPlayerId] = useState<string>('');
+  const [buildingTargetSpaceIdx, setBuildingTargetSpaceIdx] = useState<number | null>(null);
+
+  // Property deed action confirmation state
+  const [deedActionMode, setDeedActionMode] = useState<'none' | 'mortgage' | 'sell_bank' | 'transfer'>('none');
+  const [deedTransferTargetId, setDeedTransferTargetId] = useState<string>('');
 
   const [name, setName] = useState('');
   const [purchasePrice, setPurchasePrice] = useState('0');
@@ -75,6 +100,11 @@ export function DeedCardModal({
   useEffect(() => {
     if (!open || !space) return;
     setEditing(false);
+    setSellBuildingMode('none');
+    setDeedActionMode('none');
+    setBuildingTargetPlayerId('');
+    setBuildingTargetSpaceIdx(null);
+    setDeedTransferTargetId('');
     if (deed) {
       setName(deed.propertyName);
       setPurchasePrice(String(deed.purchasePrice));
@@ -125,6 +155,47 @@ export function DeedCardModal({
     return getColorGroupSpaces(deed.colorGroup).length;
   }, [deed, space]);
 
+  const otherActivePlayers = useMemo(
+    () => players.filter((p) => p.id !== currentPlayerId && !p.isBankrupt),
+    [players, currentPlayerId]
+  );
+
+  const eligibleBuildingDestSpaces = useMemo(() => {
+    if (!buildingTargetPlayerId || !deed || !space) return [];
+    const sellingHotel = Boolean(deed.hasHotel);
+    return MONOPOLY_GLOBAL_SPACES.filter((s) => {
+      if (s.type !== 'property' || s.index === space.index) return false;
+      const d = resolveSpaceDeed(s, spaceOverrides[s.index]);
+      if (!d || d.ownerId !== buildingTargetPlayerId || d.ownershipStatus !== 'owned') {
+        return false;
+      }
+      return sellingHotel ? !d.hasHotel : !d.hasHotel && d.houses < 4;
+    }).map((s) => ({
+      space: s,
+      deed: resolveSpaceDeed(s, spaceOverrides[s.index])!,
+    }));
+  }, [buildingTargetPlayerId, deed, space, spaceOverrides]);
+
+  useEffect(() => {
+    if (sellBuildingMode === 'player') {
+      const validPlayer = otherActivePlayers.some((p) => p.id === buildingTargetPlayerId);
+      if (!validPlayer) {
+        setBuildingTargetPlayerId(otherActivePlayers[0]?.id || '');
+      }
+    }
+  }, [sellBuildingMode, otherActivePlayers, buildingTargetPlayerId]);
+
+  useEffect(() => {
+    if (sellBuildingMode === 'player') {
+      const stillValid = eligibleBuildingDestSpaces.some(
+        (item) => item.space.index === buildingTargetSpaceIdx
+      );
+      if (!stillValid) {
+        setBuildingTargetSpaceIdx(eligibleBuildingDestSpaces[0]?.space.index ?? null);
+      }
+    }
+  }, [sellBuildingMode, eligibleBuildingDestSpaces, buildingTargetSpaceIdx]);
+
   if (!space) return null;
 
   const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
@@ -134,6 +205,12 @@ export function DeedCardModal({
   const isCityProperty = Boolean(deed && space.type === 'property');
   const currentPlayer = players.find((p) => p.id === currentPlayerId) || null;
   const currentPlayerBalance = Number(currentPlayer?.balance ?? 0);
+  const isDeedOwner = Boolean(
+    deed &&
+      (deed.ownershipStatus === 'owned' || deed.ownershipStatus === 'mortgaged') &&
+      deed.ownerId &&
+      deed.ownerId === currentPlayerId
+  );
   const isCurrentOwner = Boolean(
     isCityProperty &&
       deed?.ownershipStatus === 'owned' &&
@@ -144,6 +221,7 @@ export function DeedCardModal({
   const nextHouseTarget =
     deed && !deed.hasHotel && deed.houses < 4 ? deed.houses + 1 : null;
   const nextIsHotel = Boolean(deed && !deed.hasHotel && deed.houses === 4);
+  const hasAnyBuildings = Boolean(deed && (deed.hasHotel || deed.houses > 0));
 
   const formatFieldValue = (val: number) => {
     if (isPlaceholder && val === 0) {
@@ -159,6 +237,64 @@ export function DeedCardModal({
       await roomService.buyPropertyBuilding(space.index);
     } finally {
       setBuyingBuilding(false);
+    }
+  };
+
+  const openSellBuildingChooser = () => {
+    if (!deed || !isCurrentOwner || (!deed.hasHotel && deed.houses <= 0)) return;
+    setDeedActionMode('none');
+    setHotelBankMode(
+      bankSupply.remainingHouses >= 4 ? 'downgrade_to_4_houses' : 'sell_all_buildings'
+    );
+    setBuildingTargetPlayerId(otherActivePlayers[0]?.id || '');
+    setSellBuildingMode('bank');
+  };
+
+  const handleConfirmSellBuilding = async () => {
+    if (!deed || actionBusy || sellBuildingMode === 'none') return;
+    setActionBusy(true);
+    try {
+      const ok =
+        sellBuildingMode === 'bank'
+          ? await roomService.sellPropertyBuilding({
+              spaceIndex: space.index,
+              target: 'bank',
+              hotelBankMode: deed.hasHotel ? hotelBankMode : undefined,
+            })
+          : await roomService.sellPropertyBuilding({
+              spaceIndex: space.index,
+              target: 'player',
+              targetPlayerId: buildingTargetPlayerId,
+              targetSpaceIndex: buildingTargetSpaceIdx ?? undefined,
+            });
+      if (ok) {
+        setSellBuildingMode('none');
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleConfirmDeedAction = async () => {
+    if (!deed || actionBusy || deedActionMode === 'none') return;
+    setActionBusy(true);
+    try {
+      let ok = false;
+      if (deedActionMode === 'mortgage') {
+        ok = await roomService.togglePropertyMortgage(space.index);
+      } else if (deedActionMode === 'sell_bank') {
+        ok = await roomService.sellPropertyToBank(space.index);
+      } else if (deedActionMode === 'transfer' && deedTransferTargetId) {
+        ok = await roomService.transferPropertyToPlayer({
+          spaceIndex: space.index,
+          targetPlayerId: deedTransferTargetId,
+        });
+      }
+      if (ok) {
+        setDeedActionMode('none');
+      }
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -517,12 +653,21 @@ export function DeedCardModal({
                               canOwnerBuild && row.targetHotel && nextIsHotel;
                             const showBuyBtn = showBuyHouse || showBuyHotel;
 
+                            const showSellHouse =
+                              isCurrentOwner &&
+                              !deed.hasHotel &&
+                              deed.houses > 0 &&
+                              row.targetHouse === deed.houses;
+                            const showSellHotel =
+                              isCurrentOwner && deed.hasHotel && row.targetHotel;
+                            const showSellBtn = showSellHouse || showSellHotel;
+
                             const buyCost = showBuyHotel ? deed.hotelCost : deed.houseCost;
                             const hasSupply = showBuyHotel
                               ? bankSupply.remainingHotels > 0
                               : bankSupply.remainingHouses > 0;
                             const hasCash = currentPlayerBalance >= buyCost;
-                            const buyDisabled = buyingBuilding || !hasSupply || !hasCash;
+                            const buyDisabled = buyingBuilding || actionBusy || !hasSupply || !hasCash;
 
                             return (
                               <div
@@ -550,6 +695,44 @@ export function DeedCardModal({
                                 </div>
 
                                 <div className="flex items-center gap-2 shrink-0">
+                                  {showBuyBtn && (
+                                    <motion.button
+                                      whileTap={{ scale: 0.96 }}
+                                      type="button"
+                                      disabled={buyDisabled}
+                                      onClick={() => void handleBuyBuilding()}
+                                      className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap ${
+                                        showBuyHotel
+                                          ? 'bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white'
+                                          : 'bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white'
+                                      }`}
+                                    >
+                                      {buyingBuilding
+                                        ? 'Buying...'
+                                        : !hasSupply
+                                          ? showBuyHotel
+                                            ? '0 Hotels'
+                                            : '0 Houses'
+                                          : !hasCash
+                                            ? `Need ${formatFieldValue(buyCost)}`
+                                            : showBuyHotel
+                                              ? `Buy Hotel · ${formatFieldValue(buyCost)}`
+                                              : `Buy · ${formatFieldValue(buyCost)}`}
+                                    </motion.button>
+                                  )}
+
+                                  {showSellBtn && (
+                                    <motion.button
+                                      whileTap={{ scale: 0.96 }}
+                                      type="button"
+                                      disabled={actionBusy || buyingBuilding}
+                                      onClick={openSellBuildingChooser}
+                                      className="min-h-[30px] px-2.5 py-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[11px] font-bold transition-colors whitespace-nowrap"
+                                    >
+                                      Sell
+                                    </motion.button>
+                                  )}
+
                                   <div className="text-right">
                                     {row.originalVal !== undefined && (
                                       <span className="font-num text-[11px] line-through opacity-55 mr-1.5">
@@ -560,37 +743,210 @@ export function DeedCardModal({
                                       {formatFieldValue(row.val)}
                                     </span>
                                   </div>
-
-                                  {showBuyBtn && (
-                                    <motion.button
-                                      whileTap={{ scale: 0.96 }}
-                                      type="button"
-                                      disabled={buyDisabled}
-                                      onClick={() => void handleBuyBuilding()}
-                                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap ${
-                                        showBuyHotel
-                                          ? 'bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white'
-                                          : 'bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white'
-                                      }`}
-                                    >
-                                      {buyingBuilding
-                                        ? 'Buying...'
-                                        : !hasSupply
-                                          ? showBuyHotel
-                                            ? '0 Hotels Left'
-                                            : '0 Houses Left'
-                                          : !hasCash
-                                            ? `Need ${formatFieldValue(buyCost)}`
-                                            : showBuyHotel
-                                              ? `Buy Hotel · ${formatFieldValue(buyCost)}`
-                                              : `Buy · ${formatFieldValue(buyCost)}`}
-                                    </motion.button>
-                                  )}
                                 </div>
                               </div>
                             );
                           })}
                         </div>
+
+                        {/* Sell House / Hotel Confirmation Panel */}
+                        <AnimatePresence>
+                          {sellBuildingMode !== 'none' && isCurrentOwner && (deed.hasHotel || deed.houses > 0) && (
+                            <motion.div
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: 0.16 }}
+                              className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/35 p-3.5 space-y-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="font-display font-bold text-sm text-slate-900 dark:text-slate-100">
+                                  Sell {deed.hasHotel ? 'Hotel' : '1 House'}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => setSellBuildingMode('none')}
+                                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800">
+                                <button
+                                  type="button"
+                                  onClick={() => setSellBuildingMode('bank')}
+                                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                                    sellBuildingMode === 'bank'
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  }`}
+                                >
+                                  Sell to Bank
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSellBuildingMode('player')}
+                                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                                    sellBuildingMode === 'player'
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  }`}
+                                >
+                                  Send to Player
+                                </button>
+                              </div>
+
+                              {sellBuildingMode === 'bank' ? (
+                                <div className="space-y-2.5 text-xs">
+                                  {!deed.hasHotel ? (
+                                    <p className="text-slate-700 dark:text-slate-200">
+                                      Bank pays half of house cost:{' '}
+                                      <strong className="font-num text-emerald-700 dark:text-emerald-300">
+                                        +{formatMoney(Math.round(deed.houseCost / 2), currencySymbol)}
+                                      </strong>
+                                      . Returns 1 house to the Bank.
+                                    </p>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={bankSupply.remainingHouses < 4}
+                                        onClick={() => setHotelBankMode('downgrade_to_4_houses')}
+                                        className={`w-full p-2.5 rounded-xl border text-left transition-colors disabled:opacity-50 ${
+                                          hotelBankMode === 'downgrade_to_4_houses'
+                                            ? 'border-emerald-500 bg-white dark:bg-slate-900'
+                                            : 'border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50'
+                                        }`}
+                                      >
+                                        <p className="font-bold text-slate-900 dark:text-slate-100">
+                                          Downgrade Hotel → 4 Houses (+
+                                          {formatMoney(Math.round(deed.hotelCost / 2), currencySymbol)})
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                          {bankSupply.remainingHouses >= 4
+                                            ? 'Returns Hotel to Bank and places 4 houses here.'
+                                            : `Need 4 houses in Bank (${bankSupply.remainingHouses} available).`}
+                                        </p>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => setHotelBankMode('sell_all_buildings')}
+                                        className={`w-full p-2.5 rounded-xl border text-left transition-colors ${
+                                          hotelBankMode === 'sell_all_buildings'
+                                            ? 'border-emerald-500 bg-white dark:bg-slate-900'
+                                            : 'border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50'
+                                        }`}
+                                      >
+                                        <p className="font-bold text-slate-900 dark:text-slate-100">
+                                          Sell Hotel &amp; All 4 Houses (+
+                                          {formatMoney(
+                                            Math.round((deed.houseCost * 4 + deed.hotelCost) / 2),
+                                            currencySymbol
+                                          )}
+                                          )
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                          Returns Hotel to Bank and leaves 0 buildings.
+                                        </p>
+                                      </button>
+                                    </div>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      actionBusy ||
+                                      (deed.hasHotel &&
+                                        hotelBankMode === 'downgrade_to_4_houses' &&
+                                        bankSupply.remainingHouses < 4)
+                                    }
+                                    onClick={() => void handleConfirmSellBuilding()}
+                                    className="w-full min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                                  >
+                                    <Check size={14} />
+                                    {actionBusy ? 'Selling...' : 'Confirm Sell to Bank'}
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="space-y-2.5 text-xs">
+                                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                                    Collect agreed money separately, then choose the player and property to receive this{' '}
+                                    {deed.hasHotel ? 'hotel' : 'house'}.
+                                  </p>
+
+                                  {otherActivePlayers.length === 0 ? (
+                                    <p className="text-amber-800 dark:text-amber-300 font-semibold">
+                                      No other active players in the room.
+                                    </p>
+                                  ) : (
+                                    <>
+                                      <label className="block font-semibold text-slate-700 dark:text-slate-200">
+                                        Recipient Player
+                                        <select
+                                          value={buildingTargetPlayerId}
+                                          onChange={(e) => setBuildingTargetPlayerId(e.target.value)}
+                                          className="mt-1 w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
+                                        >
+                                          {otherActivePlayers.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                              {p.name}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </label>
+
+                                      <label className="block font-semibold text-slate-700 dark:text-slate-200">
+                                        Destination Property
+                                        {eligibleBuildingDestSpaces.length === 0 ? (
+                                          <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                                            That player has no eligible unmortgaged property to receive a{' '}
+                                            {deed.hasHotel ? 'hotel' : 'house'}.
+                                          </p>
+                                        ) : (
+                                          <select
+                                            value={buildingTargetSpaceIdx ?? ''}
+                                            onChange={(e) =>
+                                              setBuildingTargetSpaceIdx(Number(e.target.value))
+                                            }
+                                            className="mt-1 w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
+                                          >
+                                            {eligibleBuildingDestSpaces.map((item) => (
+                                              <option key={item.space.index} value={item.space.index}>
+                                                {item.deed.propertyName} (
+                                                {item.deed.houses > 0
+                                                  ? `${item.deed.houses}H`
+                                                  : '0H'}
+                                                )
+                                              </option>
+                                            ))}
+                                          </select>
+                                        )}
+                                      </label>
+
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          actionBusy ||
+                                          !buildingTargetPlayerId ||
+                                          buildingTargetSpaceIdx === null
+                                        }
+                                        onClick={() => void handleConfirmSellBuilding()}
+                                        className="w-full min-h-[40px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                                      >
+                                        <Check size={14} />
+                                        {actionBusy
+                                          ? 'Sending...'
+                                          : `Send ${deed.hasHotel ? 'Hotel' : 'House'} to Player`}
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
 
                         {/* Building Costs */}
                         <div className="grid grid-cols-2 gap-2.5">
@@ -618,6 +974,152 @@ export function DeedCardModal({
                           </div>
                         </div>
                       </>
+                    )}
+
+                    {/* Owner Deed Actions (Mortgage / Sell to Bank / Transfer Deed) */}
+                    {isDeedOwner && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            Manage Your Deed
+                          </span>
+                          {hasAnyBuildings && (
+                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              Sell houses/hotels first
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <button
+                            type="button"
+                            disabled={actionBusy || hasAnyBuildings}
+                            onClick={() => {
+                              setSellBuildingMode('none');
+                              setDeedActionMode('mortgage');
+                            }}
+                            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <ShieldCheck size={14} className="text-amber-600 dark:text-amber-400" />
+                            {deed.ownershipStatus === 'mortgaged' ? 'Unmortgage' : 'Mortgage'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={actionBusy || hasAnyBuildings}
+                            onClick={() => {
+                              setSellBuildingMode('none');
+                              setDeedActionMode('sell_bank');
+                            }}
+                            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <Landmark size={14} className="text-emerald-600 dark:text-emerald-400" />
+                            Sell to Bank
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={actionBusy || hasAnyBuildings || otherActivePlayers.length === 0}
+                            onClick={() => {
+                              setSellBuildingMode('none');
+                              setDeedTransferTargetId(otherActivePlayers[0]?.id || '');
+                              setDeedActionMode('transfer');
+                            }}
+                            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <ArrowRightLeft size={14} className="text-blue-600 dark:text-blue-400" />
+                            Transfer
+                          </button>
+                        </div>
+
+                        <AnimatePresence>
+                          {deedActionMode !== 'none' && (
+                            <motion.div
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: 0.16 }}
+                              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2.5 text-xs"
+                            >
+                              {deedActionMode === 'mortgage' && (
+                                <>
+                                  <p className="font-bold text-slate-900 dark:text-slate-100">
+                                    {deed.ownershipStatus === 'mortgaged'
+                                      ? `Confirm Unmortgage ${deed.propertyName}?`
+                                      : `Confirm Mortgage ${deed.propertyName}?`}
+                                  </p>
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    {deed.ownershipStatus === 'mortgaged'
+                                      ? `Pay ${formatMoney(deed.mortgageValue, currencySymbol)} to the Bank to restore rent collection.`
+                                      : `Receive ${formatMoney(deed.mortgageValue, currencySymbol)} from the Bank. Rent is disabled while mortgaged.`}
+                                  </p>
+                                </>
+                              )}
+
+                              {deedActionMode === 'sell_bank' && (
+                                <>
+                                  <p className="font-bold text-slate-900 dark:text-slate-100">
+                                    Confirm Sell {deed.propertyName} to Bank?
+                                  </p>
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    {deed.ownershipStatus === 'owned'
+                                      ? `Receive ${formatMoney(deed.mortgageValue, currencySymbol)} from the Bank and return the Title Deed to the Bank Stack.`
+                                      : 'Return this mortgaged Title Deed to the Bank Stack (no payout since already mortgaged).'}
+                                  </p>
+                                </>
+                              )}
+
+                              {deedActionMode === 'transfer' && (
+                                <>
+                                  <p className="font-bold text-slate-900 dark:text-slate-100">
+                                    Transfer {deed.propertyName} Deed
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                    Collect cash separately, then choose the player to transfer this Title Deed to.
+                                  </p>
+                                  <select
+                                    value={deedTransferTargetId}
+                                    onChange={(e) => setDeedTransferTargetId(e.target.value)}
+                                    className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+                                  >
+                                    {otherActivePlayers.map((p) => (
+                                      <option key={p.id} value={p.id}>
+                                        {p.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </>
+                              )}
+
+                              <div className="flex items-center justify-end gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() => setDeedActionMode('none')}
+                                  className="min-h-[36px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    actionBusy ||
+                                    (deedActionMode === 'transfer' && !deedTransferTargetId) ||
+                                    (deedActionMode === 'mortgage' &&
+                                      deed.ownershipStatus === 'mortgaged' &&
+                                      currentPlayerBalance < deed.mortgageValue)
+                                  }
+                                  onClick={() => void handleConfirmDeedAction()}
+                                  className="min-h-[36px] px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                                >
+                                  <Check size={13} />
+                                  {actionBusy ? 'Processing...' : 'Confirm'}
+                                </button>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
                     )}
                   </div>
                 ) : (

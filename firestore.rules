@@ -574,6 +574,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && (
             isRoomBankerOrOwner(roomCode)
+            // Owner buys next house (0->1..4) or upgrades 4 houses -> 1 hotel, OR sells house/hotel
             || (
               existing().ownershipStatus == 'owned'
               && existing().ownerId == request.auth.uid
@@ -581,6 +582,7 @@ service cloud.firestore {
               && incoming().ownershipStatus == existing().ownershipStatus
               && incoming().diff(existing()).affectedKeys().hasOnly(['houses', 'hasHotel', 'updatedAt'])
               && (
+                // Buy 1 house (0->1->2->3->4)
                 (
                   (!('hasHotel' in existing()) || existing().hasHotel == false)
                   && incoming().hasHotel == false
@@ -594,6 +596,7 @@ service cloud.firestore {
                        <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - existing().houseCost
                   )
                 )
+                // Upgrade 4 houses -> 1 hotel (returns 4 houses to Bank)
                 || (
                   (!('hasHotel' in existing()) || existing().hasHotel == false)
                   && ('houses' in existing()) && existing().houses == 4
@@ -605,7 +608,89 @@ service cloud.firestore {
                        <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - existing().hotelCost
                   )
                 )
+                // Sell 1 house (to Bank for 1/2 houseCost or transfer to another player's property)
+                || (
+                  (!('hasHotel' in existing()) || existing().hasHotel == false)
+                  && ('houses' in existing()) && existing().houses is number && existing().houses >= 1
+                  && incoming().hasHotel == false
+                  && incoming().houses == existing().houses - 1
+                )
+                // Sell hotel (downgrade to 4 houses or liquidate to 0, or transfer hotel to another player's property)
+                || (
+                  ('hasHotel' in existing()) && existing().hasHotel == true
+                  && incoming().hasHotel == false
+                  && (incoming().houses == 4 || incoming().houses == 0)
+                )
               )
+            )
+            // Room member receives a house or hotel transferred from another player's property
+            || (
+              existing().ownershipStatus == 'owned'
+              && ('ownerId' in existing())
+              && incoming().ownerId == existing().ownerId
+              && incoming().ownershipStatus == existing().ownershipStatus
+              && incoming().diff(existing()).affectedKeys().hasOnly(['houses', 'hasHotel', 'updatedAt'])
+              && (
+                (
+                  (!('hasHotel' in existing()) || existing().hasHotel == false)
+                  && incoming().hasHotel == false
+                  && (
+                    (!('houses' in existing()) && incoming().houses == 1)
+                    || (existing().houses is number && existing().houses >= 0 && existing().houses < 4 && incoming().houses == existing().houses + 1)
+                  )
+                )
+                || (
+                  (!('hasHotel' in existing()) || existing().hasHotel == false)
+                  && incoming().hasHotel == true
+                  && incoming().houses == 0
+                )
+              )
+            )
+            // Owner mortgages or unmortgages their unimproved property
+            || (
+              existing().ownerId == request.auth.uid
+              && incoming().ownerId == existing().ownerId
+              && (!('houses' in existing()) || existing().houses == 0)
+              && (!('hasHotel' in existing()) || existing().hasHotel == false)
+              && incoming().houses == 0
+              && incoming().hasHotel == false
+              && incoming().diff(existing()).affectedKeys().hasOnly(['ownershipStatus', 'houses', 'hasHotel', 'updatedAt'])
+              && (
+                (existing().ownershipStatus == 'owned' && incoming().ownershipStatus == 'mortgaged')
+                || (
+                  existing().ownershipStatus == 'mortgaged'
+                  && incoming().ownershipStatus == 'owned'
+                  && (
+                    existing().mortgageValue == 0
+                    || getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance
+                       <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - existing().mortgageValue
+                  )
+                )
+              )
+            )
+            // Owner sells unimproved property back to Bank (returns deed to Bank Stack)
+            || (
+              existing().ownerId == request.auth.uid
+              && (existing().ownershipStatus == 'owned' || existing().ownershipStatus == 'mortgaged')
+              && (!('houses' in existing()) || existing().houses == 0)
+              && (!('hasHotel' in existing()) || existing().hasHotel == false)
+              && incoming().ownershipStatus == 'unowned'
+              && !('ownerId' in incoming())
+              && !('ownerName' in incoming())
+              && incoming().houses == 0
+              && incoming().hasHotel == false
+              && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'ownershipStatus', 'houses', 'hasHotel', 'updatedAt'])
+            )
+            // Owner transfers unimproved property deed to another seated room player
+            || (
+              existing().ownerId == request.auth.uid
+              && (existing().ownershipStatus == 'owned' || existing().ownershipStatus == 'mortgaged')
+              && (!('houses' in existing()) || existing().houses == 0)
+              && (!('hasHotel' in existing()) || existing().hasHotel == false)
+              && incoming().ownershipStatus == existing().ownershipStatus
+              && ('ownerId' in incoming()) && incoming().ownerId != request.auth.uid
+              && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'updatedAt'])
             )
           );
 
