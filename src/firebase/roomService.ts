@@ -113,7 +113,7 @@ function formatMoneySimple(currency: string, amount: number): string {
 
 function getGooglePhotoUrl(): string | undefined {
   const raw = auth.currentUser?.photoURL;
-  if (typeof raw === 'string' && raw.startsWith('https://') && raw.length <= 512) {
+  if (typeof raw === 'string' && /^https:\/\/[^\r\n]{1,500}$/.test(raw) && raw.length <= 512) {
     return raw;
   }
   return undefined;
@@ -897,6 +897,7 @@ class FirebaseRoomService {
     const ntfRef = doc(db, 'rooms', cleaned, 'notifications', ntfId);
 
     try {
+      let alreadyJoined = false;
       await runTransaction(db, async (tx) => {
         const roomSnap = await tx.get(roomRef);
         if (!roomSnap.exists()) {
@@ -904,22 +905,19 @@ class FirebaseRoomService {
         }
         const roomData = roomSnap.data();
         const members: string[] = Array.isArray(roomData.memberUids) ? roomData.memberUids : [];
-        if (members.includes(uid)) {
-          const existingPlayerSnap = await tx.get(playerRef);
-          if (existingPlayerSnap.exists()) {
-            return;
-          }
+        const existingPlayerSnap = await tx.get(playerRef);
+
+        if (members.includes(uid) && existingPlayerSnap.exists()) {
+          alreadyJoined = true;
+          return;
         }
 
-        if (members.length >= 16) {
+        if (!members.includes(uid) && members.length >= 16) {
           throw new GameRuleError('This table is full (16 players max).');
         }
 
         const settings = roomData.settings as RoomSettings;
         const color = PLAYER_AVATAR_COLORS[members.length % PLAYER_AVATAR_COLORS.length];
-
-        const boardStateRef = doc(db, 'rooms', cleaned, 'boardState', 'current');
-        const boardSnap = await tx.get(boardStateRef);
 
         if (!members.includes(uid)) {
           tx.update(roomRef, {
@@ -928,7 +926,56 @@ class FirebaseRoomService {
           });
         }
 
-        if (boardSnap.exists()) {
+        if (!existingPlayerSnap.exists()) {
+          const photoUrl = getGooglePhotoUrl();
+          const startingCash = Math.max(
+            0,
+            Math.min(100000000, Math.round(Number(settings?.startingCash ?? 15000)))
+          );
+          const playerDoc: Record<string, unknown> = {
+            id: uid,
+            name: trimmedName,
+            color,
+            balance: startingCash,
+            isBanker: false,
+            isBankrupt: false,
+            boardPosition: 0,
+            inJail: false,
+            joinedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (photoUrl) {
+            playerDoc.photoUrl = photoUrl;
+          }
+
+          tx.set(playerRef, playerDoc);
+        }
+      });
+
+      if (!alreadyJoined) {
+        try {
+          await setDoc(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Player Joined',
+              message: `${trimmedName} joined the table.`,
+              highlight: false,
+              createdBy: uid,
+            })
+          );
+        } catch {
+          // Non-critical notification failure should not block joining
+        }
+      }
+
+      // Now that uid is committed in room.memberUids, sync turnOrder if the board is already initialized
+      try {
+        const boardStateRef = doc(db, 'rooms', cleaned, 'boardState', 'current');
+        await runTransaction(db, async (tx) => {
+          const boardSnap = await tx.get(boardStateRef);
+          if (!boardSnap.exists()) return;
           const existingOrder: string[] = Array.isArray(boardSnap.data().turnOrder)
             ? boardSnap.data().turnOrder.map((v: unknown) => String(v))
             : [];
@@ -938,39 +985,10 @@ class FirebaseRoomService {
               updatedAt: serverTimestamp(),
             });
           }
-        }
-
-        const photoUrl = getGooglePhotoUrl();
-        const playerDoc: Record<string, unknown> = {
-          id: uid,
-          name: trimmedName,
-          color,
-          balance: Number(settings?.startingCash ?? 15000),
-          isBanker: false,
-          isBankrupt: false,
-          boardPosition: 0,
-          inJail: false,
-          joinedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-        if (photoUrl) {
-          playerDoc.photoUrl = photoUrl;
-        }
-
-        tx.set(playerRef, playerDoc);
-
-        tx.set(
-          ntfRef,
-          buildNotificationDoc({
-            id: ntfId,
-            category: 'room',
-            title: 'Player Joined',
-            message: `${trimmedName} joined the table.`,
-            highlight: false,
-            createdBy: uid,
-          })
-        );
-      });
+        });
+      } catch {
+        // Non-critical: Banker's board toggle / turn sync also reconciles missing players
+      }
 
       this.subscribeToRoom(cleaned);
       return cleaned;
