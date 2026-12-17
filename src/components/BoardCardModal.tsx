@@ -419,10 +419,10 @@ export function CardDeckManagerModal({
                       >
                         <Edit3 size={14} />
                       </button>
-                      {!usingDefaults && (
+                      {displayedCards.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => void roomService.deleteBoardCard(c.id)}
+                          onClick={() => void roomService.deleteBoardCard(c.id, activeDeck)}
                           className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50"
                           aria-label={`Delete ${c.title}`}
                         >

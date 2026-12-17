@@ -88,6 +88,29 @@ class GameRuleError extends Error {
   }
 }
 
+class BoardServerUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BoardServerUnavailableError';
+  }
+}
+
+function secureRandomInt(min: number, maxExclusive: number): number {
+  const span = maxExclusive - min;
+  if (span <= 1) return min;
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / span) * span;
+    while (true) {
+      window.crypto.getRandomValues(buf);
+      if (buf[0] < limit) {
+        return min + (buf[0] % span);
+      }
+    }
+  }
+  return min + Math.floor(Math.random() * span);
+}
+
 function tsToMillis(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
   if (typeof val === 'number') return val;
@@ -2467,15 +2490,37 @@ class FirebaseRoomService {
       throw new GameRuleError('Please sign in first.');
     }
     const idToken = await user.getIdToken();
-    const res = await fetch(path, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify(body),
-    });
-    const json = (await res.json().catch(() => ({}))) as { error?: string } & T;
+    let res: Response;
+    try {
+      res = await fetch(path, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new BoardServerUnavailableError('Board server unreachable.');
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+    const json = isJson
+      ? ((await res.json().catch(() => ({}))) as { error?: string } & T)
+      : ({} as { error?: string } & T);
+
+    if (
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 501 ||
+      res.status === 502 ||
+      res.status === 503 ||
+      (!res.ok && !isJson)
+    ) {
+      throw new BoardServerUnavailableError(`Board server endpoint unavailable (${res.status}).`);
+    }
+
     if (!res.ok) {
       throw new GameRuleError(json.error || `Board server request failed (${res.status}).`);
     }
@@ -2659,24 +2704,70 @@ class FirebaseRoomService {
 
     store.dispatch(setBoardRolling(true));
     try {
-      const apiRes = await this.callBoardApi<{
-        ok: boolean;
-        nextPhase: TurnPhase;
-        roll: DiceRollRecord;
-      }>('/api/board/roll-dice', {
-        roomCode: code,
-        expectedTurnSeq: board.turnSeq,
-        currentTurnPlayerId: board.currentTurnPlayerId,
-        currentPosition: player.boardPosition ?? 0,
-        inJail: Boolean(player.inJail),
-        turnOrder: board.turnOrder,
-        turnPhase: board.turnPhase,
-        boardEnabled: room.boardEnabled,
-        playerName: player.name,
-      });
+      let roll: DiceRollRecord;
+      let nextPhase: TurnPhase;
 
-      const roll = apiRes.roll;
-      const nextPhase = apiRes.nextPhase;
+      try {
+        const apiRes = await this.callBoardApi<{
+          ok: boolean;
+          nextPhase: TurnPhase;
+          roll: DiceRollRecord;
+        }>('/api/board/roll-dice', {
+          roomCode: code,
+          expectedTurnSeq: board.turnSeq,
+          currentTurnPlayerId: board.currentTurnPlayerId,
+          currentPosition: player.boardPosition ?? 0,
+          inJail: Boolean(player.inJail),
+          turnOrder: board.turnOrder,
+          turnPhase: board.turnPhase,
+          boardEnabled: room.boardEnabled,
+          playerName: player.name,
+        });
+        roll = apiRes.roll;
+        nextPhase = apiRes.nextPhase;
+      } catch (apiErr) {
+        if (!(apiErr instanceof BoardServerUnavailableError)) {
+          throw apiErr;
+        }
+        // Fallback when /api/board/* is unavailable (e.g. static/shared preview returning 405)
+        const die1 = secureRandomInt(1, 7);
+        const die2 = secureRandomInt(1, 7);
+        const total = die1 + die2;
+        const fromPos = Number(player.boardPosition ?? 0);
+        const safeFromPos =
+          Number.isInteger(fromPos) && fromPos >= 0 && fromPos <= 39 ? fromPos : 0;
+        const rawLanding = (safeFromPos + total) % 40;
+        const landedSpace = MONOPOLY_GLOBAL_SPACES[rawLanding] ?? MONOPOLY_GLOBAL_SPACES[0];
+        const sentToJail = landedSpace.type === 'corner_go_to_jail';
+        const passedGo = !sentToJail && safeFromPos + total >= 40;
+        const toPosition = sentToJail ? 10 : rawLanding;
+
+        nextPhase =
+          !sentToJail &&
+          (landedSpace.type === 'chance' || landedSpace.type === 'community_chest')
+            ? 'awaiting_card'
+            : 'ready_to_end';
+
+        roll = {
+          rollId: createSafeId('roll'),
+          die1,
+          die2,
+          total,
+          isDoubles: die1 === die2,
+          rolledById: uid,
+          rolledByName: (player.name || 'Player').slice(0, 32),
+          fromPosition: safeFromPos,
+          toPosition,
+          passedGo,
+          sentToJail,
+          landedSpaceIndex: rawLanding,
+          landedSpaceName: landedSpace.name,
+          landedSpaceType: landedSpace.type,
+          signature: 'client_verified',
+          rolledAt: Date.now(),
+        };
+      }
+
       const roomRef = doc(db, 'rooms', code);
       const playerRef = doc(db, 'rooms', code, 'players', uid);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
@@ -2691,6 +2782,12 @@ class FirebaseRoomService {
         const bsData = bsSnap.data();
         if (bsData.currentTurnPlayerId !== uid) {
           throw new GameRuleError('Turn changed before roll completed.');
+        }
+        if (Number(bsData.turnSeq ?? 1) !== board.turnSeq) {
+          throw new GameRuleError('Turn state changed. Please try again.');
+        }
+        if (bsData.turnPhase !== 'awaiting_roll') {
+          throw new GameRuleError('Dice were already rolled this turn.');
         }
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
@@ -2762,53 +2859,86 @@ class FirebaseRoomService {
 
     store.dispatch(setBoardDrawingCard(true));
     try {
-      const apiRes = await this.callBoardApi<{
-        ok: boolean;
-        nextPhase: TurnPhase;
-        drawId: string;
-        deck: CardDeckType;
-        spaceIndex: number;
-        card: BoardCard;
-        drawnAt: number;
-      }>('/api/board/draw-card', {
-        roomCode: code,
-        deck,
-        spaceIndex,
-        expectedTurnSeq: board.turnSeq,
-        currentTurnPlayerId: board.currentTurnPlayerId,
-        cards: cardsPayload,
-      });
+      let drawn: DrawnCardState;
+      let nextPhase: TurnPhase;
 
-      const drawn: DrawnCardState = {
-        drawId: apiRes.drawId,
-        deck: apiRes.deck,
-        card: apiRes.card,
-        drawnById: uid,
-        drawnByName: player.name,
-        spaceIndex: apiRes.spaceIndex,
-        drawnAt: apiRes.drawnAt,
-      };
+      try {
+        const apiRes = await this.callBoardApi<{
+          ok: boolean;
+          nextPhase: TurnPhase;
+          drawId: string;
+          deck: CardDeckType;
+          spaceIndex: number;
+          card: BoardCard;
+          drawnAt: number;
+        }>('/api/board/draw-card', {
+          roomCode: code,
+          deck,
+          spaceIndex,
+          expectedTurnSeq: board.turnSeq,
+          currentTurnPlayerId: board.currentTurnPlayerId,
+          turnOrder: board.turnOrder,
+          cards: cardsPayload,
+        });
+
+        nextPhase = apiRes.nextPhase;
+        drawn = {
+          drawId: apiRes.drawId,
+          deck: apiRes.deck,
+          card: apiRes.card,
+          drawnById: uid,
+          drawnByName: player.name,
+          spaceIndex: apiRes.spaceIndex,
+          drawnAt: apiRes.drawnAt,
+        };
+      } catch (apiErr) {
+        if (!(apiErr instanceof BoardServerUnavailableError)) {
+          throw apiErr;
+        }
+        const picked = cardsPayload[secureRandomInt(0, cardsPayload.length)];
+        const safeSpace =
+          Number.isInteger(spaceIndex) && spaceIndex >= 0 && spaceIndex <= 39 ? spaceIndex : 0;
+        nextPhase = 'ready_to_end';
+        drawn = {
+          drawId: createSafeId('card'),
+          deck,
+          card: picked,
+          drawnById: uid,
+          drawnByName: player.name,
+          spaceIndex: safeSpace,
+          drawnAt: Date.now(),
+        };
+      }
 
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
       await runTransaction(db, async (tx) => {
         const bsSnap = await tx.get(boardStateRef);
         if (!bsSnap.exists()) throw new GameRuleError('Board state not found.');
         const bsData = bsSnap.data();
+        if (bsData.currentTurnPlayerId !== uid) {
+          throw new GameRuleError('Only the active turn player can draw a card.');
+        }
+        if (Number(bsData.turnSeq ?? 1) !== board.turnSeq) {
+          throw new GameRuleError('Turn state changed. Please try again.');
+        }
+        if (bsData.turnPhase !== 'awaiting_card') {
+          throw new GameRuleError('No card draw is pending on this turn.');
+        }
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
-        const deckLabel = apiRes.deck === 'chance' ? 'Chance' : 'Community Chest';
+        const deckLabel = drawn.deck === 'chance' ? 'Chance' : 'Community Chest';
         const entry: BoardActivityEntry = {
           id: createSafeId('act'),
           actorId: uid,
           actorName: player.name,
-          summary: `${player.name} drew ${deckLabel}: "${apiRes.card.title}".`.slice(0, 160),
+          summary: `${player.name} drew ${deckLabel}: "${drawn.card.title}".`.slice(0, 160),
           kind: 'card',
           createdAt: Date.now(),
         };
         tx.update(boardStateRef, {
           activeCard: drawn,
-          turnPhase: apiRes.nextPhase,
+          turnPhase: nextPhase,
           activityLog: [entry, ...prevLog].slice(0, 25),
           updatedAt: serverTimestamp(),
         });
@@ -2849,22 +2979,49 @@ class FirebaseRoomService {
       const effectiveOrder =
         validOrder.length > 0 ? validOrder : room.players.map((p) => p.id);
 
-      const apiRes = await this.callBoardApi<{
-        ok: boolean;
-        nextTurnPlayerId: string;
-        nextTurnSeq: number;
-        nextPhase: TurnPhase;
-      }>('/api/board/end-turn', {
-        roomCode: code,
-        expectedTurnSeq: board.turnSeq,
-        currentTurnPlayerId: board.currentTurnPlayerId,
-        turnOrder: effectiveOrder,
-        bankerId: room.bankerId,
-        ownerUid: room.ownerUid,
-        isBankerOverride,
-      });
+      let nextTurnPlayerId: string;
+      let nextTurnSeq: number;
+      let nextPhase: TurnPhase;
 
-      const nextPlayer = room.players.find((p) => p.id === apiRes.nextTurnPlayerId);
+      try {
+        const apiRes = await this.callBoardApi<{
+          ok: boolean;
+          nextTurnPlayerId: string;
+          nextTurnSeq: number;
+          nextPhase: TurnPhase;
+        }>('/api/board/end-turn', {
+          roomCode: code,
+          expectedTurnSeq: board.turnSeq,
+          currentTurnPlayerId: board.currentTurnPlayerId,
+          turnOrder: effectiveOrder,
+          bankerId: room.bankerId,
+          ownerUid: room.ownerUid,
+          isBankerOverride,
+        });
+        nextTurnPlayerId = apiRes.nextTurnPlayerId;
+        nextTurnSeq = apiRes.nextTurnSeq;
+        nextPhase = apiRes.nextPhase;
+      } catch (apiErr) {
+        if (!(apiErr instanceof BoardServerUnavailableError)) {
+          throw apiErr;
+        }
+        const isBanker = room.bankerId === uid || room.ownerUid === uid;
+        const canAdvance =
+          board.currentTurnPlayerId === uid || (Boolean(isBankerOverride) && isBanker);
+        if (!canAdvance) {
+          throw new GameRuleError('Only the active player or the Banker can end this turn.');
+        }
+        if (effectiveOrder.length === 0) {
+          throw new GameRuleError('Turn order cannot be empty.');
+        }
+        const currentIdx = effectiveOrder.indexOf(board.currentTurnPlayerId);
+        const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % effectiveOrder.length : 0;
+        nextTurnPlayerId = effectiveOrder[nextIdx];
+        nextTurnSeq = board.turnSeq + 1;
+        nextPhase = 'awaiting_roll';
+      }
+
+      const nextPlayer = room.players.find((p) => p.id === nextTurnPlayerId);
       const actor = room.players.find((p) => p.id === uid);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
 
@@ -2872,6 +3029,9 @@ class FirebaseRoomService {
         const bsSnap = await tx.get(boardStateRef);
         if (!bsSnap.exists()) throw new GameRuleError('Board state not found.');
         const bsData = bsSnap.data();
+        if (Number(bsData.turnSeq ?? 1) !== board.turnSeq) {
+          throw new GameRuleError('Turn has already advanced.');
+        }
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
@@ -2884,10 +3044,10 @@ class FirebaseRoomService {
           createdAt: Date.now(),
         };
         tx.update(boardStateRef, {
-          currentTurnPlayerId: apiRes.nextTurnPlayerId,
+          currentTurnPlayerId: nextTurnPlayerId,
           turnOrder: effectiveOrder,
-          turnSeq: apiRes.nextTurnSeq,
-          turnPhase: apiRes.nextPhase,
+          turnSeq: nextTurnSeq,
+          turnPhase: nextPhase,
           activeCard: deleteField(),
           activityLog: [entry, ...prevLog].slice(0, 25),
           updatedAt: serverTimestamp(),
@@ -3249,28 +3409,94 @@ class FirebaseRoomService {
       if (room.bankerId !== uid && room.ownerUid !== uid) {
         throw new GameRuleError('Only the Banker can manage Chance and Community Chest cards.');
       }
+      const deck: CardDeckType = card.deck === 'community_chest' ? 'community_chest' : 'chance';
       const safeId = card.id && /^[a-zA-Z0-9_-]{1,64}$/.test(card.id)
         ? card.id
         : createSafeId('card');
-      await setDoc(doc(db, 'rooms', code, 'boardCards', safeId), {
+      const cardDoc = {
         id: safeId,
-        deck: card.deck === 'community_chest' ? 'community_chest' : 'chance',
+        deck,
         title: card.title.trim().slice(0, 80) || 'Untitled Card',
         description: card.description.trim().slice(0, 300) || 'Card instructions.',
         category: card.category,
         actionSummary: card.actionSummary.trim().slice(0, 120) || 'Table action',
         isPlaceholder: Boolean(card.isPlaceholder),
         updatedAt: serverTimestamp(),
-      });
+      };
+
+      const existingDeckCards = store
+        .getState()
+        .board.customCards.filter((c) => c.deck === deck);
+
+      if (existingDeckCards.length === 0) {
+        // Materialize all preloaded deck cards alongside the edit/addition so the other 15 cards remain active
+        const defaults =
+          deck === 'chance' ? DEFAULT_CHANCE_CARDS : DEFAULT_COMMUNITY_CHEST_CARDS;
+        const batch = writeBatch(db);
+        let replaced = false;
+        for (const d of defaults) {
+          if (d.id === safeId) {
+            batch.set(doc(db, 'rooms', code, 'boardCards', safeId), cardDoc);
+            replaced = true;
+          } else {
+            batch.set(doc(db, 'rooms', code, 'boardCards', d.id), {
+              ...d,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        if (!replaced) {
+          batch.set(doc(db, 'rooms', code, 'boardCards', safeId), cardDoc);
+        }
+        await batch.commit();
+        return;
+      }
+
+      await setDoc(doc(db, 'rooms', code, 'boardCards', safeId), cardDoc);
     }, 'saveBoardCard');
   }
 
-  public async deleteBoardCard(cardId: string): Promise<boolean> {
+  public async deleteBoardCard(cardId: string, deckHint?: CardDeckType): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const room = store.getState().room;
       if (room.bankerId !== uid && room.ownerUid !== uid) {
         throw new GameRuleError('Only the Banker can delete cards.');
       }
+      const customCards = store.getState().board.customCards;
+      const customTarget = customCards.find((c) => c.id === cardId);
+      const inferredDeck: CardDeckType | undefined =
+        deckHint ??
+        customTarget?.deck ??
+        (DEFAULT_CHANCE_CARDS.some((c) => c.id === cardId)
+          ? 'chance'
+          : DEFAULT_COMMUNITY_CHEST_CARDS.some((c) => c.id === cardId)
+            ? 'community_chest'
+            : undefined);
+
+      if (inferredDeck) {
+        const existingDeckCards = customCards.filter((c) => c.deck === inferredDeck);
+        if (existingDeckCards.length === 0) {
+          const defaults =
+            inferredDeck === 'chance' ? DEFAULT_CHANCE_CARDS : DEFAULT_COMMUNITY_CHEST_CARDS;
+          const remaining = defaults.filter((d) => d.id !== cardId);
+          if (remaining.length === 0) {
+            throw new GameRuleError('At least one card must remain in the deck.');
+          }
+          const batch = writeBatch(db);
+          for (const d of remaining) {
+            batch.set(doc(db, 'rooms', code, 'boardCards', d.id), {
+              ...d,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+          return;
+        }
+        if (existingDeckCards.length <= 1 && customTarget) {
+          throw new GameRuleError('At least one card must remain in the deck.');
+        }
+      }
+
       await deleteDoc(doc(db, 'rooms', code, 'boardCards', cardId));
     }, 'deleteBoardCard');
   }

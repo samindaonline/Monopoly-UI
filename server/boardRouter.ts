@@ -333,6 +333,7 @@ export function createBoardRouter() {
       spaceIndex,
       expectedTurnSeq,
       currentTurnPlayerId,
+      turnOrder,
       cards,
     } = req.body ?? {};
 
@@ -354,6 +355,7 @@ export function createBoardRouter() {
       return;
     }
 
+    const validOrder = sanitizeTurnOrder(turnOrder);
     let tracker = roomTrackers.get(roomCode);
     if (!tracker) {
       if (!isValidUid(currentTurnPlayerId) || currentTurnPlayerId !== uid) {
@@ -364,12 +366,21 @@ export function createBoardRouter() {
         roomCode,
         boardEnabled: true,
         currentTurnPlayerId: uid,
-        turnOrder: [uid],
+        turnOrder: validOrder.length > 0 ? validOrder : [uid],
         turnSeq: seq,
         turnPhase: 'awaiting_card',
         updatedAt: Date.now(),
       };
       roomTrackers.set(roomCode, tracker);
+    }
+
+    if (seq > tracker.turnSeq && isValidUid(currentTurnPlayerId)) {
+      tracker.turnSeq = seq;
+      tracker.currentTurnPlayerId = currentTurnPlayerId;
+      tracker.turnPhase = 'awaiting_card';
+      if (validOrder.length > 0) {
+        tracker.turnOrder = validOrder;
+      }
     }
 
     if (tracker.currentTurnPlayerId !== uid) {

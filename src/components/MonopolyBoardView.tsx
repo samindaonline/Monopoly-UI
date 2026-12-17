@@ -118,13 +118,19 @@ export function MonopolyBoardView() {
     }
   };
 
-  const handleBoardWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.12 : -0.12;
-      setZoom((z) => clampZoom(z + delta));
-    }
-  };
+  useEffect(() => {
+    const el = boardViewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.12 : -0.12;
+        setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((z + delta).toFixed(2)))));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   // Sync visual positions immediately for players not actively animating
   useEffect(() => {
@@ -422,7 +428,6 @@ export function MonopolyBoardView() {
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
-              onWheel={handleBoardWheel}
               style={zoom > 1.02 ? { maxHeight: '70vh' } : undefined}
               className={`w-full overflow-auto rounded-xl ${
                 zoom > 1.02 ? 'touch-pan-x touch-pan-y' : 'touch-pan-y'
