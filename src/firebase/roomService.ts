@@ -20,10 +20,14 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
+  BANK_TOTAL_HOTELS,
+  BANK_TOTAL_HOUSES,
   BOARD_TOKENS,
   DEFAULT_CHANCE_CARDS,
   DEFAULT_COMMUNITY_CHEST_CARDS,
   MONOPOLY_GLOBAL_SPACES,
+  getColorGroupSpaces,
+  getCurrentDeedRent,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { store } from '../store';
@@ -3308,6 +3312,215 @@ class FirebaseRoomService {
     }, 'returnDeedToBank');
   }
 
+  public async buyPropertyBuilding(spaceIndex: number): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const baseSpace = MONOPOLY_GLOBAL_SPACES[spaceIndex];
+      if (!baseSpace || baseSpace.type !== 'property' || !baseSpace.defaultDeed) {
+        throw new GameRuleError('Buildings can only be purchased on color-group properties.');
+      }
+
+      const citySpaces = MONOPOLY_GLOBAL_SPACES.filter((s) => s.type === 'property');
+      const colorGroup = baseSpace.defaultDeed.colorGroup;
+      const groupSpaces = getColorGroupSpaces(colorGroup);
+
+      const roomRef = doc(db, 'rooms', code);
+      const buyerRef = doc(db, 'rooms', code, 'players', uid);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const targetSpaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, buyerSnap, boardSnap, ...citySnaps] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(buyerRef),
+          tx.get(boardStateRef),
+          ...citySpaces.map((s) => tx.get(doc(db, 'rooms', code, 'boardSpaces', s.id))),
+        ]);
+
+        if (!roomSnap.exists() || !buyerSnap.exists()) {
+          throw new GameRuleError('Room or player not found.');
+        }
+
+        const roomData = roomSnap.data();
+        const buyerData = buyerSnap.data();
+        const settings = roomData.settings as RoomSettings;
+        const curr = settings.currencySymbol || '$';
+
+        const snapByIndex = new Map<number, Record<string, unknown> | null>();
+        citySpaces.forEach((s, i) => {
+          const snap = citySnaps[i];
+          snapByIndex.set(s.index, snap.exists() ? snap.data() : null);
+        });
+
+        const targetData = snapByIndex.get(baseSpace.index);
+        if (!targetData || targetData.ownershipStatus !== 'owned' || targetData.ownerId !== uid) {
+          throw new GameRuleError('Only the property owner can buy houses or hotels here.');
+        }
+
+        const ownsFullGroup = groupSpaces.every((gs) => {
+          const gData = snapByIndex.get(gs.index);
+          return Boolean(gData && gData.ownerId === uid && gData.ownershipStatus === 'owned');
+        });
+        if (!ownsFullGroup) {
+          throw new GameRuleError(
+            'You must own all unmortgaged properties in this color group before buying houses.'
+          );
+        }
+
+        let usedHouses = 0;
+        let usedHotels = 0;
+        for (const cs of citySpaces) {
+          const d = snapByIndex.get(cs.index);
+          if (!d || d.ownershipStatus !== 'owned') continue;
+          if (Boolean(d.hasHotel)) {
+            usedHotels += 1;
+          } else {
+            usedHouses += Math.max(0, Math.min(4, Math.round(Number(d.houses ?? 0))));
+          }
+        }
+
+        const currentHasHotel = Boolean(targetData.hasHotel);
+        const currentHouses = currentHasHotel
+          ? 0
+          : Math.max(0, Math.min(4, Math.round(Number(targetData.houses ?? 0))));
+
+        if (currentHasHotel) {
+          throw new GameRuleError(`${String(targetData.name || baseSpace.name)} already has a Hotel.`);
+        }
+
+        const resolved = resolveSpaceDeed(baseSpace, {
+          name: typeof targetData.name === 'string' ? targetData.name : undefined,
+          purchasePrice: Number(targetData.purchasePrice ?? 0),
+          mortgageValue: Number(targetData.mortgageValue ?? 0),
+          baseRent: Number(targetData.baseRent ?? 0),
+          rent1House: Number(targetData.rent1House ?? 0),
+          rent2Houses: Number(targetData.rent2Houses ?? 0),
+          rent3Houses: Number(targetData.rent3Houses ?? 0),
+          rent4Houses: Number(targetData.rent4Houses ?? 0),
+          rentHotel: Number(targetData.rentHotel ?? 0),
+          houseCost: Number(targetData.houseCost ?? 0),
+          hotelCost: Number(targetData.hotelCost ?? 0),
+          configStatus: targetData.configStatus === 'configured' ? 'configured' : 'placeholder',
+        });
+        if (!resolved) {
+          throw new GameRuleError('Title Deed details not found.');
+        }
+
+        const upgradingToHotel = currentHouses === 4;
+        let nextHouses = currentHouses;
+        let nextHasHotel = false;
+        let cost = 0;
+        let nextRent = resolved.baseRent;
+
+        if (upgradingToHotel) {
+          if (usedHotels >= BANK_TOTAL_HOTELS) {
+            throw new GameRuleError(
+              `No hotels left in the Bank (all ${BANK_TOTAL_HOTELS} hotels are in use).`
+            );
+          }
+          nextHouses = 0; // Return all 4 houses to the Bank
+          nextHasHotel = true;
+          cost = Math.max(0, Math.round(Number(targetData.hotelCost ?? 0)));
+          nextRent = resolved.rentHotel;
+        } else {
+          if (usedHouses >= BANK_TOTAL_HOUSES) {
+            throw new GameRuleError(
+              `No houses left in the Bank (all ${BANK_TOTAL_HOUSES} houses are in use).`
+            );
+          }
+          nextHouses = currentHouses + 1;
+          nextHasHotel = false;
+          cost = Math.max(0, Math.round(Number(targetData.houseCost ?? 0)));
+          nextRent = getCurrentDeedRent(
+            { ...resolved, houses: nextHouses, hasHotel: false },
+            groupSpaces.length,
+            true
+          );
+        }
+
+        const buyerBal = Number(buyerData.balance ?? 0);
+        if (cost > 0 && buyerBal < cost) {
+          throw new GameRuleError(
+            `Not enough funds. You need ${formatMoneySimple(curr, cost)} for ${
+              upgradingToHotel ? 'a Hotel' : `House #${nextHouses}`
+            }.`
+          );
+        }
+
+        if (cost > 0) {
+          tx.update(buyerRef, {
+            balance: buyerBal - cost,
+            updatedAt: serverTimestamp(),
+          });
+          if (!settings.unlimitedBank) {
+            tx.update(roomRef, {
+              bankBalance: Number(roomData.bankBalance ?? 0) + cost,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          const txId = createSafeId('tx');
+          tx.set(doc(db, 'rooms', code, 'transactions', txId), {
+            id: txId,
+            type: 'bank_collect',
+            fromId: uid,
+            fromName: String(buyerData.name),
+            toId: 'BANK',
+            toName: 'Bank',
+            amount: cost,
+            note: (upgradingToHotel
+              ? `Hotel on ${resolved.propertyName} (returned 4 houses)`
+              : `House #${nextHouses} on ${resolved.propertyName}`
+            ).slice(0, 100),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+
+        tx.update(targetSpaceRef, {
+          houses: nextHouses,
+          hasHotel: nextHasHotel,
+          updatedAt: serverTimestamp(),
+        });
+
+        const ntfId = createSafeId('ntf');
+        tx.set(
+          doc(db, 'rooms', code, 'notifications', ntfId),
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'bank_collect',
+            title: upgradingToHotel ? 'Hotel Built' : 'House Built',
+            message: upgradingToHotel
+              ? `${buyerData.name} bought a Hotel on ${resolved.propertyName} (4 houses returned to Bank; rent ${formatMoneySimple(curr, nextRent)}).`
+              : `${buyerData.name} bought House #${nextHouses} on ${resolved.propertyName} (rent ${formatMoneySimple(curr, nextRent)}).`,
+            amount: cost > 0 ? cost : undefined,
+            highlight: true,
+            createdBy: uid,
+          })
+        );
+
+        if (boardSnap.exists()) {
+          const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+            ? boardSnap.data().activityLog
+            : [];
+          const summaryText = upgradingToHotel
+            ? `${buyerData.name} bought a Hotel on ${resolved.propertyName} (4 houses returned to Bank).`
+            : `${buyerData.name} bought House #${nextHouses} on ${resolved.propertyName}.`;
+          const entry: BoardActivityEntry = {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: String(buyerData.name),
+            summary: summaryText.slice(0, 160),
+            kind: 'config',
+            createdAt: Date.now(),
+          };
+          tx.update(boardStateRef, {
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+    }, 'buyPropertyBuilding');
+  }
+
   public async updateDeedState(params: {
     spaceIndex: number;
     houses: number;
@@ -3322,13 +3535,15 @@ class FirebaseRoomService {
         throw new GameRuleError('Invalid Title Deed space.');
       }
 
+      const citySpaces = MONOPOLY_GLOBAL_SPACES.filter((s) => s.type === 'property');
       const roomRef = doc(db, 'rooms', code);
       const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, spaceSnap] = await Promise.all([
+        const [roomSnap, spaceSnap, ...citySnaps] = await Promise.all([
           tx.get(roomRef),
           tx.get(spaceRef),
+          ...citySpaces.map((s) => tx.get(doc(db, 'rooms', code, 'boardSpaces', s.id))),
         ]);
         if (!roomSnap.exists()) {
           throw new GameRuleError('Room not found.');
@@ -3344,6 +3559,41 @@ class FirebaseRoomService {
         const ownerId = typeof existingData.ownerId === 'string' ? existingData.ownerId : null;
         if (!ownerId || existingData.ownershipStatus === 'unowned') {
           throw new GameRuleError('Property must be owned before managing houses or hotels.');
+        }
+
+        const nextHasHotel = params.ownershipStatus === 'mortgaged' ? false : Boolean(params.hasHotel);
+        const nextHouses =
+          params.ownershipStatus === 'mortgaged' || nextHasHotel
+            ? 0
+            : Math.max(0, Math.min(4, Math.round(params.houses)));
+
+        if (baseSpace.type === 'property' && params.ownershipStatus === 'owned') {
+          let otherHouses = 0;
+          let otherHotels = 0;
+          citySpaces.forEach((s, i) => {
+            if (s.index === baseSpace.index) return;
+            const snap = citySnaps[i];
+            if (!snap.exists()) return;
+            const d = snap.data();
+            if (d.ownershipStatus !== 'owned') return;
+            if (Boolean(d.hasHotel)) {
+              otherHotels += 1;
+            } else {
+              otherHouses += Math.max(0, Math.min(4, Math.round(Number(d.houses ?? 0))));
+            }
+          });
+          const totalHousesAfter = otherHouses + (nextHasHotel ? 0 : nextHouses);
+          const totalHotelsAfter = otherHotels + (nextHasHotel ? 1 : 0);
+          if (totalHousesAfter > BANK_TOTAL_HOUSES) {
+            throw new GameRuleError(
+              `Bank house limit reached (${BANK_TOTAL_HOUSES} houses max across the board).`
+            );
+          }
+          if (totalHotelsAfter > BANK_TOTAL_HOTELS) {
+            throw new GameRuleError(
+              `Bank hotel limit reached (${BANK_TOTAL_HOTELS} hotels max across the board).`
+            );
+          }
         }
 
         const charge = Math.max(0, Math.round(params.chargeAmount || 0));
@@ -3386,12 +3636,6 @@ class FirebaseRoomService {
             createdAt: serverTimestamp(),
           });
         }
-
-        const nextHasHotel = params.ownershipStatus === 'mortgaged' ? false : Boolean(params.hasHotel);
-        const nextHouses =
-          params.ownershipStatus === 'mortgaged' || nextHasHotel
-            ? 0
-            : Math.max(0, Math.min(4, Math.round(params.houses)));
 
         tx.update(spaceRef, {
           ownershipStatus: params.ownershipStatus,

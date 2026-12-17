@@ -15,6 +15,7 @@ import { useMemo, useState } from 'react';
 import {
   COLOR_GROUP_META,
   MONOPOLY_GLOBAL_SPACES,
+  doesOwnerHoldFullColorGroup,
   getCurrentDeedRent,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
@@ -71,11 +72,14 @@ export function EconomicStatsView() {
     for (const { space, deed } of rawList) {
       if (!deed.ownerId) continue;
       const ownedCount = groupCounts.get(`${deed.ownerId}:${deed.colorGroup}`) || 0;
+      const ownsFullGroup =
+        space.type === 'property' &&
+        doesOwnerHoldFullColorGroup(deed.colorGroup, deed.ownerId, spaceOverrides);
       const list = map.get(deed.ownerId) || [];
       list.push({
         space,
         deed,
-        activeRent: getCurrentDeedRent(deed, ownedCount),
+        activeRent: getCurrentDeedRent(deed, ownedCount, ownsFullGroup),
       });
       map.set(deed.ownerId, list);
     }
@@ -522,6 +526,9 @@ export function EconomicStatsView() {
                             item.deed.colorGroup === deed.colorGroup &&
                             item.deed.ownershipStatus === 'owned'
                         ).length;
+                        const ownsFullGroup =
+                          space.type === 'property' &&
+                          doesOwnerHoldFullColorGroup(deed.colorGroup, deed.ownerId, spaceOverrides);
 
                         const tiers = isAirport
                           ? [
@@ -531,7 +538,11 @@ export function EconomicStatsView() {
                               { label: '4 Airports', val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup >= 4 },
                             ]
                           : [
-                              { label: 'Base', val: deed.baseRent, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 0 },
+                              {
+                                label: ownsFullGroup ? 'Base (2×)' : 'Base',
+                                val: ownsFullGroup ? deed.baseRent * 2 : deed.baseRent,
+                                active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 0,
+                              },
                               { label: '1 House', val: deed.rent1House, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 1 },
                               { label: '2 Houses', val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 2 },
                               { label: '3 Houses', val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 3 },

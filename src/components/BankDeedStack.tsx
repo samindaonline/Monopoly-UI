@@ -14,8 +14,12 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import {
+  BANK_TOTAL_HOTELS,
+  BANK_TOTAL_HOUSES,
   COLOR_GROUP_META,
   MONOPOLY_GLOBAL_SPACES,
+  doesOwnerHoldFullColorGroup,
+  getBankBuildingSupply,
   getCurrentDeedRent,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
@@ -108,6 +112,10 @@ export function BankDeedStack() {
     [allDeeds]
   );
   const issuedCount = allDeeds.length - bankStackCount;
+  const bankSupply = useMemo(
+    () => getBankBuildingSupply(spaceOverrides),
+    [spaceOverrides]
+  );
 
   // Recent payments into the Bank (helps Banker spot who just paid for a deed)
   const recentBankPayments = useMemo(() => {
@@ -261,6 +269,14 @@ export function BankDeedStack() {
                 <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-num text-xs font-semibold">
                   {issuedCount} Issued
                 </span>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-num text-xs font-semibold inline-flex items-center gap-1">
+                  <Home size={12} />
+                  {bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES} Houses
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-rose-50/80 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-num text-xs font-semibold inline-flex items-center gap-1">
+                  <Building2 size={12} />
+                  {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS} Hotels
+                </span>
               </div>
               <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
                 Hold unowned Title Deeds here. When a player pays the Bank, send them the matching deed.
@@ -375,7 +391,14 @@ export function BankDeedStack() {
               const ownerPlayer = deed.ownerId
                 ? room.players.find((p) => p.id === deed.ownerId) || null
                 : null;
-              const currentRent = getCurrentDeedRent(deed, getGroupOwnedCount(deed));
+              const ownsFullGroup =
+                space.type === 'property' &&
+                doesOwnerHoldFullColorGroup(deed.colorGroup, deed.ownerId, spaceOverrides);
+              const currentRent = getCurrentDeedRent(
+                deed,
+                getGroupOwnedCount(deed),
+                ownsFullGroup
+              );
               const isUtility = deed.colorGroup === 'utility';
               const ownedUtilityMult = getGroupOwnedCount(deed) >= 2 ? '100× Dice' : '40× Dice';
 
@@ -428,7 +451,13 @@ export function BankDeedStack() {
                         </div>
                         <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-1.5">
                           <span className="block text-[10px] text-slate-400 dark:text-slate-500">
-                            {isOwned ? 'Active Rent' : isUtility ? 'Rent Rule' : 'Base Rent'}
+                            {isOwned
+                              ? ownsFullGroup && !deed.hasHotel && deed.houses === 0 && deed.ownershipStatus === 'owned'
+                                ? 'Active Rent (2× Set)'
+                                : 'Active Rent'
+                              : isUtility
+                                ? 'Rent Rule'
+                                : 'Base Rent'}
                           </span>
                           <span className="font-num font-bold text-emerald-600 dark:text-emerald-400 truncate block">
                             {isOwned
@@ -793,7 +822,13 @@ export function BankDeedStack() {
                               activeManageEntry.deed,
                               getCurrentDeedRent(
                                 activeManageEntry.deed,
-                                getGroupOwnedCount(activeManageEntry.deed)
+                                getGroupOwnedCount(activeManageEntry.deed),
+                                activeManageEntry.space.type === 'property' &&
+                                  doesOwnerHoldFullColorGroup(
+                                    activeManageEntry.deed.colorGroup,
+                                    activeManageEntry.deed.ownerId,
+                                    spaceOverrides
+                                  )
                               )
                             )}
                     </p>
@@ -816,10 +851,10 @@ export function BankDeedStack() {
 
                 {activeManageEntry.space.type === 'property' && (
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
                         <Home size={14} className="text-emerald-600 dark:text-emerald-400" />
-                        Houses &amp; Hotel
+                        Houses &amp; Hotel ({bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES}H · {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS} Hotel left)
                       </span>
                       <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 cursor-pointer">
                         <input
@@ -838,6 +873,10 @@ export function BankDeedStack() {
                           activeManageEntry.deed.ownershipStatus === 'owned' &&
                           !activeManageEntry.deed.hasHotel &&
                           activeManageEntry.deed.houses === count;
+                        const additionalHousesNeeded = activeManageEntry.deed.hasHotel
+                          ? count
+                          : Math.max(0, count - activeManageEntry.deed.houses);
+                        const exceedsHouseSupply = additionalHousesNeeded > bankSupply.remainingHouses;
                         const delta = Math.max(0, count - activeManageEntry.deed.houses);
                         const upgradeCost =
                           chargeForBuilding && !activeManageEntry.deed.hasHotel && delta > 0
@@ -848,7 +887,7 @@ export function BankDeedStack() {
                           <button
                             key={count}
                             type="button"
-                            disabled={updatingBuilding}
+                            disabled={updatingBuilding || (!isActive && exceedsHouseSupply)}
                             onClick={() =>
                               void handleBuildingChange({
                                 entry: activeManageEntry,
@@ -862,7 +901,7 @@ export function BankDeedStack() {
                                     : `${count} ${count === 1 ? 'House' : 'Houses'} on ${activeManageEntry.deed.propertyName}`,
                               })
                             }
-                            className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                            className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors disabled:opacity-45 ${
                               isActive
                                 ? 'border-emerald-600 bg-emerald-600 text-white'
                                 : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
@@ -875,21 +914,27 @@ export function BankDeedStack() {
 
                       <button
                         type="button"
-                        disabled={updatingBuilding}
-                        onClick={() =>
+                        disabled={
+                          updatingBuilding ||
+                          (!activeManageEntry.deed.hasHotel && bankSupply.remainingHotels <= 0)
+                        }
+                        onClick={() => {
+                          const missingHouses = Math.max(0, 4 - activeManageEntry.deed.houses);
+                          const hotelCharge =
+                            chargeForBuilding && !activeManageEntry.deed.hasHotel
+                              ? missingHouses * activeManageEntry.deed.houseCost +
+                                activeManageEntry.deed.hotelCost
+                              : 0;
                           void handleBuildingChange({
                             entry: activeManageEntry,
                             houses: 0,
                             hasHotel: true,
                             ownershipStatus: 'owned',
-                            chargeAmount:
-                              chargeForBuilding && !activeManageEntry.deed.hasHotel
-                                ? activeManageEntry.deed.hotelCost
-                                : 0,
+                            chargeAmount: hotelCharge,
                             paymentNote: `Hotel built on ${activeManageEntry.deed.propertyName}`,
-                          })
-                        }
-                        className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                          });
+                        }}
+                        className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors disabled:opacity-45 ${
                           activeManageEntry.deed.ownershipStatus === 'owned' &&
                           activeManageEntry.deed.hasHotel
                             ? 'border-rose-600 bg-rose-600 text-white'

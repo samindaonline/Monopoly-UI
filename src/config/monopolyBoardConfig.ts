@@ -1230,9 +1230,63 @@ export function resolveSpaceDeed(
   };
 }
 
+export const BANK_TOTAL_HOUSES = 32;
+export const BANK_TOTAL_HOTELS = 12;
+
+export function getColorGroupSpaces(colorGroup: PropertyColorGroup): BoardSpaceConfig[] {
+  return MONOPOLY_GLOBAL_SPACES.filter((s) => s.colorGroup === colorGroup);
+}
+
+export function doesOwnerHoldFullColorGroup(
+  colorGroup: PropertyColorGroup,
+  ownerId: string | null | undefined,
+  spaceOverrides: Record<number, BoardSpaceOverride>
+): boolean {
+  if (!ownerId || colorGroup === 'railroad' || colorGroup === 'utility') {
+    return false;
+  }
+  const groupSpaces = getColorGroupSpaces(colorGroup);
+  if (groupSpaces.length === 0) return false;
+  return groupSpaces.every((s) => {
+    const deed = resolveSpaceDeed(s, spaceOverrides[s.index]);
+    return Boolean(deed && deed.ownerId === ownerId && deed.ownershipStatus === 'owned');
+  });
+}
+
+export interface BankBuildingSupply {
+  usedHouses: number;
+  usedHotels: number;
+  remainingHouses: number;
+  remainingHotels: number;
+}
+
+export function getBankBuildingSupply(
+  spaceOverrides: Record<number, BoardSpaceOverride>
+): BankBuildingSupply {
+  let usedHouses = 0;
+  let usedHotels = 0;
+  for (const s of MONOPOLY_GLOBAL_SPACES) {
+    if (s.type !== 'property') continue;
+    const deed = resolveSpaceDeed(s, spaceOverrides[s.index]);
+    if (!deed || deed.ownershipStatus !== 'owned') continue;
+    if (deed.hasHotel) {
+      usedHotels += 1;
+    } else if (deed.houses > 0) {
+      usedHouses += Math.min(4, Math.max(0, deed.houses));
+    }
+  }
+  return {
+    usedHouses,
+    usedHotels,
+    remainingHouses: Math.max(0, BANK_TOTAL_HOUSES - usedHouses),
+    remainingHotels: Math.max(0, BANK_TOTAL_HOTELS - usedHotels),
+  };
+}
+
 export function getCurrentDeedRent(
   deed: PropertyDeedData,
-  ownedGroupCount?: number
+  ownedGroupCount?: number,
+  ownsFullColorGroup?: boolean
 ): number {
   if (deed.ownershipStatus === 'mortgaged') return 0;
   if (deed.colorGroup === 'railroad') {
@@ -1262,7 +1316,7 @@ export function getCurrentDeedRent(
     case 4:
       return deed.rent4Houses;
     default:
-      return deed.baseRent;
+      return ownsFullColorGroup ? deed.baseRent * 2 : deed.baseRent;
   }
 }
 

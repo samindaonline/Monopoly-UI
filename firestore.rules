@@ -537,6 +537,10 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activityLog', 'updatedAt'])
             )
             || (
+              isRoomMember(roomCode)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['activityLog', 'updatedAt'])
+            )
+            || (
               isRoomMemberAfter(roomCode)
               && !(request.auth.uid in existing().turnOrder)
               && request.auth.uid in incoming().turnOrder
@@ -555,11 +559,55 @@ service cloud.firestore {
       match /boardSpaces/{spaceId} {
         allow get, list: if isVerified() && isRoomMember(roomCode);
 
-        allow create, update: if isVerified()
+        allow create: if isVerified()
           && isValidId(spaceId)
           && isValidBoardSpaceOverride(incoming(), spaceId)
           && isRoomBankerOrOwner(roomCode)
           && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(spaceId)
+          && isValidBoardSpaceOverride(incoming(), spaceId)
+          && isRoomMember(roomCode)
+          && incoming().id == existing().id
+          && incoming().index == existing().index
+          && incoming().updatedAt == request.time
+          && (
+            isRoomBankerOrOwner(roomCode)
+            || (
+              existing().ownershipStatus == 'owned'
+              && existing().ownerId == request.auth.uid
+              && incoming().ownerId == existing().ownerId
+              && incoming().ownershipStatus == existing().ownershipStatus
+              && incoming().diff(existing()).affectedKeys().hasOnly(['houses', 'hasHotel', 'updatedAt'])
+              && (
+                (
+                  (!('hasHotel' in existing()) || existing().hasHotel == false)
+                  && incoming().hasHotel == false
+                  && (
+                    (!('houses' in existing()) && incoming().houses == 1)
+                    || (existing().houses is number && existing().houses >= 0 && existing().houses < 4 && incoming().houses == existing().houses + 1)
+                  )
+                  && (
+                    existing().houseCost == 0
+                    || getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance
+                       <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - existing().houseCost
+                  )
+                )
+                || (
+                  (!('hasHotel' in existing()) || existing().hasHotel == false)
+                  && ('houses' in existing()) && existing().houses == 4
+                  && incoming().hasHotel == true
+                  && incoming().houses == 0
+                  && (
+                    existing().hotelCost == 0
+                    || getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance
+                       <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - existing().hotelCost
+                  )
+                )
+              )
+            )
+          );
 
         allow delete: if isVerified()
           && isValidId(spaceId)

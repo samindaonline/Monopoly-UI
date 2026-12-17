@@ -1,6 +1,8 @@
 import {
+  Building2,
   Crown,
   HelpCircle,
+  Home,
   Package,
   RotateCcw,
   ZoomIn,
@@ -9,8 +11,11 @@ import {
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BANK_TOTAL_HOTELS,
+  BANK_TOTAL_HOUSES,
   COLOR_GROUP_META,
   MONOPOLY_GLOBAL_SPACES,
+  getBankBuildingSupply,
   getGridPositionForSpace,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
@@ -266,6 +271,10 @@ export function MonopolyBoardView() {
   const selectedDeed = selectedSpace
     ? resolveSpaceDeed(selectedSpace, spaceOverrides[selectedSpace.index])
     : null;
+  const bankSupply = useMemo(
+    () => getBankBuildingSupply(spaceOverrides),
+    [spaceOverrides]
+  );
 
   const handleRollDice = () => {
     void roomService.rollBoardDice();
@@ -372,6 +381,22 @@ export function MonopolyBoardView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 min-h-[38px] text-xs">
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title="Remaining Houses in Bank">
+              <Home size={13} className="text-emerald-600 dark:text-emerald-400" />
+              <span className="font-num font-bold">
+                {bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES}
+              </span>
+            </span>
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title="Remaining Hotels in Bank">
+              <Building2 size={13} className="text-rose-600 dark:text-rose-400" />
+              <span className="font-num font-bold">
+                {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS}
+              </span>
+            </span>
+          </div>
+
           <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5">
             <button
               type="button"

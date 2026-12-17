@@ -2,8 +2,13 @@ import { Building2, Edit3, Home, Plane, Save, ShieldAlert, UserCheck, X, Zap } f
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BANK_TOTAL_HOTELS,
+  BANK_TOTAL_HOUSES,
   COLOR_GROUP_META,
   MONOPOLY_GLOBAL_SPACES,
+  doesOwnerHoldFullColorGroup,
+  getBankBuildingSupply,
+  getColorGroupSpaces,
   getCurrentDeedRent,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
@@ -45,8 +50,10 @@ export function DeedCardModal({
 }: DeedCardModalProps) {
   const canConfigure = Boolean(isBanker && allowEdit);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [buyingBuilding, setBuyingBuilding] = useState(false);
 
   const [name, setName] = useState('');
   const [purchasePrice, setPurchasePrice] = useState('0');
@@ -103,18 +110,56 @@ export function DeedCardModal({
     return count;
   }, [deed, spaceOverrides]);
 
+  const bankSupply = useMemo(
+    () => getBankBuildingSupply(spaceOverrides),
+    [spaceOverrides]
+  );
+
+  const ownsFullGroup = useMemo(() => {
+    if (!deed || !space || space.type !== 'property') return false;
+    return doesOwnerHoldFullColorGroup(deed.colorGroup, deed.ownerId, spaceOverrides);
+  }, [deed, space, spaceOverrides]);
+
+  const groupTotalCount = useMemo(() => {
+    if (!deed || !space || space.type !== 'property') return 0;
+    return getColorGroupSpaces(deed.colorGroup).length;
+  }, [deed, space]);
+
   if (!space) return null;
 
   const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
   const isPlaceholder = deed ? deed.configStatus === 'placeholder' : (override?.configStatus ?? space.configStatus) === 'placeholder';
   const isAirport = deed?.colorGroup === 'railroad';
   const isUtility = deed?.colorGroup === 'utility';
+  const isCityProperty = Boolean(deed && space.type === 'property');
+  const currentPlayer = players.find((p) => p.id === currentPlayerId) || null;
+  const currentPlayerBalance = Number(currentPlayer?.balance ?? 0);
+  const isCurrentOwner = Boolean(
+    isCityProperty &&
+      deed?.ownershipStatus === 'owned' &&
+      deed.ownerId &&
+      deed.ownerId === currentPlayerId
+  );
+  const canOwnerBuild = Boolean(isCurrentOwner && ownsFullGroup && !deed?.hasHotel);
+  const nextHouseTarget =
+    deed && !deed.hasHotel && deed.houses < 4 ? deed.houses + 1 : null;
+  const nextIsHotel = Boolean(deed && !deed.hasHotel && deed.houses === 4);
 
   const formatFieldValue = (val: number) => {
     if (isPlaceholder && val === 0) {
       return 'Placeholder';
     }
     return formatMoney(val, currencySymbol);
+  };
+
+  const handleBuyBuilding = async () => {
+    if (!canOwnerBuild || buyingBuilding) return;
+    setBuyingBuilding(true);
+    try {
+      await roomService.buyPropertyBuilding(space.index);
+    } finally {
+      setBuyingBuilding(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -262,7 +307,14 @@ export function DeedCardModal({
                           <p className="text-[11px] font-num font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
                             {isUtility
                               ? `Active Rent: ${ownedSameGroupCount >= 2 ? '100×' : '40×'} Dice`
-                              : `Active Rent: ${formatFieldValue(getCurrentDeedRent(deed, ownedSameGroupCount))}`}
+                              : `Active Rent: ${formatFieldValue(
+                                  getCurrentDeedRent(deed, ownedSameGroupCount, ownsFullGroup)
+                                )}`}
+                            {ownsFullGroup && !deed.hasHotel && deed.houses === 0 && (
+                              <span className="ml-1 text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">
+                                (2× Full Set)
+                              </span>
+                            )}
                           </p>
                         )}
                       </div>
@@ -357,36 +409,187 @@ export function DeedCardModal({
                       </div>
                     ) : (
                       <>
+                        {/* Color-Set Monopoly & Bank Supply Bar */}
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            {ownsFullGroup ? (
+                              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                                Full {groupMeta?.label} Set Owned ({ownedSameGroupCount}/{groupTotalCount})
+                              </span>
+                            ) : (
+                              <span className="text-slate-600 dark:text-slate-300 font-medium">
+                                {deed.ownerId
+                                  ? `${deed.ownerName || 'Owner'} holds ${ownedSameGroupCount}/${groupTotalCount} ${groupMeta?.label || ''} properties`
+                                  : `Own all ${groupTotalCount} ${groupMeta?.label || ''} properties to double rent & build`}
+                              </span>
+                            )}
+                            {ownsFullGroup && !deed.hasHotel && deed.houses === 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-bold uppercase">
+                                Base Rent 2×
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                            <span className="inline-flex items-center gap-1">
+                              <Home size={12} className="text-emerald-600 dark:text-emerald-400" />
+                              Bank Houses:{' '}
+                              <strong className="font-num text-slate-800 dark:text-slate-200">
+                                {bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES}
+                              </strong>
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Building2 size={12} className="text-rose-600 dark:text-rose-400" />
+                              Bank Hotels:{' '}
+                              <strong className="font-num text-slate-800 dark:text-slate-200">
+                                {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS}
+                              </strong>
+                            </span>
+                          </div>
+                        </div>
+
                         <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
                           {[
-                            { label: 'Base Rent', val: deed.baseRent, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 0 },
-                            { label: 'With 1 House', val: deed.rent1House, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 1 },
-                            { label: 'With 2 Houses', val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 2 },
-                            { label: 'With 3 Houses', val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 3 },
-                            { label: 'With 4 Houses', val: deed.rent4Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 4 },
-                            { label: 'With a Hotel', val: deed.rentHotel, active: deed.ownershipStatus === 'owned' && deed.hasHotel },
-                          ].map((row) => (
-                            <div
-                              key={row.label}
-                              className={`px-3.5 py-2.5 flex items-center justify-between text-sm ${
-                                row.active
-                                  ? 'bg-emerald-50/90 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-bold'
-                                  : 'text-slate-700 dark:text-slate-200'
-                              }`}
-                            >
-                              <span className="inline-flex items-center gap-2">
-                                {row.label}
-                                {row.active && (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-600 text-white">
-                                    Active
-                                  </span>
-                                )}
-                              </span>
-                              <span className="font-num font-semibold">
-                                {formatFieldValue(row.val)}
-                              </span>
-                            </div>
-                          ))}
+                            {
+                              label: 'Base Rent',
+                              sublabel: ownsFullGroup ? '2× Full color set' : undefined,
+                              val: ownsFullGroup ? deed.baseRent * 2 : deed.baseRent,
+                              originalVal: ownsFullGroup ? deed.baseRent : undefined,
+                              active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 0,
+                              targetHouse: null as number | null,
+                              targetHotel: false,
+                            },
+                            {
+                              label: 'With 1 House',
+                              sublabel: undefined,
+                              val: deed.rent1House,
+                              originalVal: undefined,
+                              active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 1,
+                              targetHouse: 1,
+                              targetHotel: false,
+                            },
+                            {
+                              label: 'With 2 Houses',
+                              sublabel: undefined,
+                              val: deed.rent2Houses,
+                              originalVal: undefined,
+                              active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 2,
+                              targetHouse: 2,
+                              targetHotel: false,
+                            },
+                            {
+                              label: 'With 3 Houses',
+                              sublabel: undefined,
+                              val: deed.rent3Houses,
+                              originalVal: undefined,
+                              active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 3,
+                              targetHouse: 3,
+                              targetHotel: false,
+                            },
+                            {
+                              label: 'With 4 Houses',
+                              sublabel: undefined,
+                              val: deed.rent4Houses,
+                              originalVal: undefined,
+                              active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 4,
+                              targetHouse: 4,
+                              targetHotel: false,
+                            },
+                            {
+                              label: 'With a Hotel',
+                              sublabel:
+                                canOwnerBuild && nextIsHotel
+                                  ? 'Returns 4 houses to Bank'
+                                  : undefined,
+                              val: deed.rentHotel,
+                              originalVal: undefined,
+                              active: deed.ownershipStatus === 'owned' && deed.hasHotel,
+                              targetHouse: null,
+                              targetHotel: true,
+                            },
+                          ].map((row) => {
+                            const showBuyHouse =
+                              canOwnerBuild &&
+                              row.targetHouse !== null &&
+                              nextHouseTarget === row.targetHouse;
+                            const showBuyHotel =
+                              canOwnerBuild && row.targetHotel && nextIsHotel;
+                            const showBuyBtn = showBuyHouse || showBuyHotel;
+
+                            const buyCost = showBuyHotel ? deed.hotelCost : deed.houseCost;
+                            const hasSupply = showBuyHotel
+                              ? bankSupply.remainingHotels > 0
+                              : bankSupply.remainingHouses > 0;
+                            const hasCash = currentPlayerBalance >= buyCost;
+                            const buyDisabled = buyingBuilding || !hasSupply || !hasCash;
+
+                            return (
+                              <div
+                                key={row.label}
+                                className={`px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm ${
+                                  row.active
+                                    ? 'bg-emerald-50/90 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-bold'
+                                    : 'text-slate-700 dark:text-slate-200'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="inline-flex items-center gap-2 flex-wrap">
+                                    <span>{row.label}</span>
+                                    {row.active && (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-600 text-white">
+                                        Active
+                                      </span>
+                                    )}
+                                  </div>
+                                  {row.sublabel && (
+                                    <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 mt-0.5">
+                                      {row.sublabel}
+                                    </p>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <div className="text-right">
+                                    {row.originalVal !== undefined && (
+                                      <span className="font-num text-[11px] line-through opacity-55 mr-1.5">
+                                        {formatFieldValue(row.originalVal)}
+                                      </span>
+                                    )}
+                                    <span className="font-num font-semibold">
+                                      {formatFieldValue(row.val)}
+                                    </span>
+                                  </div>
+
+                                  {showBuyBtn && (
+                                    <motion.button
+                                      whileTap={{ scale: 0.96 }}
+                                      type="button"
+                                      disabled={buyDisabled}
+                                      onClick={() => void handleBuyBuilding()}
+                                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap ${
+                                        showBuyHotel
+                                          ? 'bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white'
+                                          : 'bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white'
+                                      }`}
+                                    >
+                                      {buyingBuilding
+                                        ? 'Buying...'
+                                        : !hasSupply
+                                          ? showBuyHotel
+                                            ? '0 Hotels Left'
+                                            : '0 Houses Left'
+                                          : !hasCash
+                                            ? `Need ${formatFieldValue(buyCost)}`
+                                            : showBuyHotel
+                                              ? `Buy Hotel · ${formatFieldValue(buyCost)}`
+                                              : `Buy · ${formatFieldValue(buyCost)}`}
+                                    </motion.button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
 
                         {/* Building Costs */}
