@@ -153,16 +153,17 @@
     },
     "BoardState": {
       "title": "BoardState",
-      "description": "Synchronized Monopoly turn state, last server-verified dice roll, active card modal, and activity log.",
+      "description": "Synchronized Monopoly turn state, last server-verified dice roll, active card modal, active timed property auction, and activity log.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "currentTurnPlayerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "turnOrder": { "type": "array", "description": "Ordered active player UIDs (max 16)." },
         "turnSeq": { "type": "number" },
-        "turnPhase": { "type": "string", "enum": ["awaiting_roll", "awaiting_card", "ready_to_end"] },
+        "turnPhase": { "type": "string", "enum": ["awaiting_roll", "awaiting_card", "awaiting_purchase_decision", "auction_active", "ready_to_end"] },
         "lastRoll": { "type": "object" },
         "activeCard": { "type": "object" },
+        "activeAuction": { "type": "object" },
         "activityLog": { "type": "array", "description": "Recent board activity entries (max 25)." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

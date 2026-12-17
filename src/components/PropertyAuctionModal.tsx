@@ -1,0 +1,925 @@
+import {
+  Clock,
+  Gavel,
+  Minimize2,
+  ShieldAlert,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  COLOR_GROUP_META,
+  MONOPOLY_GLOBAL_SPACES,
+  getColorGroupSpaces,
+  resolveSpaceDeed,
+} from '../config/monopolyBoardConfig';
+import { roomService } from '../firebase/roomService';
+import { useAppSelector } from '../store';
+import { formatMoney } from '../utils/format';
+import {
+  playAuctionBid,
+  playAuctionStart,
+  playAuctionWon,
+} from '../utils/soundEffects';
+import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { BoardTokenIcon } from './BoardTokens';
+
+interface PropertyAuctionModalProps {
+  decisionMinimized: boolean;
+  onMinimizeDecision: () => void;
+  auctionMinimized: boolean;
+  onMinimizeAuction: () => void;
+}
+
+const AUCTION_DURATION_OPTIONS = [15, 25, 45] as const;
+
+export function PropertyAuctionModal({
+  decisionMinimized,
+  onMinimizeDecision,
+  auctionMinimized,
+  onMinimizeAuction,
+}: PropertyAuctionModalProps) {
+  const room = useAppSelector((s) => s.room);
+  const board = useAppSelector((s) => s.board.gameState);
+  const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+
+  const currency = room.settings?.currencySymbol || '$';
+  const currentPlayer =
+    room.players.find((p) => p.id === room.currentPlayerId) || null;
+  const currentPlayerId = currentPlayer?.id || null;
+  const isBanker = Boolean(currentPlayer?.isBanker);
+  const isMyTurn = Boolean(
+    currentPlayerId && board && board.currentTurnPlayerId === currentPlayerId
+  );
+
+  const turnPhase = board?.turnPhase || 'awaiting_roll';
+  const activeAuction = board?.activeAuction || null;
+  const lastRoll = board?.lastRoll || null;
+
+  const [auctionDurationSec, setAuctionDurationSec] = useState<number>(25);
+  const [decisionBusy, setDecisionBusy] = useState<'buy' | 'auction' | null>(null);
+  const [bidBusy, setBidBusy] = useState(false);
+  const [passBusy, setPassBusy] = useState(false);
+  const [finalizeBusy, setFinalizeBusy] = useState(false);
+  const [customBidInput, setCustomBidInput] = useState<string>('');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [revealRollId, setRevealRollId] = useState<string | null>(
+    () => lastRoll?.rollId ?? null
+  );
+
+  // Brief reveal delay after rolling so token hop finishes before decision modal opens
+  const initialMountRollRef = useRef<string | null>(lastRoll?.rollId ?? null);
+  useEffect(() => {
+    const rollId = lastRoll?.rollId ?? null;
+    if (!rollId) {
+      setRevealRollId(null);
+      return;
+    }
+    if (initialMountRollRef.current === rollId) {
+      setRevealRollId(rollId);
+      return;
+    }
+    const steps = lastRoll?.total ? Math.min(12, Math.max(2, lastRoll.total)) : 4;
+    const delayMs = Math.min(1850, steps * 145 + 180);
+    const timer = window.setTimeout(() => {
+      setRevealRollId(rollId);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [lastRoll?.rollId, lastRoll?.total]);
+
+  // Synchronized auction sound notifications without false mount triggers
+  const soundHydratedRef = useRef(false);
+  const prevAuctionIdRef = useRef<string | null>(null);
+  const prevBidCountRef = useRef<number>(0);
+  const prevHadWinnerRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!soundHydratedRef.current) {
+      soundHydratedRef.current = true;
+      prevAuctionIdRef.current = activeAuction?.auctionId ?? null;
+      prevBidCountRef.current = activeAuction?.bidCount ?? 0;
+      prevHadWinnerRef.current = Boolean(
+        activeAuction?.highestBidderId && activeAuction.currentBid > 0
+      );
+      return;
+    }
+
+    const currId = activeAuction?.auctionId ?? null;
+    if (currId && currId !== prevAuctionIdRef.current) {
+      playAuctionStart();
+      prevAuctionIdRef.current = currId;
+      prevBidCountRef.current = activeAuction?.bidCount ?? 0;
+      prevHadWinnerRef.current = Boolean(
+        activeAuction?.highestBidderId && activeAuction.currentBid > 0
+      );
+      return;
+    }
+
+    if (currId && activeAuction) {
+      if (activeAuction.bidCount > prevBidCountRef.current) {
+        playAuctionBid();
+      }
+      prevBidCountRef.current = activeAuction.bidCount;
+      prevHadWinnerRef.current = Boolean(
+        activeAuction.highestBidderId && activeAuction.currentBid > 0
+      );
+      return;
+    }
+
+    if (!currId && prevAuctionIdRef.current) {
+      if (prevHadWinnerRef.current && turnPhase === 'ready_to_end') {
+        playAuctionWon();
+      }
+      prevAuctionIdRef.current = null;
+      prevBidCountRef.current = 0;
+      prevHadWinnerRef.current = false;
+    }
+  }, [activeAuction, turnPhase]);
+
+  // Live countdown ticker while auction is active
+  useEffect(() => {
+    if (!activeAuction || turnPhase !== 'auction_active') return;
+    setNowMs(Date.now());
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 100);
+    return () => window.clearInterval(interval);
+  }, [activeAuction?.auctionId, turnPhase]);
+
+  // Keep custom bid input synced cleanly to at least minRequiredBid
+  const minRequiredBid = useMemo(() => {
+    if (!activeAuction) return 0;
+    return activeAuction.currentBid > 0
+      ? activeAuction.currentBid + activeAuction.minIncrement
+      : activeAuction.startingBid;
+  }, [activeAuction]);
+
+  useEffect(() => {
+    if (!activeAuction) {
+      setCustomBidInput('');
+      return;
+    }
+    setCustomBidInput(String(minRequiredBid));
+  }, [activeAuction?.auctionId, minRequiredBid]);
+
+  const remainingMs = activeAuction
+    ? Math.max(0, activeAuction.endsAt - nowMs)
+    : 0;
+
+  // Staggered automatic settlement when timer reaches 0
+  const autoSettledAuctionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeAuction || turnPhase !== 'auction_active') {
+      autoSettledAuctionRef.current = null;
+      return;
+    }
+    if (remainingMs > 0) return;
+    if (autoSettledAuctionRef.current === activeAuction.auctionId) return;
+
+    const isPrimarySettler =
+      (activeAuction.highestBidderId &&
+        activeAuction.highestBidderId === currentPlayerId) ||
+      (!activeAuction.highestBidderId &&
+        activeAuction.startedById === currentPlayerId);
+    const delayMs = isPrimarySettler ? 60 : isBanker ? 900 : 2100;
+
+    const timer = window.setTimeout(() => {
+      if (autoSettledAuctionRef.current === activeAuction.auctionId) return;
+      autoSettledAuctionRef.current = activeAuction.auctionId;
+      void roomService.finalizePropertyAuction(activeAuction.auctionId, false);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeAuction,
+    turnPhase,
+    remainingMs,
+    currentPlayerId,
+    isBanker,
+  ]);
+
+  // Landed space & deed resolution for Purchase Decision phase
+  const landedSpace = useMemo(() => {
+    if (
+      turnPhase !== 'awaiting_purchase_decision' ||
+      lastRoll?.landedSpaceIndex === undefined
+    ) {
+      return null;
+    }
+    return MONOPOLY_GLOBAL_SPACES[lastRoll.landedSpaceIndex] || null;
+  }, [turnPhase, lastRoll?.landedSpaceIndex]);
+
+  const landedDeed = useMemo(() => {
+    if (!landedSpace) return null;
+    return resolveSpaceDeed(landedSpace, spaceOverrides[landedSpace.index]);
+  }, [landedSpace, spaceOverrides]);
+
+  const ownedInLandedGroup = useMemo(() => {
+    if (!landedDeed || !currentPlayerId) return { owned: 0, total: 0 };
+    const spaces = getColorGroupSpaces(landedDeed.colorGroup);
+    let owned = 0;
+    for (const s of spaces) {
+      const d = resolveSpaceDeed(s, spaceOverrides[s.index]);
+      if (d && d.ownerId === currentPlayerId && d.ownershipStatus !== 'unowned') {
+        owned += 1;
+      }
+    }
+    return { owned, total: spaces.length };
+  }, [landedDeed, currentPlayerId, spaceOverrides]);
+
+  // Auction space & deed resolution
+  const auctionSpace = useMemo(() => {
+    if (!activeAuction) return null;
+    return MONOPOLY_GLOBAL_SPACES[activeAuction.spaceIndex] || null;
+  }, [activeAuction]);
+
+  const auctionDeed = useMemo(() => {
+    if (!auctionSpace) return null;
+    return resolveSpaceDeed(auctionSpace, spaceOverrides[auctionSpace.index]);
+  }, [auctionSpace, spaceOverrides]);
+
+  const activeBiddersList = useMemo(
+    () => room.players.filter((p) => !p.isBankrupt),
+    [room.players]
+  );
+
+  const highestBidderPlayer = useMemo(() => {
+    if (!activeAuction?.highestBidderId) return null;
+    return (
+      room.players.find((p) => p.id === activeAuction.highestBidderId) || null
+    );
+  }, [room.players, activeAuction?.highestBidderId]);
+
+  const showDecisionModal = Boolean(
+    turnPhase === 'awaiting_purchase_decision' &&
+      isMyTurn &&
+      landedSpace &&
+      landedDeed &&
+      !decisionMinimized &&
+      (!lastRoll?.rollId || revealRollId === lastRoll.rollId)
+  );
+
+  const showAuctionModal = Boolean(
+    turnPhase === 'auction_active' &&
+      activeAuction &&
+      auctionSpace &&
+      !auctionMinimized
+  );
+
+  const playerBalance = Number(currentPlayer?.balance ?? 0);
+
+  const handleBuyLandedProperty = async () => {
+    if (decisionBusy) return;
+    setDecisionBusy('buy');
+    try {
+      await roomService.buyLandedProperty();
+    } finally {
+      setDecisionBusy(null);
+    }
+  };
+
+  const handleDeclineAndAuction = async () => {
+    if (decisionBusy) return;
+    setDecisionBusy('auction');
+    try {
+      await roomService.declinePropertyAndStartAuction(auctionDurationSec);
+    } finally {
+      setDecisionBusy(null);
+    }
+  };
+
+  const handlePlaceBid = async (amount: number) => {
+    if (!activeAuction || bidBusy || passBusy || finalizeBusy) return;
+    setBidBusy(true);
+    try {
+      await roomService.placeAuctionBid(amount);
+    } finally {
+      setBidBusy(false);
+    }
+  };
+
+  const handlePass = async () => {
+    if (!activeAuction || bidBusy || passBusy || finalizeBusy) return;
+    setPassBusy(true);
+    try {
+      await roomService.passPropertyAuction();
+    } finally {
+      setPassBusy(false);
+    }
+  };
+
+  const handleFinalizeNow = async (forceByBanker: boolean) => {
+    if (!activeAuction || finalizeBusy) return;
+    setFinalizeBusy(true);
+    try {
+      await roomService.finalizePropertyAuction(
+        activeAuction.auctionId,
+        forceByBanker
+      );
+    } finally {
+      setFinalizeBusy(false);
+    }
+  };
+
+  const quickBidOptions = useMemo(() => {
+    if (!activeAuction) return [];
+    const inc = activeAuction.minIncrement;
+    const base = minRequiredBid;
+    const candidates = [base, base + inc * 2, base + inc * 5];
+    return Array.from(new Set(candidates));
+  }, [activeAuction, minRequiredBid]);
+
+  const parsedCustomBid = Math.round(Number(customBidInput) || 0);
+  const canSubmitCustomBid =
+    parsedCustomBid >= minRequiredBid && playerBalance >= parsedCustomBid;
+
+  return (
+    <>
+      {/* 1. Landed Unowned Property Decision Modal (Active Turn Player) */}
+      <AnimatePresence>
+        {showDecisionModal && landedSpace && landedDeed && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Purchase or auction ${landedDeed.propertyName}`}
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs"
+              onClick={onMinimizeDecision}
+            />
+
+            <motion.div
+              initial={{ opacity: 0, y: 28, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+            >
+              {/* Property Group Header */}
+              <div
+                style={{
+                  backgroundColor: COLOR_GROUP_META[landedDeed.colorGroup].hex,
+                  color: COLOR_GROUP_META[landedDeed.colorGroup].headerText,
+                }}
+                className="px-5 py-4 flex items-center justify-between gap-3 shrink-0"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-white/95 shadow-xs flex items-center justify-center shrink-0">
+                    <BoardSpaceIllustration space={landedSpace} size={30} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-widest opacity-85">
+                      Unowned Property · Space #{landedSpace.index}
+                    </p>
+                    <h2 className="font-display font-extrabold text-lg sm:text-xl leading-tight truncate">
+                      {landedDeed.propertyName}
+                    </h2>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onMinimizeDecision}
+                  className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                  title="Inspect board before deciding"
+                >
+                  <Minimize2 size={14} />
+                  <span className="hidden sm:inline">Board</span>
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 overflow-y-auto">
+                <div className="grid grid-cols-3 gap-2.5 text-center">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      List Price
+                    </p>
+                    <p className="font-display font-extrabold text-base sm:text-lg text-slate-900 dark:text-slate-100 font-num tabular-nums mt-0.5">
+                      {formatMoney(landedDeed.purchasePrice, currency)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Mortgage
+                    </p>
+                    <p className="font-display font-bold text-base sm:text-lg text-slate-800 dark:text-slate-200 font-num tabular-nums mt-0.5">
+                      {formatMoney(landedDeed.mortgageValue, currency)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Base Rent
+                    </p>
+                    <p className="font-display font-bold text-base sm:text-lg text-emerald-600 dark:text-emerald-400 font-num tabular-nums mt-0.5">
+                      {landedDeed.colorGroup === 'utility'
+                        ? '40× Dice'
+                        : formatMoney(landedDeed.baseRent, currency)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Cash & Color Set Context */}
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Your Cash:{' '}
+                    <strong className="font-num tabular-nums text-slate-900 dark:text-slate-100">
+                      {formatMoney(playerBalance, currency)}
+                    </strong>
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400 font-num tabular-nums">
+                    Set: {ownedInLandedGroup.owned}/{ownedInLandedGroup.total} owned
+                  </span>
+                </div>
+
+                {playerBalance < landedDeed.purchasePrice && (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                    <ShieldAlert size={15} className="shrink-0 mt-0.5" />
+                    <span>
+                      Your balance is below the list price. Decline to open a timed auction and bid lower, or raise cash on the board first.
+                    </span>
+                  </div>
+                )}
+
+                {/* Auction Countdown Selector */}
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+                      <Clock size={14} className="text-amber-600 dark:text-amber-400" />
+                      Auction Timer if Declined
+                    </span>
+                    <span className="font-num tabular-nums text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      Starts at {formatMoney(landedDeed.purchasePrice >= 500 ? 50 : 10, currency)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {AUCTION_DURATION_OPTIONS.map((sec) => {
+                      const active = auctionDurationSec === sec;
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setAuctionDurationSec(sec)}
+                          className={`min-h-[38px] rounded-xl text-xs font-bold font-num tabular-nums transition-colors ${
+                            active
+                              ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Decision Buttons */}
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <motion.button
+                    whileTap={{ scale: 0.98 }}
+                    type="button"
+                    disabled={
+                      decisionBusy !== null ||
+                      playerBalance < landedDeed.purchasePrice
+                    }
+                    onClick={() => void handleBuyLandedProperty()}
+                    className="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Sparkles size={16} />
+                    {decisionBusy === 'buy'
+                      ? 'Buying...'
+                      : `Buy · ${formatMoney(landedDeed.purchasePrice, currency)}`}
+                  </motion.button>
+
+                  <motion.button
+                    whileTap={{ scale: 0.98 }}
+                    type="button"
+                    disabled={decisionBusy !== null}
+                    onClick={() => void handleDeclineAndAuction()}
+                    className="flex-1 min-h-[46px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Gavel size={16} />
+                    {decisionBusy === 'auction'
+                      ? 'Opening...'
+                      : `Decline & Auction`}
+                  </motion.button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* 2. Synchronized Live Timed Property Auction Modal (All Room Players) */}
+      <AnimatePresence>
+        {showAuctionModal && activeAuction && auctionSpace && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Live auction for ${activeAuction.propertyName}`}
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs"
+              onClick={onMinimizeAuction}
+            />
+
+            <motion.div
+              initial={{ opacity: 0, y: 28, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              className="relative z-10 w-full sm:max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+            >
+              {/* Colored Property Header */}
+              <div
+                style={{
+                  backgroundColor: auctionDeed
+                    ? COLOR_GROUP_META[auctionDeed.colorGroup].hex
+                    : '#0F766E',
+                  color: auctionDeed
+                    ? COLOR_GROUP_META[auctionDeed.colorGroup].headerText
+                    : '#FFFFFF',
+                }}
+                className="px-5 py-4 flex items-center justify-between gap-3 shrink-0"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-white/95 shadow-xs flex items-center justify-center shrink-0">
+                    <BoardSpaceIllustration space={auctionSpace} size={30} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest opacity-85">
+                      <Gavel size={11} />
+                      <span>
+                        Timed Auction · List {formatMoney(activeAuction.purchasePrice, currency)}
+                      </span>
+                    </div>
+                    <h2 className="font-display font-extrabold text-lg sm:text-xl leading-tight truncate">
+                      {activeAuction.propertyName}
+                    </h2>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onMinimizeAuction}
+                  className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                  title="Minimize auction modal to view board"
+                >
+                  <Minimize2 size={14} />
+                  <span className="hidden sm:inline">Board</span>
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 overflow-y-auto">
+                {/* Synchronized Countdown Strip */}
+                {(() => {
+                  const isFinalSeconds = remainingMs > 0 && remainingMs <= 8000;
+                  const isExpired = remainingMs <= 0;
+                  const totalWindow = Math.max(
+                    activeAuction.durationMs,
+                    activeAuction.endsAt - activeAuction.startedAt,
+                    1000
+                  );
+                  const pct = isExpired
+                    ? 0
+                    : Math.min(100, Math.max(2, (remainingMs / totalWindow) * 100));
+
+                  return (
+                    <div
+                      className={`rounded-2xl border p-3.5 space-y-2 transition-colors ${
+                        isExpired
+                          ? 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80'
+                          : isFinalSeconds
+                            ? 'border-rose-300 dark:border-rose-800 bg-rose-50/80 dark:bg-rose-950/35'
+                            : 'border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Clock
+                            size={16}
+                            className={
+                              isExpired
+                                ? 'text-slate-500'
+                                : isFinalSeconds
+                                  ? 'text-rose-600 dark:text-rose-400 animate-pulse'
+                                  : 'text-amber-600 dark:text-amber-400'
+                            }
+                          />
+                          <span
+                            className={`text-xs font-extrabold uppercase tracking-wider ${
+                              isExpired
+                                ? 'text-slate-700 dark:text-slate-300'
+                                : isFinalSeconds
+                                  ? 'text-rose-700 dark:text-rose-300'
+                                  : 'text-amber-800 dark:text-amber-200'
+                            }`}
+                          >
+                            {isExpired
+                              ? 'Time Up — Settling'
+                              : isFinalSeconds
+                                ? 'Final Seconds (+8s on Bid)'
+                                : 'Open Bidding'}
+                          </span>
+                        </div>
+
+                        <span
+                          className={`font-display font-black text-xl sm:text-2xl font-num tabular-nums ${
+                            isExpired
+                              ? 'text-slate-600 dark:text-slate-300'
+                              : isFinalSeconds
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {(remainingMs / 1000).toFixed(1)}s
+                        </span>
+                      </div>
+
+                      <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                        <div
+                          style={{ width: `${pct}%` }}
+                          className={`h-full rounded-full transition-[width] duration-100 ease-linear ${
+                            isFinalSeconds ? 'bg-rose-600' : 'bg-amber-500'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Current Highest Bid Spotlight */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      {activeAuction.currentBid > 0
+                        ? 'Current Highest Bid'
+                        : 'Opening Bid'}
+                    </p>
+                    <p className="font-display font-black text-2xl sm:text-3xl text-emerald-600 dark:text-emerald-400 font-num tabular-nums mt-0.5">
+                      {activeAuction.currentBid > 0
+                        ? formatMoney(activeAuction.currentBid, currency)
+                        : formatMoney(activeAuction.startingBid, currency)}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-num tabular-nums">
+                      {activeAuction.bidCount}{' '}
+                      {activeAuction.bidCount === 1 ? 'bid' : 'bids'} placed · Min increment{' '}
+                      {formatMoney(activeAuction.minIncrement, currency)}
+                    </p>
+                  </div>
+
+                  {highestBidderPlayer ? (
+                    <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-slate-900 px-3 py-2">
+                      <BoardTokenIcon
+                        color={highestBidderPlayer.color}
+                        photoUrl={highestBidderPlayer.photoUrl}
+                        name={highestBidderPlayer.name}
+                        size={30}
+                      />
+                      <div className="text-left">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                          {highestBidderPlayer.id === currentPlayerId
+                            ? 'You Lead'
+                            : 'Leading'}
+                        </p>
+                        <p className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 max-w-[130px] truncate">
+                          {highestBidderPlayer.name}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      No bids placed yet
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick Deed Reference */}
+                {auctionDeed && (
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                        Base Rent
+                      </span>
+                      <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
+                        {auctionDeed.colorGroup === 'utility'
+                          ? '40× Dice'
+                          : formatMoney(auctionDeed.baseRent, currency)}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                        Mortgage
+                      </span>
+                      <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
+                        {formatMoney(auctionDeed.mortgageValue, currency)}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                        Your Cash
+                      </span>
+                      <span className="font-num tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+                        {formatMoney(playerBalance, currency)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Player Bid Controls */}
+                {currentPlayer && (
+                  <div className="space-y-3">
+                    {currentPlayer.isBankrupt ? (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400 text-center">
+                        Bankrupt players cannot participate in auctions.
+                      </div>
+                    ) : remainingMs <= 0 ? (
+                      <button
+                        type="button"
+                        disabled={finalizeBusy}
+                        onClick={() => void handleFinalizeNow(false)}
+                        className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-50 text-white font-display font-bold text-sm transition-colors"
+                      >
+                        {finalizeBusy
+                          ? 'Settling Auction...'
+                          : 'Close & Settle Auction'}
+                      </button>
+                    ) : activeAuction.highestBidderId === currentPlayerId ? (
+                      <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-200 text-center">
+                        You hold the highest bid ({formatMoney(activeAuction.currentBid, currency)}). Waiting for rival bids or timer expiration.
+                      </div>
+                    ) : activeAuction.passedPlayerIds.includes(currentPlayer.id) ? (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-4 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300 text-center">
+                        You passed on this auction. Waiting for active bidders to finish.
+                      </div>
+                    ) : (
+                      <>
+                        {/* Quick-Bid Buttons */}
+                        <div className="grid grid-cols-3 gap-2">
+                          {quickBidOptions.map((amt, idx) => {
+                            const canAfford = playerBalance >= amt;
+                            const label =
+                              idx === 0
+                                ? activeAuction.currentBid > 0
+                                  ? `Bid ${formatMoney(amt, currency)}`
+                                  : `Open ${formatMoney(amt, currency)}`
+                                : formatMoney(amt, currency);
+                            return (
+                              <motion.button
+                                key={amt}
+                                whileTap={{ scale: 0.97 }}
+                                type="button"
+                                disabled={bidBusy || passBusy || !canAfford}
+                                onClick={() => void handlePlaceBid(amt)}
+                                className={`min-h-[44px] px-2.5 rounded-xl font-display font-bold text-xs sm:text-sm font-num tabular-nums whitespace-nowrap transition-colors ${
+                                  idx === 0
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white'
+                                    : 'border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-45 text-emerald-800 dark:text-emerald-200'
+                                }`}
+                              >
+                                {label}
+                              </motion.button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Custom Bid + Pass Row */}
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (canSubmitCustomBid) {
+                              void handlePlaceBid(parsedCustomBid);
+                            }
+                          }}
+                          className="flex flex-col sm:flex-row gap-2"
+                        >
+                          <div className="flex-1 flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={minRequiredBid}
+                              step={activeAuction.minIncrement}
+                              value={customBidInput}
+                              onChange={(e) => setCustomBidInput(e.target.value)}
+                              aria-label="Custom bid amount"
+                              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-num tabular-nums font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                            <button
+                              type="submit"
+                              disabled={bidBusy || passBusy || !canSubmitCustomBid}
+                              className="min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-45 text-white dark:text-slate-950 font-display font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                            >
+                              <TrendingUp size={15} />
+                              {bidBusy ? 'Bidding...' : 'Place Bid'}
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={bidBusy || passBusy}
+                            onClick={() => void handlePass()}
+                            className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-slate-700 dark:text-slate-200 font-display font-bold text-xs sm:text-sm whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            {passBusy ? 'Passing...' : 'Pass'}
+                          </button>
+                        </form>
+
+                        {playerBalance < minRequiredBid && (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center">
+                            Minimum bid ({formatMoney(minRequiredBid, currency)}) exceeds your current cash. Click Pass to exit this auction.
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Seated Bidders Status Grid */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <span>Bidders ({activeBiddersList.length})</span>
+                    <span>
+                      Started by {activeAuction.startedByName}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeBiddersList.map((p) => {
+                      const isLeader = activeAuction.highestBidderId === p.id;
+                      const hasPassed = activeAuction.passedPlayerIds.includes(p.id);
+                      const statusText = isLeader
+                        ? 'Leading'
+                        : hasPassed
+                          ? 'Passed'
+                          : 'Active';
+
+                      return (
+                        <div
+                          key={p.id}
+                          className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                            isLeader
+                              ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/35'
+                              : hasPassed
+                                ? 'border-slate-200/70 dark:border-slate-800/80 bg-slate-100/60 dark:bg-slate-950/40 opacity-70'
+                                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <BoardTokenIcon
+                              color={p.color}
+                              photoUrl={p.photoUrl}
+                              name={p.name}
+                              size={24}
+                            />
+                            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {p.name}
+                              {p.id === currentPlayerId ? ' (You)' : ''}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-extrabold uppercase tracking-wide shrink-0 ${
+                              isLeader
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : hasPassed
+                                  ? 'text-slate-500 dark:text-slate-400'
+                                  : 'text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            {statusText}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Banker Early Close Override */}
+                {isBanker && remainingMs > 0 && (
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={finalizeBusy}
+                      onClick={() => void handleFinalizeNow(true)}
+                      className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-300 underline underline-offset-2"
+                    >
+                      {finalizeBusy
+                        ? 'Closing auction...'
+                        : 'Banker Override: Close Auction Now'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}

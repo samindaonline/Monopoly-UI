@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Crown,
   Eye,
+  Gavel,
   HelpCircle,
   Home,
   Landmark,
@@ -39,6 +40,7 @@ import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { BoardTokenIcon } from './BoardTokens';
 import { DeedCardModal } from './DeedCardModal';
 import { DicePair } from './DicePair';
+import { PropertyAuctionModal } from './PropertyAuctionModal';
 
 export function MonopolyBoardView() {
   const dispatch = useAppDispatch();
@@ -63,6 +65,9 @@ export function MonopolyBoardView() {
   const [propActionBusy, setPropActionBusy] = useState(false);
   const [dismissingCard, setDismissingCard] = useState(false);
   const [endingTurn, setEndingTurn] = useState(false);
+  const [decisionMinimized, setDecisionMinimized] = useState(false);
+  const [auctionMinimized, setAuctionMinimized] = useState(false);
+  const [auctionClockMs, setAuctionClockMs] = useState(() => Date.now());
 
   // Responsive board fit + zoom state (zoom = 1 means fit-to-viewport width)
   const BASE_BOARD_SIZE = 760;
@@ -282,6 +287,36 @@ export function MonopolyBoardView() {
   const canEndTurn =
     isMyTurn && turnPhase === 'ready_to_end' && !board?.activeCard && !rolling;
 
+  const activeAuction =
+    turnPhase === 'auction_active' && board?.activeAuction
+      ? board.activeAuction
+      : null;
+
+  const landedPurchaseSpace =
+    turnPhase === 'awaiting_purchase_decision' &&
+    board?.lastRoll?.landedSpaceIndex !== undefined
+      ? MONOPOLY_GLOBAL_SPACES[board.lastRoll.landedSpaceIndex] || null
+      : null;
+
+  useEffect(() => {
+    setDecisionMinimized(false);
+  }, [board?.lastRoll?.rollId, turnPhase]);
+
+  useEffect(() => {
+    setAuctionMinimized(false);
+  }, [activeAuction?.auctionId]);
+
+  useEffect(() => {
+    if (!activeAuction) return;
+    setAuctionClockMs(Date.now());
+    const id = window.setInterval(() => setAuctionClockMs(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [activeAuction?.auctionId]);
+
+  const auctionSecondsLeft = activeAuction
+    ? Math.max(0, Math.ceil((activeAuction.endsAt - auctionClockMs) / 1000))
+    : 0;
+
   const selectedSpace =
     selectedSpaceIndex !== null ? MONOPOLY_GLOBAL_SPACES[selectedSpaceIndex] : null;
   const selectedDeed = selectedSpace
@@ -371,7 +406,7 @@ export function MonopolyBoardView() {
   };
 
   const handleRollDice = () => {
-    void roomService.rollBoardDice();
+    void roomService.rollBoardDice().catch(() => {});
   };
 
   const handleDrawCard = async (deck: CardDeckType, spaceIndex?: number) => {
@@ -837,13 +872,19 @@ export function MonopolyBoardView() {
                     onRoll={handleRollDice}
                     rolledByName={board?.lastRoll?.rolledByName}
                     helperText={
-                      !isMyTurn
-                        ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
-                        : turnPhase === 'awaiting_card'
-                          ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
-                          : turnPhase === 'ready_to_end'
-                            ? 'Move complete — click End Turn when ready'
-                            : 'Your turn — roll both dice to move'
+                      turnPhase === 'auction_active' && activeAuction
+                        ? `Live auction: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
+                        : turnPhase === 'awaiting_purchase_decision'
+                          ? isMyTurn
+                            ? `Buy ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'} or start auction`
+                            : `${activeTurnPlayer?.name || 'Active player'} is deciding to buy or auction`
+                          : !isMyTurn
+                            ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
+                            : turnPhase === 'awaiting_card'
+                              ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                              : turnPhase === 'ready_to_end'
+                                ? 'Move complete — click End Turn when ready'
+                                : 'Your turn — roll both dice to move'
                     }
                   />
 
@@ -861,6 +902,28 @@ export function MonopolyBoardView() {
                       {drawingCard
                         ? 'Drawing...'
                         : `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`}
+                    </button>
+                  )}
+
+                  {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
+                    <button
+                      type="button"
+                      onClick={() => setDecisionMinimized(false)}
+                      className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Gavel size={14} />
+                      Buy or Auction
+                    </button>
+                  )}
+
+                  {activeAuction && (
+                    <button
+                      type="button"
+                      onClick={() => setAuctionMinimized(false)}
+                      className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 font-num tabular-nums transition-colors"
+                    >
+                      <Gavel size={14} />
+                      Live Auction · {auctionSecondsLeft}s
                     </button>
                   )}
 
@@ -896,13 +959,19 @@ export function MonopolyBoardView() {
           <div className="md:hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-600 dark:text-slate-300">
-                {isMyTurn
-                  ? turnPhase === 'awaiting_card'
-                    ? `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
-                    : turnPhase === 'ready_to_end'
-                      ? 'Move complete'
-                      : 'Your turn to roll'
-                  : `Waiting for ${activeTurnPlayer?.name || 'player'}`}
+                {activeAuction
+                  ? `Auction live: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
+                  : isMyTurn
+                    ? turnPhase === 'awaiting_purchase_decision'
+                      ? `Buy or auction ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'}`
+                      : turnPhase === 'awaiting_card'
+                        ? `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                        : turnPhase === 'ready_to_end'
+                          ? 'Move complete'
+                          : 'Your turn to roll'
+                    : turnPhase === 'awaiting_purchase_decision'
+                      ? `${activeTurnPlayer?.name || 'Player'} deciding purchase`
+                      : `Waiting for ${activeTurnPlayer?.name || 'player'}`}
               </span>
               {board?.lastRoll && (
                 <span className="font-num font-bold text-slate-900 dark:text-slate-100">
@@ -911,7 +980,11 @@ export function MonopolyBoardView() {
               )}
             </div>
 
-            {(canRoll || (isMyTurn && awaitingCardDeck && !board?.activeCard) || canEndTurn) && (
+            {(canRoll ||
+              (isMyTurn && awaitingCardDeck && !board?.activeCard) ||
+              (isMyTurn && turnPhase === 'awaiting_purchase_decision') ||
+              Boolean(activeAuction) ||
+              canEndTurn) && (
               <div className="flex items-center gap-2">
                 {canRoll && (
                   <button
@@ -938,6 +1011,28 @@ export function MonopolyBoardView() {
                     {drawingCard
                       ? 'Drawing...'
                       : `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`}
+                  </button>
+                )}
+
+                {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
+                  <button
+                    type="button"
+                    onClick={() => setDecisionMinimized(false)}
+                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Gavel size={15} />
+                    Buy or Auction
+                  </button>
+                )}
+
+                {activeAuction && (
+                  <button
+                    type="button"
+                    onClick={() => setAuctionMinimized(false)}
+                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-sm font-num tabular-nums inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Gavel size={15} />
+                    Open Auction · {auctionSecondsLeft}s
                   </button>
                 )}
 
@@ -996,6 +1091,28 @@ export function MonopolyBoardView() {
             )}
 
             <div className="flex flex-col gap-2">
+              {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
+                <button
+                  type="button"
+                  onClick={() => setDecisionMinimized(false)}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Gavel size={15} />
+                  Buy or Auction Property
+                </button>
+              )}
+
+              {activeAuction && (
+                <button
+                  type="button"
+                  onClick={() => setAuctionMinimized(false)}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-sm font-num tabular-nums inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Gavel size={15} />
+                  Open Live Auction · {auctionSecondsLeft}s
+                </button>
+              )}
+
               {canEndTurn && (
                 <button
                   type="button"
@@ -1156,6 +1273,13 @@ export function MonopolyBoardView() {
         canDismiss={canDismissActiveCard}
         onDismiss={handleDismissCard}
         dismissing={dismissingCard}
+      />
+
+      <PropertyAuctionModal
+        decisionMinimized={decisionMinimized}
+        onMinimizeDecision={() => setDecisionMinimized(true)}
+        auctionMinimized={auctionMinimized}
+        onMinimizeAuction={() => setAuctionMinimized(true)}
       />
 
       {/* Player Properties Modal (from clicking a player in the Board Players list) */}

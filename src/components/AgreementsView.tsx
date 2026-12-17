@@ -121,19 +121,21 @@ export function AgreementsView() {
 
     if (!terms.trim() && finalClauses.length === 0) return;
 
-    void roomService.createAgreement({
-      counterpartyId,
-      title: title.trim(),
-      terms: terms.trim(),
-      clauses: finalClauses.map((c) => ({
-        label: c.label,
-        providerRole: c.providerRole,
-        totalUses: c.totalUses,
-      })),
-      cashTransferAmount: 0,
-      cashDirection: 'none',
-      settleOnAccept: false,
-    });
+    void roomService
+      .createAgreement({
+        counterpartyId,
+        title: title.trim(),
+        terms: terms.trim(),
+        clauses: finalClauses.map((c) => ({
+          label: c.label,
+          providerRole: c.providerRole,
+          totalUses: c.totalUses,
+        })),
+        cashTransferAmount: 0,
+        cashDirection: 'none',
+        settleOnAccept: false,
+      })
+      .catch(() => {});
     setModalOpen(false);
   };
 
@@ -516,10 +518,12 @@ export function AgreementsView() {
                           whileTap={{ scale: 0.97 }}
                           type="button"
                           onClick={() =>
-                            void roomService.respondAgreement({
-                              agreementId: ag.id,
-                              decision: 'accept',
-                            })
+                            void roomService
+                              .respondAgreement({
+                                agreementId: ag.id,
+                                decision: 'accept',
+                              })
+                              .catch(() => {})
                           }
                           className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                         >
@@ -530,10 +534,12 @@ export function AgreementsView() {
                           whileTap={{ scale: 0.97 }}
                           type="button"
                           onClick={() =>
-                            void roomService.respondAgreement({
-                              agreementId: ag.id,
-                              decision: 'decline',
-                            })
+                            void roomService
+                              .respondAgreement({
+                                agreementId: ag.id,
+                                decision: 'decline',
+                              })
+                              .catch(() => {})
                           }
                           className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap"
                         >
@@ -553,10 +559,12 @@ export function AgreementsView() {
                             whileTap={{ scale: 0.97 }}
                             type="button"
                             onClick={() =>
-                              void roomService.respondAgreement({
-                                agreementId: ag.id,
-                                decision: 'void',
-                              })
+                              void roomService
+                                .respondAgreement({
+                                  agreementId: ag.id,
+                                  decision: 'void',
+                                })
+                                .catch(() => {})
                             }
                             className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap"
                           >
@@ -589,10 +597,12 @@ export function AgreementsView() {
                               whileTap={{ scale: 0.97 }}
                               type="button"
                               onClick={() =>
-                                void roomService.respondAgreement({
-                                  agreementId: ag.id,
-                                  decision: 'settle',
-                                })
+                                void roomService
+                                  .respondAgreement({
+                                    agreementId: ag.id,
+                                    decision: 'settle',
+                                  })
+                                  .catch(() => {})
                               }
                               className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs sm:text-sm font-semibold font-num"
                             >
@@ -604,7 +614,9 @@ export function AgreementsView() {
                             <motion.button
                               whileTap={{ scale: 0.97 }}
                               type="button"
-                              onClick={() => void roomService.requestAgreementCancel(ag.id)}
+                              onClick={() =>
+                                void roomService.requestAgreementCancel(ag.id).catch(() => {})
+                              }
                               className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold"
                             >
                               Request Cancel (Requires Both)
@@ -618,10 +630,12 @@ export function AgreementsView() {
                                 whileTap={{ scale: 0.97 }}
                                 type="button"
                                 onClick={() =>
-                                  void roomService.respondAgreementCancel({
-                                    agreementId: ag.id,
-                                    decision: 'withdraw',
-                                  })
+                                  void roomService
+                                    .respondAgreementCancel({
+                                      agreementId: ag.id,
+                                      decision: 'withdraw',
+                                    })
+                                    .catch(() => {})
                                 }
                                 className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold"
                               >
@@ -638,10 +652,12 @@ export function AgreementsView() {
                                   whileTap={{ scale: 0.97 }}
                                   type="button"
                                   onClick={() =>
-                                    void roomService.respondAgreementCancel({
-                                      agreementId: ag.id,
-                                      decision: 'agree',
-                                    })
+                                    void roomService
+                                      .respondAgreementCancel({
+                                        agreementId: ag.id,
+                                        decision: 'agree',
+                                      })
+                                      .catch(() => {})
                                   }
                                   className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
                                 >
@@ -651,10 +667,12 @@ export function AgreementsView() {
                                   whileTap={{ scale: 0.97 }}
                                   type="button"
                                   onClick={() =>
-                                    void roomService.respondAgreementCancel({
-                                      agreementId: ag.id,
-                                      decision: 'keep',
-                                    })
+                                    void roomService
+                                      .respondAgreementCancel({
+                                        agreementId: ag.id,
+                                        decision: 'keep',
+                                      })
+                                      .catch(() => {})
                                   }
                                   className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap"
                                 >

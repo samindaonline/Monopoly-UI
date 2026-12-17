@@ -10,6 +10,7 @@ import { LoansView } from './components/LoansView';
 import { LobbyView } from './components/LobbyView';
 import { MoneyTabView } from './components/MoneyTabView';
 import { MonopolyBoardView } from './components/MonopolyBoardView';
+import { NewspaperView } from './components/NewspaperView';
 import {
   NotificationSidebar,
   NotificationToastStack,
@@ -261,6 +262,8 @@ export default function App() {
         return <LoansView />;
       case 'economy':
         return <EconomicStatsView />;
+      case 'newspaper':
+        return <NewspaperView />;
       case 'workspace':
       default:
         return <MoneyTabView />;

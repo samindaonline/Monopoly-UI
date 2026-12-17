@@ -194,16 +194,40 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAuction(a) {
+      return a is map
+        && a.keys().hasAll(['auctionId', 'spaceIndex', 'propertyName', 'purchasePrice', 'startingBid', 'minIncrement', 'currentBid', 'startedById', 'startedByName', 'startedAt', 'endsAt', 'durationMs', 'bidCount', 'passedPlayerIds'])
+        && a.keys().hasOnly(['auctionId', 'spaceIndex', 'propertyName', 'purchasePrice', 'startingBid', 'minIncrement', 'currentBid', 'highestBidderId', 'highestBidderName', 'startedById', 'startedByName', 'startedAt', 'endsAt', 'durationMs', 'bidCount', 'passedPlayerIds', 'lastBidAt'])
+        && isValidId(a.auctionId) && a.auctionId.size() <= 64
+        && a.spaceIndex is number && a.spaceIndex >= 0 && a.spaceIndex <= 39
+        && a.propertyName is string && a.propertyName.size() >= 1 && a.propertyName.size() <= 48
+        && a.purchasePrice is number && a.purchasePrice >= 0 && a.purchasePrice <= 10000000
+        && a.startingBid is number && a.startingBid >= 1 && a.startingBid <= 100000000
+        && a.minIncrement is number && a.minIncrement >= 1 && a.minIncrement <= 10000000
+        && a.currentBid is number && a.currentBid >= 0 && a.currentBid <= 100000000
+        && (!('highestBidderId' in a) || a.highestBidderId == null || isValidId(a.highestBidderId))
+        && (!('highestBidderName' in a) || a.highestBidderName == null || (a.highestBidderName is string && a.highestBidderName.size() <= 40))
+        && isValidId(a.startedById)
+        && a.startedByName is string && a.startedByName.size() >= 1 && a.startedByName.size() <= 40
+        && a.startedAt is number && a.startedAt >= 0
+        && a.endsAt is number && a.endsAt >= a.startedAt
+        && a.durationMs is number && a.durationMs >= 5000 && a.durationMs <= 300000
+        && a.bidCount is number && a.bidCount >= 0 && a.bidCount <= 10000
+        && a.passedPlayerIds is list && a.passedPlayerIds.size() <= 16
+        && (a.passedPlayerIds.size() == 0 || isValidId(a.passedPlayerIds[0]))
+        && (!('lastBidAt' in a) || (a.lastBidAt is number && a.lastBidAt >= 0));
+    }
+
     function isValidBoardState(data, stateId) {
       return data.keys().hasAll(['id', 'currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'activityLog', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activityLog', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activeAuction', 'activityLog', 'updatedAt'])
         && data.id == stateId
         && isValidId(data.id) && data.id.size() <= 32
         && isValidId(data.currentTurnPlayerId)
         && data.turnOrder is list && data.turnOrder.size() >= 1 && data.turnOrder.size() <= 16
         && isValidId(data.turnOrder[0])
         && data.turnSeq is number && data.turnSeq >= 1 && data.turnSeq <= 1000000
-        && data.turnPhase in ['awaiting_roll', 'awaiting_card', 'ready_to_end']
+        && data.turnPhase in ['awaiting_roll', 'awaiting_card', 'awaiting_purchase_decision', 'auction_active', 'ready_to_end']
         && (!('lastRoll' in data) || (
           data.lastRoll is map
           && data.lastRoll.keys().hasAll(['rollId', 'die1', 'die2', 'total', 'rolledById'])
@@ -218,6 +242,7 @@ service cloud.firestore {
           && data.activeCard.deck in ['chance', 'community_chest']
           && isValidId(data.activeCard.drawnById)
         ))
+        && (!('activeAuction' in data) || isValidAuction(data.activeAuction))
         && data.activityLog is list && data.activityLog.size() <= 25
         && (data.activityLog.size() == 0 || (
           data.activityLog[0] is map
@@ -244,7 +269,7 @@ service cloud.firestore {
         && data.rentHotel is number && data.rentHotel >= 0 && data.rentHotel <= 10000000
         && data.houseCost is number && data.houseCost >= 0 && data.houseCost <= 10000000
         && data.hotelCost is number && data.hotelCost >= 0 && data.hotelCost <= 10000000
-        && (!('ownerId' in data) || isValidId(data.ownerId))
+        && (!('ownerId' in data) || data.ownerId == null || isValidId(data.ownerId))
         && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 40))
         && data.ownershipStatus in ['unowned', 'owned', 'mortgaged']
         && (!('houses' in data) || (data.houses is number && data.houses >= 0 && data.houses <= 4))
@@ -338,27 +363,40 @@ service cloud.firestore {
         allow update: if isVerified()
           && isValidId(playerId)
           && isValidPlayer(incoming(), playerId)
-          && isRoomMember(roomCode)
+          && (isRoomMember(roomCode) || isRoomMemberAfter(roomCode))
           && incoming().id == existing().id
           && incoming().joinedAt == existing().joinedAt
           && incoming().updatedAt == request.time
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt'])
-            || (
-              playerId == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedAt'])
+            (
+              isRoomMember(roomCode)
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt'])
+                || (
+                  playerId == request.auth.uid
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedAt'])
+                )
+                || (
+                  playerId == request.auth.uid
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['tokenId', 'updatedAt'])
+                )
+                || (
+                  playerId == request.auth.uid
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['boardPosition', 'inJail', 'updatedAt'])
+                )
+                || (
+                  isRoomBankerOrOwner(roomCode)
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'updatedAt'])
+                )
+              )
             )
             || (
               playerId == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['tokenId', 'updatedAt'])
-            )
-            || (
-              playerId == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['boardPosition', 'inJail', 'updatedAt'])
-            )
-            || (
-              isRoomBankerOrOwner(roomCode)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'updatedAt'])
+              && !isRoomMember(roomCode)
+              && isRoomMemberAfter(roomCode)
+              && incoming().isBanker == false
+              && incoming().isBankrupt == false
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'boardPosition', 'inJail', 'updatedAt'])
             )
           );
 
@@ -530,11 +568,32 @@ service cloud.firestore {
           && (
             (
               isRoomBankerOrOwner(roomCode)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activityLog', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activeAuction', 'activityLog', 'updatedAt'])
             )
             || (
               existing().currentTurnPlayerId == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activityLog', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'lastRoll', 'activeCard', 'activeAuction', 'activityLog', 'updatedAt'])
+            )
+            || (
+              isRoomMember(roomCode)
+              && existing().turnPhase == 'auction_active'
+              && ('activeAuction' in existing())
+              && incoming().turnPhase == 'auction_active'
+              && ('activeAuction' in incoming())
+              && incoming().activeAuction.auctionId == existing().activeAuction.auctionId
+              && incoming().activeAuction.spaceIndex == existing().activeAuction.spaceIndex
+              && incoming().activeAuction.startedById == existing().activeAuction.startedById
+              && incoming().activeAuction.startedAt == existing().activeAuction.startedAt
+              && incoming().activeAuction.currentBid >= existing().activeAuction.currentBid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['activeAuction', 'activityLog', 'updatedAt'])
+            )
+            || (
+              isRoomMember(roomCode)
+              && existing().turnPhase == 'auction_active'
+              && ('activeAuction' in existing())
+              && incoming().turnPhase == 'ready_to_end'
+              && !('activeAuction' in incoming())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['turnPhase', 'activeAuction', 'activityLog', 'updatedAt'])
             )
             || (
               isRoomMember(roomCode)
@@ -557,13 +616,56 @@ service cloud.firestore {
 
       // Configurable Property Space & Deed Overrides subcollection
       match /boardSpaces/{spaceId} {
+        function isDirectLandedPurchaseClaim() {
+          return exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+            && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+            && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.currentTurnPlayerId == request.auth.uid
+            && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'awaiting_purchase_decision'
+            && ('lastRoll' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
+            && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.lastRoll.landedSpaceIndex == incoming().index
+            && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'ready_to_end'
+            && incoming().ownershipStatus == 'owned'
+            && ('ownerId' in incoming())
+            && incoming().ownerId == request.auth.uid
+            && (!('houses' in incoming()) || incoming().houses == 0)
+            && (!('hasHotel' in incoming()) || incoming().hasHotel == false)
+            && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance
+               <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - incoming().purchasePrice;
+        }
+
+        function isAuctionAwardClaim() {
+          return exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+            && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+            && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'auction_active'
+            && ('activeAuction' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
+            && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.spaceIndex == incoming().index
+            && ('highestBidderId' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction)
+            && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.highestBidderId is string
+            && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'ready_to_end'
+            && !('activeAuction' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
+            && incoming().ownershipStatus == 'owned'
+            && ('ownerId' in incoming())
+            && incoming().ownerId == get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.highestBidderId
+            && (!('houses' in incoming()) || incoming().houses == 0)
+            && (!('hasHotel' in incoming()) || incoming().hasHotel == false)
+            && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId)).data.balance
+               <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId)).data.balance
+                  - get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.currentBid;
+        }
+
         allow get, list: if isVerified() && isRoomMember(roomCode);
 
         allow create: if isVerified()
           && isValidId(spaceId)
           && isValidBoardSpaceOverride(incoming(), spaceId)
-          && isRoomBankerOrOwner(roomCode)
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && (
+            isRoomBankerOrOwner(roomCode)
+            || (
+              isRoomMember(roomCode)
+              && (isDirectLandedPurchaseClaim() || isAuctionAwardClaim())
+            )
+          );
 
         allow update: if isVerified()
           && isValidId(spaceId)
@@ -574,6 +676,13 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && (
             isRoomBankerOrOwner(roomCode)
+            // Landed player buys unowned property or auction settles to highest bidder
+            || (
+              existing().ownershipStatus == 'unowned'
+              && (!('ownerId' in existing()) || existing().ownerId == null)
+              && (isDirectLandedPurchaseClaim() || isAuctionAwardClaim())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'ownershipStatus', 'houses', 'hasHotel', 'updatedAt'])
+            )
             // Owner buys next house (0->1..4) or upgrades 4 houses -> 1 hotel, OR sells house/hotel
             || (
               existing().ownershipStatus == 'owned'

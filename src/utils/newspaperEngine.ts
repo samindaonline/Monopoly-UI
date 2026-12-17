@@ -1,0 +1,818 @@
+import {
+  COLOR_GROUP_META,
+  MONOPOLY_GLOBAL_SPACES,
+  doesOwnerHoldFullColorGroup,
+  getBankBuildingSupply,
+  getCurrentDeedRent,
+  resolveSpaceDeed,
+} from '../config/monopolyBoardConfig';
+import type {
+  Agreement,
+  BoardActivityEntry,
+  BoardSpaceOverride,
+  Loan,
+  Player,
+  PropertyColorGroup,
+  RoomNotification,
+  RoomSettings,
+  Transaction,
+} from '../types/monopoly';
+import { formatMoney } from './format';
+
+export type NewspaperBeat =
+  | 'all'
+  | 'real_estate'
+  | 'capital_loans'
+  | 'transfers_treasury';
+
+export type ArticleBeat = Exclude<NewspaperBeat, 'all'>;
+
+export interface NewspaperArticle {
+  id: string;
+  beat: ArticleBeat;
+  kicker: string;
+  headline: string;
+  deck: string;
+  body: string;
+  byline: string;
+  amount?: number;
+  playersInvolved: string[];
+  score: number;
+  createdAt: number;
+  isEditorialSynthesis?: boolean;
+}
+
+export interface PlayerWealthStanding {
+  rank: number;
+  playerId: string;
+  playerName: string;
+  color: string;
+  isBanker: boolean;
+  isBankrupt: boolean;
+  cash: number;
+  propertyEquity: number;
+  buildingValue: number;
+  activeDebt: number;
+  netWorth: number;
+  deedsCount: number;
+  mortgagedCount: number;
+  housesCount: number;
+  hotelsCount: number;
+  monopolies: string[];
+}
+
+export interface TopAssetEntry {
+  spaceIndex: number;
+  propertyName: string;
+  groupLabel: string;
+  groupHex: string;
+  ownerId: string;
+  ownerName: string;
+  ownershipStatus: 'owned' | 'mortgaged';
+  houses: number;
+  hasHotel: boolean;
+  ownsFullGroup: boolean;
+  activeRent: number;
+  purchasePrice: number;
+}
+
+export interface NewspaperEdition {
+  editionNumber: number;
+  publishedAt: number;
+  roomCode: string;
+  roomName: string;
+  bankerName: string;
+  currency: string;
+  bankBalance: number;
+  unlimitedBank: boolean;
+  leadStory: NewspaperArticle;
+  featureStories: NewspaperArticle[];
+  wireBriefs: NewspaperArticle[];
+  allArticles: NewspaperArticle[];
+  wealthRankings: PlayerWealthStanding[];
+  topAssets: TopAssetEntry[];
+  marketPulse: {
+    totalMarketNetWorth: number;
+    totalCashInFlow: number;
+    totalActiveDebt: number;
+    ownedDeedsCount: number;
+    totalDeedsCount: number;
+    mortgagedDeedsCount: number;
+    remainingHouses: number;
+    remainingHotels: number;
+    activeAgreementsCount: number;
+    activeLoansCount: number;
+  };
+}
+
+export interface BuildNewspaperParams {
+  roomCode: string;
+  settings: RoomSettings;
+  bankBalance: number;
+  players: Player[];
+  transactions: Transaction[];
+  loans: Loan[];
+  agreements: Agreement[];
+  notifications: RoomNotification[];
+  spaceOverrides: Record<number, BoardSpaceOverride>;
+  activityLog: BoardActivityEntry[];
+}
+
+const PROPERTY_NOTIFICATION_TITLES = new Set([
+  'Title Deed Issued',
+  'Property Auction Won',
+  'Hotel Built',
+  'House Built',
+  'Hotel Sold to Bank',
+  'House Sold to Bank',
+  'Hotel Transferred',
+  'House Transferred',
+  'Property Mortgaged',
+  'Property Unmortgaged',
+  'Property Sold to Bank',
+  'Property Deed Transferred',
+]);
+
+function isPropertyRelatedTransaction(tx: Transaction): boolean {
+  const note = (tx.note || '').trim();
+  return (
+    note.startsWith('Mortgaged ') ||
+    note.startsWith('Unmortgaged ') ||
+    (note.startsWith('Sold ') && note.endsWith(' to Bank')) ||
+    (note.startsWith('Sold ') && (note.includes('House on ') || note.includes('Hotel on '))) ||
+    note.startsWith('House #') ||
+    note.startsWith('Hotel on ')
+  );
+}
+
+function getBeatLabel(beat: ArticleBeat): string {
+  switch (beat) {
+    case 'real_estate':
+      return 'Real Estate Desk';
+    case 'capital_loans':
+      return 'Credit & Treaties Desk';
+    case 'transfers_treasury':
+      return 'Treasury & Markets Desk';
+  }
+}
+
+function buildPropertyArticleFromNotification(
+  ntf: RoomNotification,
+  currency: string
+): NewspaperArticle {
+  const amount = ntf.amount;
+  const amountStr = amount ? formatMoney(amount, currency) : null;
+  let kicker = 'Property Market';
+  let headline = ntf.title;
+  let deck = ntf.message;
+  let body = ntf.message;
+  let score = 70;
+
+  switch (ntf.title) {
+    case 'Hotel Built': {
+      kicker = 'Grand Development';
+      headline = amountStr
+        ? `Luxury Hotel Opens Following ${amountStr} Capital Outlay`
+        : 'Flagship Hotel Completion Reshapes Local Rent Schedule';
+      deck = ntf.message;
+      body = `${ntf.message} By returning four residential houses back to the Bank inventory, ownership locks in peak hospitality rental tariffs across the block.`;
+      score = 96;
+      break;
+    }
+    case 'House Built': {
+      kicker = 'Residential Expansion';
+      headline = amountStr
+        ? `New Residential Construction Priced at ${amountStr}`
+        : 'Developer Expands Housing Stock on Monopoly Holding';
+      deck = ntf.message;
+      body = `${ntf.message} Additional residential capacity tightens housing supply at the Bank while raising landing costs for rival investors.`;
+      score = 78;
+      break;
+    }
+    case 'Property Deed Transferred': {
+      kicker = 'Private Acquisition';
+      headline = 'Private Title Deed Changes Hands in Direct Negotiation';
+      deck = ntf.message;
+      body = `${ntf.message} Market observers note that direct player-to-player deed transfers frequently precede color-group consolidation and new building sprees.`;
+      score = 91;
+      break;
+    }
+    case 'Title Deed Issued': {
+      kicker = 'Deed Registry';
+      headline = amountStr
+        ? `Treasury Issues New Title Deed in ${amountStr} Closing`
+        : 'Bank Treasury Assigns Title Deed to Active Portfolio';
+      deck = ntf.message;
+      body = `${ntf.message} With the deed formally recorded in the registry, rival players landing on the parcel now face direct rent obligations.`;
+      score = 84;
+      break;
+    }
+    case 'Property Auction Won': {
+      kicker = 'Auction Hammer';
+      headline = amountStr
+        ? `Competitive Auction Closes at ${amountStr} Hammer Price`
+        : 'Live Property Auction Awards Title Deed to High Bidder';
+      deck = ntf.message;
+      body = `${ntf.message} After the landed contender declined list purchase, open-floor bidding settled the deed directly into private hands.`;
+      score = 89;
+      break;
+    }
+    case 'Property Mortgaged': {
+      kicker = 'Liquidity Watch';
+      headline = amountStr
+        ? `Owner Raises ${amountStr} Liquidity via Deed Mortgage`
+        : 'Property Placed Under Bank Mortgage';
+      deck = ntf.message;
+      body = `${ntf.message} While under mortgage, rental collections on the parcel are suspended until full principal is repaid to the Bank.`;
+      score = 76;
+      break;
+    }
+    case 'Property Unmortgaged': {
+      kicker = 'Debt Redemption';
+      headline = amountStr
+        ? `Parcel Redeemed From Mortgage in ${amountStr} Buyback`
+        : 'Owner Restores Full Rental Status to Redeemed Deed';
+      deck = ntf.message;
+      body = `${ntf.message} Clearing the Bank lien immediately restores active rent collection and future development eligibility.`;
+      score = 74;
+      break;
+    }
+    case 'Property Sold to Bank': {
+      kicker = 'Asset Liquidation';
+      headline = amountStr
+        ? `Title Deed Returned to Bank Stack for ${amountStr}`
+        : 'Owner Divests Title Deed Back to Bank Reserve';
+      deck = ntf.message;
+      body = `${ntf.message} The deed re-enters the open Bank stack and becomes available for future acquisition across the table.`;
+      score = 82;
+      break;
+    }
+    case 'Hotel Sold to Bank':
+    case 'House Sold to Bank': {
+      kicker = 'De-Development';
+      headline = amountStr
+        ? `Building Liquidated Back to Bank for ${amountStr}`
+        : 'Developer Trims Structural Inventory to Raise Cash';
+      deck = ntf.message;
+      body = `${ntf.message} Released structures replenish the Bank's finite building pool, easing scarcity for competing developers.`;
+      score = 72;
+      break;
+    }
+    case 'Hotel Transferred':
+    case 'House Transferred': {
+      kicker = 'Structural Deal';
+      headline = `${ntf.title} Between Competing Portfolios`;
+      deck = ntf.message;
+      body = `${ntf.message} Shifting vertical structures directly between estates alters rental leverage without passing through the Bank auction.`;
+      score = 86;
+      break;
+    }
+  }
+
+  return {
+    id: `ntf-${ntf.id}`,
+    beat: 'real_estate',
+    kicker,
+    headline,
+    deck,
+    body,
+    byline: getBeatLabel('real_estate'),
+    amount,
+    playersInvolved: [],
+    score,
+    createdAt: ntf.createdAt,
+  };
+}
+
+function buildLoanArticle(loan: Loan, currency: string): NewspaperArticle {
+  const principalStr = formatMoney(loan.principal, currency);
+  const totalStr = formatMoney(loan.totalDue, currency);
+  const remaining = Math.max(0, loan.totalDue - loan.amountRepaid);
+  const remainingStr = formatMoney(remaining, currency);
+  const lenderLabel = loan.lenderId === 'BANK' ? 'Central Bank' : loan.lenderName;
+
+  if (loan.status === 'repaid') {
+    return {
+      id: `loan-${loan.id}`,
+      beat: 'capital_loans',
+      kicker: 'Credit Settled',
+      headline: `${loan.borrowerName} Retires ${totalStr} Facility With ${lenderLabel}`,
+      deck: `Full repayment completed on ${principalStr} principal at ${loan.interestPercent}% interest.`,
+      body: `${loan.borrowerName} has cleared all obligations on a ${principalStr} credit line originated by ${lenderLabel}${loan.note ? ` ("${loan.note}")` : ''}. With total payments reaching ${totalStr}, the borrower exits debt service with cleaner balance-sheet flexibility.`,
+      byline: getBeatLabel('capital_loans'),
+      amount: loan.totalDue,
+      playersInvolved: [loan.borrowerName, lenderLabel],
+      score: 77,
+      createdAt: loan.updatedAt || loan.createdAt,
+    };
+  }
+
+  if (loan.status === 'active') {
+    return {
+      id: `loan-${loan.id}`,
+      beat: 'capital_loans',
+      kicker: 'Capital Financing',
+      headline: `${lenderLabel} Extends ${principalStr} Credit Line to ${loan.borrowerName}`,
+      deck: `Carries ${loan.interestPercent}% interest · ${remainingStr} balance currently outstanding.`,
+      body: `${loan.borrowerName} secured ${principalStr} in working capital from ${lenderLabel}${loan.note ? ` earmarked for "${loan.note}"` : ''}. Total scheduled repayment stands at ${totalStr}, leaving ${remainingStr} on the ledger.`,
+      byline: getBeatLabel('capital_loans'),
+      amount: loan.principal,
+      playersInvolved: [loan.borrowerName, lenderLabel],
+      score: loan.principal >= 2000 ? 85 : 73,
+      createdAt: loan.updatedAt || loan.createdAt,
+    };
+  }
+
+  if (loan.status === 'pending') {
+    return {
+      id: `loan-${loan.id}`,
+      beat: 'capital_loans',
+      kicker: 'Term Sheet',
+      headline: `${loan.borrowerName} Seeks ${principalStr} Financing From ${lenderLabel}`,
+      deck: `Proposed ${loan.interestPercent}% interest terms awaiting formal approval.`,
+      body: `A credit proposal for ${principalStr} (total return ${totalStr}) is currently on the desk between ${loan.borrowerName} and ${lenderLabel}${loan.note ? ` regarding "${loan.note}"` : ''}.`,
+      byline: getBeatLabel('capital_loans'),
+      amount: loan.principal,
+      playersInvolved: [loan.borrowerName, lenderLabel],
+      score: 58,
+      createdAt: loan.updatedAt || loan.createdAt,
+    };
+  }
+
+  return {
+    id: `loan-${loan.id}`,
+    beat: 'capital_loans',
+    kicker: 'Credit Desk',
+    headline: `${lenderLabel} Declines ${principalStr} Loan Request From ${loan.borrowerName}`,
+    deck: 'Proposed financing terms failed to clear underwriting.',
+    body: `Negotiations over a ${principalStr} facility between ${loan.borrowerName} and ${lenderLabel} ended without disbursement.`,
+    byline: getBeatLabel('capital_loans'),
+    amount: loan.principal,
+    playersInvolved: [loan.borrowerName, lenderLabel],
+    score: 48,
+    createdAt: loan.updatedAt || loan.createdAt,
+  };
+}
+
+function buildAgreementArticle(agreement: Agreement, currency: string): NewspaperArticle {
+  const cashAmountStr =
+    agreement.cashTransferAmount > 0
+      ? formatMoney(agreement.cashTransferAmount, currency)
+      : null;
+  const clausesSummary =
+    agreement.clauses.length > 0
+      ? `${agreement.clauses.length} reciprocal ${agreement.clauses.length === 1 ? 'clause' : 'clauses'} (${agreement.clauses.map((c) => c.label).slice(0, 2).join('; ')})`
+      : 'custom bilateral terms';
+
+  let kicker = 'Commercial Pact';
+  let headline = `${agreement.proposerName} & ${agreement.counterpartyName} Ink "${agreement.title}"`;
+  let score = 81;
+
+  if (agreement.status === 'pending') {
+    kicker = 'Draft Treaty';
+    headline = `Draft Accord "${agreement.title}" Circulated Between Rival Houses`;
+    score = 62;
+  } else if (agreement.status === 'settled') {
+    kicker = 'Accord Fulfilled';
+    headline = `Bilateral Pact "${agreement.title}" Formally Settled`;
+    score = 79;
+  } else if (agreement.status === 'voided' || agreement.status === 'declined') {
+    kicker = 'Talks Halted';
+    headline = `Proposed Accord "${agreement.title}" ${agreement.status === 'voided' ? 'Voided' : 'Declined'}`;
+    score = 52;
+  }
+
+  const cashClause = cashAmountStr
+    ? ` accompanied by a ${cashAmountStr} cash consideration`
+    : '';
+  const deck = `${agreement.proposerName} and ${agreement.counterpartyName} · ${clausesSummary}${cashClause}.`;
+  const body = `${agreement.proposerName} and ${agreement.counterpartyName} recorded "${agreement.title}" featuring ${clausesSummary}${cashClause}.${agreement.terms ? ` Terms noted: ${agreement.terms}` : ''}`;
+
+  return {
+    id: `agr-${agreement.id}`,
+    beat: 'capital_loans',
+    kicker,
+    headline,
+    deck,
+    body,
+    byline: getBeatLabel('capital_loans'),
+    amount: agreement.cashTransferAmount || undefined,
+    playersInvolved: [agreement.proposerName, agreement.counterpartyName],
+    score,
+    createdAt: agreement.updatedAt || agreement.createdAt,
+  };
+}
+
+function buildTransactionArticle(tx: Transaction, currency: string): NewspaperArticle | null {
+  if (
+    tx.type === 'loan_disburse' ||
+    tx.type === 'loan_repay' ||
+    tx.type === 'agreement_settle' ||
+    isPropertyRelatedTransaction(tx)
+  ) {
+    return null;
+  }
+
+  const amt = formatMoney(tx.amount, currency);
+  const noteSuffix = tx.note ? ` (${tx.note})` : '';
+
+  if (tx.type === 'peer_transfer') {
+    const isLarge = tx.amount >= 1000;
+    return {
+      id: `tx-${tx.id}`,
+      beat: 'transfers_treasury',
+      kicker: isLarge ? 'Major Settlement' : 'Player Wire',
+      headline: isLarge
+        ? `${tx.fromName} Wires ${amt} to ${tx.toName} in Notable Settlement`
+        : `${tx.fromName} Transfers ${amt} to ${tx.toName}`,
+      deck: tx.note ? `Memo: ${tx.note}` : 'Direct player-to-player treasury settlement.',
+      body: `${tx.fromName} remitted ${amt} directly to ${tx.toName}${noteSuffix}, shifting liquid reserves between active contenders.`,
+      byline: getBeatLabel('transfers_treasury'),
+      amount: tx.amount,
+      playersInvolved: [tx.fromName, tx.toName],
+      score: isLarge ? 80 : 60,
+      createdAt: tx.createdAt,
+    };
+  }
+
+  if (tx.type === 'pass_go') {
+    return {
+      id: `tx-${tx.id}`,
+      beat: 'transfers_treasury',
+      kicker: 'GO Dividend',
+      headline: `${tx.toName} Collects ${amt} Pass GO Stipend`,
+      deck: 'Treasury issues standard circuit completion payout.',
+      body: `${tx.toName} cleared GO and collected ${amt} from the Central Bank treasury${noteSuffix}.`,
+      byline: getBeatLabel('transfers_treasury'),
+      amount: tx.amount,
+      playersInvolved: [tx.toName],
+      score: 45,
+      createdAt: tx.createdAt,
+    };
+  }
+
+  if (tx.type === 'bank_pay') {
+    return {
+      id: `tx-${tx.id}`,
+      beat: 'transfers_treasury',
+      kicker: 'Treasury Disbursement',
+      headline: `Central Bank Releases ${amt} Payout to ${tx.toName}`,
+      deck: tx.note ? `Reference: ${tx.note}` : 'Official Bank treasury distribution.',
+      body: `The Banker authorized a ${amt} disbursement to ${tx.toName}${noteSuffix}.`,
+      byline: getBeatLabel('transfers_treasury'),
+      amount: tx.amount,
+      playersInvolved: [tx.toName],
+      score: tx.amount >= 1500 ? 75 : 58,
+      createdAt: tx.createdAt,
+    };
+  }
+
+  if (tx.type === 'bank_collect') {
+    return {
+      id: `tx-${tx.id}`,
+      beat: 'transfers_treasury',
+      kicker: 'Tax & Levy',
+      headline: `${tx.fromName} Remits ${amt} to Bank Treasury`,
+      deck: tx.note ? `Assessment: ${tx.note}` : 'Mandatory Bank fee or tax settlement.',
+      body: `${tx.fromName} paid ${amt} into the Bank reserve${noteSuffix}.`,
+      byline: getBeatLabel('transfers_treasury'),
+      amount: tx.amount,
+      playersInvolved: [tx.fromName],
+      score: tx.amount >= 1000 ? 72 : 55,
+      createdAt: tx.createdAt,
+    };
+  }
+
+  return {
+    id: `tx-${tx.id}`,
+    beat: 'transfers_treasury',
+    kicker: 'Treasury Audit',
+    headline: `Bank Ledger Adjusted for ${tx.toName === 'Bank' ? tx.fromName : tx.toName} (${amt})`,
+    deck: tx.note ? `Audit memo: ${tx.note}` : 'Banker ledger reconciliation entry.',
+    body: `An administrative adjustment of ${amt} was posted on the table ledger${noteSuffix}.`,
+    byline: getBeatLabel('transfers_treasury'),
+    amount: tx.amount,
+    playersInvolved: [tx.fromName, tx.toName].filter((n) => n && n !== 'Bank'),
+    score: 52,
+    createdAt: tx.createdAt,
+  };
+}
+
+export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEdition {
+  const {
+    roomCode,
+    settings,
+    bankBalance,
+    players,
+    transactions,
+    loans,
+    agreements,
+    notifications,
+    spaceOverrides,
+    activityLog,
+  } = params;
+
+  const currency = settings?.currencySymbol || '$';
+  const banker = players.find((p) => p.isBanker);
+  const bankerName = banker?.name || 'Table Banker';
+
+  // 1. Compute real-estate ownership, equity, active monopolies & top assets
+  const groupOwnedCounts = new Map<string, number>();
+  const rawDeeds: Array<{
+    space: (typeof MONOPOLY_GLOBAL_SPACES)[number];
+    deed: NonNullable<ReturnType<typeof resolveSpaceDeed>>;
+  }> = [];
+
+  for (const space of MONOPOLY_GLOBAL_SPACES) {
+    if (!space.defaultDeed) continue;
+    const deed = resolveSpaceDeed(space, spaceOverrides[space.index]);
+    if (!deed || deed.ownershipStatus === 'unowned' || !deed.ownerId) continue;
+    rawDeeds.push({ space, deed });
+    if (deed.ownershipStatus === 'owned') {
+      const key = `${deed.ownerId}:${deed.colorGroup}`;
+      groupOwnedCounts.set(key, (groupOwnedCounts.get(key) || 0) + 1);
+    }
+  }
+
+  const playerPropertyStats = new Map<
+    string,
+    {
+      propertyEquity: number;
+      buildingValue: number;
+      deedsCount: number;
+      mortgagedCount: number;
+      housesCount: number;
+      hotelsCount: number;
+      monopolies: Set<PropertyColorGroup>;
+    }
+  >();
+
+  const topAssets: TopAssetEntry[] = [];
+  let mortgagedDeedsCount = 0;
+
+  for (const { space, deed } of rawDeeds) {
+    const ownerId = deed.ownerId!;
+    const stat = playerPropertyStats.get(ownerId) || {
+      propertyEquity: 0,
+      buildingValue: 0,
+      deedsCount: 0,
+      mortgagedCount: 0,
+      housesCount: 0,
+      hotelsCount: 0,
+      monopolies: new Set<PropertyColorGroup>(),
+    };
+
+    const isMortgaged = deed.ownershipStatus === 'mortgaged';
+    if (isMortgaged) mortgagedDeedsCount += 1;
+
+    stat.deedsCount += 1;
+    if (isMortgaged) stat.mortgagedCount += 1;
+    stat.propertyEquity += isMortgaged ? deed.mortgageValue : deed.purchasePrice;
+    stat.housesCount += deed.houses || 0;
+    stat.hotelsCount += deed.hasHotel ? 1 : 0;
+
+    if (deed.houseCost > 0) {
+      stat.buildingValue += (deed.houses || 0) * deed.houseCost;
+      if (deed.hasHotel) {
+        stat.buildingValue += 4 * deed.houseCost + (deed.hotelCost || deed.houseCost);
+      }
+    }
+
+    const ownsFullGroup =
+      space.type === 'property' &&
+      doesOwnerHoldFullColorGroup(deed.colorGroup, ownerId, spaceOverrides);
+    if (ownsFullGroup) {
+      stat.monopolies.add(deed.colorGroup);
+    }
+    playerPropertyStats.set(ownerId, stat);
+
+    const ownedInGroup = groupOwnedCounts.get(`${ownerId}:${deed.colorGroup}`) || 0;
+    const activeRent = getCurrentDeedRent(deed, ownedInGroup, ownsFullGroup);
+    const groupMeta = COLOR_GROUP_META[deed.colorGroup];
+    const ownerPlayer = players.find((p) => p.id === ownerId);
+
+    topAssets.push({
+      spaceIndex: space.index,
+      propertyName: deed.propertyName,
+      groupLabel: groupMeta.label,
+      groupHex: groupMeta.hex,
+      ownerId,
+      ownerName: ownerPlayer?.name || deed.ownerName || 'Owner',
+      ownershipStatus: isMortgaged ? 'mortgaged' : 'owned',
+      houses: deed.houses || 0,
+      hasHotel: Boolean(deed.hasHotel),
+      ownsFullGroup,
+      activeRent,
+      purchasePrice: deed.purchasePrice,
+    });
+  }
+
+  topAssets.sort((a, b) => {
+    if (a.ownershipStatus !== b.ownershipStatus) {
+      return a.ownershipStatus === 'owned' ? -1 : 1;
+    }
+    if (b.activeRent !== a.activeRent) return b.activeRent - a.activeRent;
+    return b.purchasePrice - a.purchasePrice;
+  });
+
+  // 2. Player Net Worth Leaderboard
+  const activeDebtByPlayer = new Map<string, number>();
+  let totalActiveDebt = 0;
+  for (const loan of loans) {
+    if (loan.status === 'active') {
+      const due = Math.max(0, loan.totalDue - loan.amountRepaid);
+      totalActiveDebt += due;
+      activeDebtByPlayer.set(
+        loan.borrowerId,
+        (activeDebtByPlayer.get(loan.borrowerId) || 0) + due
+      );
+    }
+  }
+
+  let totalCashInFlow = 0;
+  let totalMarketNetWorth = 0;
+
+  const wealthRaw: Omit<PlayerWealthStanding, 'rank'>[] = players.map((player) => {
+    const cash = player.balance ?? 0;
+    totalCashInFlow += cash;
+    const prop = playerPropertyStats.get(player.id);
+    const activeDebt = activeDebtByPlayer.get(player.id) || 0;
+    const propertyEquity = prop?.propertyEquity || 0;
+    const buildingValue = prop?.buildingValue || 0;
+    const netWorth = cash + propertyEquity + buildingValue - activeDebt;
+    totalMarketNetWorth += netWorth;
+
+    return {
+      playerId: player.id,
+      playerName: player.name,
+      color: player.color,
+      isBanker: player.isBanker,
+      isBankrupt: player.isBankrupt,
+      cash,
+      propertyEquity,
+      buildingValue,
+      activeDebt,
+      netWorth,
+      deedsCount: prop?.deedsCount || 0,
+      mortgagedCount: prop?.mortgagedCount || 0,
+      housesCount: prop?.housesCount || 0,
+      hotelsCount: prop?.hotelsCount || 0,
+      monopolies: prop
+        ? Array.from(prop.monopolies).map((g) => COLOR_GROUP_META[g].label.replace(' Group', ''))
+        : [],
+    };
+  });
+
+  wealthRaw.sort((a, b) => {
+    if (a.isBankrupt !== b.isBankrupt) return a.isBankrupt ? 1 : -1;
+    if (b.netWorth !== a.netWorth) return b.netWorth - a.netWorth;
+    return b.cash - a.cash;
+  });
+
+  const wealthRankings: PlayerWealthStanding[] = wealthRaw.map((item, idx) => ({
+    ...item,
+    rank: idx + 1,
+  }));
+
+  // 3. Collect & synthesize journalistic articles
+  const articles: NewspaperArticle[] = [];
+  const propertyNotifTimestamps: number[] = [];
+
+  for (const ntf of notifications) {
+    if (PROPERTY_NOTIFICATION_TITLES.has(ntf.title)) {
+      articles.push(buildPropertyArticleFromNotification(ntf, currency));
+      propertyNotifTimestamps.push(ntf.createdAt);
+    }
+  }
+
+  // Fallback for board config activityLog items if notification wasn't emitted/synced
+  for (const entry of activityLog) {
+    if (entry.kind !== 'config') continue;
+    const hasNearNotif = propertyNotifTimestamps.some(
+      (ts) => Math.abs(ts - entry.createdAt) < 5000
+    );
+    if (hasNearNotif) continue;
+    articles.push({
+      id: `log-${entry.id}`,
+      beat: 'real_estate',
+      kicker: 'Board Dispatch',
+      headline: entry.summary.replace(/\.$/, ''),
+      deck: `Logged by ${entry.actorName} on the active board ledger.`,
+      body: entry.summary,
+      byline: getBeatLabel('real_estate'),
+      playersInvolved: [entry.actorName],
+      score: 70,
+      createdAt: entry.createdAt,
+    });
+  }
+
+  for (const loan of loans) {
+    articles.push(buildLoanArticle(loan, currency));
+  }
+
+  for (const agr of agreements) {
+    articles.push(buildAgreementArticle(agr, currency));
+  }
+
+  for (const tx of transactions) {
+    const art = buildTransactionArticle(tx, currency);
+    if (art) articles.push(art);
+  }
+
+  // Synthesize live Monopoly Watch & Market Leader editorial pieces
+  const publishedAt = Math.max(
+    Date.now(),
+    ...articles.map((a) => a.createdAt || 0)
+  );
+
+  for (const standing of wealthRankings) {
+    if (standing.monopolies.length > 0) {
+      articles.push({
+        id: `monopoly-watch-${standing.playerId}`,
+        beat: 'real_estate',
+        kicker: 'Monopoly Watch',
+        headline: `${standing.playerName} Controls Full ${standing.monopolies.join(' & ')} Color ${standing.monopolies.length > 1 ? 'Groups' : 'Group'}`,
+        deck: `Doubled base rents and vertical building rights active across ${standing.deedsCount} owned deeds.`,
+        body: `Holding every title deed in the ${standing.monopolies.join(' and ')} district gives ${standing.playerName} exclusive construction authority for houses and hotels, pushing net worth to ${formatMoney(standing.netWorth, currency)}.`,
+        byline: 'Market Analysis Desk',
+        amount: standing.netWorth,
+        playersInvolved: [standing.playerName],
+        score: 94,
+        createdAt: publishedAt - 1000,
+        isEditorialSynthesis: true,
+      });
+    }
+  }
+
+  // Sort strictly newest-first for wire, but pick Lead Story from top significance among recent items
+  const allByTime = [...articles].sort((a, b) => b.createdAt - a.createdAt);
+
+  let leadStory: NewspaperArticle;
+  if (allByTime.length === 0) {
+    const leaderText =
+      players.length > 0
+        ? `${players.length} ${players.length === 1 ? 'player is' : 'players are'} seated at "${settings.name || roomCode}" with ${formatMoney(settings.startingCash, currency)} opening capital each.`
+        : `Table "${settings.name || roomCode}" has opened for business.`;
+
+    leadStory = {
+      id: 'opening-bell',
+      beat: 'real_estate',
+      kicker: 'Opening Bell Edition',
+      headline: `Global Markets Open at ${settings.name || 'Table ' + roomCode} With Full Deed Stack`,
+      deck: `${leaderText} All 28 title deeds and 32 residential houses await first acquisition.`,
+      body: `Trading has commenced under the stewardship of ${bankerName}. The Central Bank opens with ${settings.unlimitedBank ? 'unlimited reserve backing' : `${formatMoney(bankBalance, currency)} in treasury vaults`} and a ${formatMoney(settings.passGoAmount, currency)} Pass GO dividend. As players acquire city deeds, issue loans, negotiate bilateral agreements, and raise hotels, every market move will appear in these pages.`,
+      byline: 'Chief Financial Desk',
+      playersInvolved: players.map((p) => p.name),
+      score: 100,
+      createdAt: publishedAt,
+      isEditorialSynthesis: true,
+    };
+  } else {
+    // Score favors both high significance and recency
+    const newestTs = allByTime[0].createdAt;
+    const scored = allByTime.map((art, idx) => {
+      const ageMinutes = Math.max(0, (newestTs - art.createdAt) / 60000);
+      const recencyBonus = Math.max(0, 18 - idx * 2 - ageMinutes * 0.4);
+      return { art, rankScore: art.score + recencyBonus };
+    });
+    scored.sort((a, b) => b.rankScore - a.rankScore);
+    leadStory = scored[0].art;
+  }
+
+  const remaining = allByTime.filter((a) => a.id !== leadStory.id);
+  const featureStories = remaining.slice(0, 4);
+  const wireBriefs = remaining.slice(4, 30);
+
+  const bankSupply = getBankBuildingSupply(spaceOverrides);
+  const totalDeedsCount = MONOPOLY_GLOBAL_SPACES.filter((s) => Boolean(s.defaultDeed)).length;
+  const editionNumber = Math.max(1, transactions.length + loans.length + agreements.length + rawDeeds.length);
+
+  return {
+    editionNumber,
+    publishedAt,
+    roomCode,
+    roomName: settings?.name || `Table ${roomCode}`,
+    bankerName,
+    currency,
+    bankBalance,
+    unlimitedBank: Boolean(settings?.unlimitedBank),
+    leadStory,
+    featureStories,
+    wireBriefs,
+    allArticles: allByTime.length > 0 ? allByTime : [leadStory],
+    wealthRankings,
+    topAssets: topAssets.slice(0, 8),
+    marketPulse: {
+      totalMarketNetWorth,
+      totalCashInFlow,
+      totalActiveDebt,
+      ownedDeedsCount: rawDeeds.length,
+      totalDeedsCount,
+      mortgagedDeedsCount,
+      remainingHouses: bankSupply.remainingHouses,
+      remainingHotels: bankSupply.remainingHotels,
+      activeAgreementsCount: agreements.filter((a) => a.status === 'active').length,
+      activeLoansCount: loans.filter((l) => l.status === 'active').length,
+    },
+  };
+}

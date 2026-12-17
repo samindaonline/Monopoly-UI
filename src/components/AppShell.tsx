@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  Newspaper,
   Settings2,
   Share2,
   TrendingUp,
@@ -41,6 +42,7 @@ const NAV_ACCENTS: Record<SidebarView, string> = {
   agreements: 'bg-violet-600',
   loans: 'bg-amber-500',
   economy: 'bg-teal-600',
+  newspaper: 'bg-stone-800 dark:bg-stone-700',
   settings: 'bg-slate-800 dark:bg-slate-700',
 };
 
@@ -52,6 +54,7 @@ const MOBILE_ACTIVE_TEXT: Record<SidebarView, string> = {
   agreements: 'text-violet-600 dark:text-violet-400',
   loans: 'text-amber-600 dark:text-amber-400',
   economy: 'text-teal-600 dark:text-teal-400',
+  newspaper: 'text-stone-900 dark:text-stone-100',
   settings: 'text-slate-900 dark:text-slate-100',
 };
 
@@ -134,6 +137,12 @@ export function AppShell({ children }: AppShellProps) {
       label: 'Economic Stats',
       mobileLabel: 'Economy',
       icon: TrendingUp,
+    },
+    {
+      id: 'newspaper',
+      label: 'Newspaper',
+      mobileLabel: 'News',
+      icon: Newspaper,
     },
     {
       id: 'settings',
@@ -452,7 +461,11 @@ export function AppShell({ children }: AppShellProps) {
         {/* Scrollable Workspace Content */}
         <main
           className={`flex-1 px-3 sm:px-5 lg:px-6 py-4 sm:py-6 pb-20 md:pb-8 w-full mx-auto ${
-            ui.activeView === 'board' ? 'max-w-[1380px]' : 'max-w-5xl'
+            ui.activeView === 'board'
+              ? 'max-w-[1380px]'
+              : ui.activeView === 'newspaper'
+                ? 'max-w-6xl'
+                : 'max-w-5xl'
           }`}
         >
           {children}

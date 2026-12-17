@@ -61,6 +61,7 @@ export interface Loan {
   amountRepaid: number;
   status: LoanStatus;
   note: string;
+  createdBy?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -177,6 +178,7 @@ export type SidebarView =
   | 'agreements'
   | 'loans'
   | 'economy'
+  | 'newspaper'
   | 'settings';
 export type BankerTab = 'banker' | 'money';
 
@@ -298,7 +300,32 @@ export interface DiceRollRecord {
   rolledAt: number;
 }
 
-export type TurnPhase = 'awaiting_roll' | 'awaiting_card' | 'ready_to_end';
+export type TurnPhase =
+  | 'awaiting_roll'
+  | 'awaiting_card'
+  | 'awaiting_purchase_decision'
+  | 'auction_active'
+  | 'ready_to_end';
+
+export interface PropertyAuction {
+  auctionId: string;
+  spaceIndex: number;
+  propertyName: string;
+  purchasePrice: number;
+  startingBid: number;
+  minIncrement: number;
+  currentBid: number;
+  highestBidderId: string | null;
+  highestBidderName: string | null;
+  startedById: string;
+  startedByName: string;
+  startedAt: number;
+  endsAt: number;
+  durationMs: number;
+  bidCount: number;
+  passedPlayerIds: string[];
+  lastBidAt?: number;
+}
 
 export interface DrawnCardState {
   drawId: string;
@@ -326,6 +353,7 @@ export interface BoardGameState {
   turnPhase: TurnPhase;
   lastRoll: DiceRollRecord | null;
   activeCard: DrawnCardState | null;
+  activeAuction: PropertyAuction | null;
   activityLog: BoardActivityEntry[];
   updatedAt: number;
 }

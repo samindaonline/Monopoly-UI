@@ -247,3 +247,36 @@ export function playCardDraw(): void {
   );
 }
 
+export function playAuctionStart(): void {
+  playSequence(
+    [
+      { freq: 440, startOffset: 0, duration: 0.08, type: 'triangle', gain: 0.09 },
+      { freq: 554.37, startOffset: 0.07, duration: 0.09, type: 'triangle', gain: 0.09 },
+      { freq: 659.25, startOffset: 0.14, duration: 0.16, type: 'sine', gain: 0.1 },
+    ],
+    140
+  );
+}
+
+export function playAuctionBid(): void {
+  playSequence(
+    [
+      { freq: 880, startOffset: 0, duration: 0.06, type: 'triangle', gain: 0.08 },
+      { freq: 1174.66, startOffset: 0.05, duration: 0.1, type: 'sine', gain: 0.09 },
+    ],
+    90
+  );
+}
+
+export function playAuctionWon(): void {
+  playSequence(
+    [
+      { freq: 523.25, startOffset: 0, duration: 0.09, type: 'triangle', gain: 0.1 },
+      { freq: 659.25, startOffset: 0.08, duration: 0.09, type: 'triangle', gain: 0.1 },
+      { freq: 783.99, startOffset: 0.16, duration: 0.1, type: 'triangle', gain: 0.11 },
+      { freq: 1046.5, startOffset: 0.24, duration: 0.25, type: 'sine', gain: 0.12 },
+    ],
+    160
+  );
+}
+

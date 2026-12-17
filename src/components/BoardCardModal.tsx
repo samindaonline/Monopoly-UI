@@ -267,7 +267,7 @@ export function CardDeckManagerModal({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void roomService.resetBoardDeckDefaults(activeDeck)}
+                  onClick={() => void roomService.resetBoardDeckDefaults(activeDeck).catch(() => {})}
                   className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
                 >
                   <RotateCcw size={14} />
@@ -422,7 +422,7 @@ export function CardDeckManagerModal({
                       {displayedCards.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => void roomService.deleteBoardCard(c.id, activeDeck)}
+                          onClick={() => void roomService.deleteBoardCard(c.id, activeDeck).catch(() => {})}
                           className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50"
                           aria-label={`Delete ${c.title}`}
                         >

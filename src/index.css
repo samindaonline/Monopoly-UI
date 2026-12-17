@@ -5,6 +5,8 @@
   --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-editorial-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-editorial-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
 }
 
 @layer base {
@@ -17,6 +19,14 @@
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }
+}
+
+.font-editorial-display {
+  font-family: var(--font-editorial-display);
+}
+
+.font-editorial-serif {
+  font-family: var(--font-editorial-serif);
 }
 
 .font-num {

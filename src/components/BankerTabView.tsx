@@ -82,7 +82,7 @@ export function BankerTabView() {
   };
 
   const handlePassGo = (playerId: string) => {
-    void roomService.bankPassGo(playerId);
+    void roomService.bankPassGo(playerId).catch(() => {});
   };
 
   const selectedPlayer = room.players.find((p) => p.id === targetPlayerId) || null;
@@ -424,11 +424,13 @@ export function BankerTabView() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (adjustBalanceInput === '') return;
-                  void roomService.managePlayer({
-                    targetPlayerId: managedPlayer.id,
-                    action: 'set_balance',
-                    amount: Math.max(0, Number(adjustBalanceInput) || 0),
-                  });
+                  void roomService
+                    .managePlayer({
+                      targetPlayerId: managedPlayer.id,
+                      action: 'set_balance',
+                      amount: Math.max(0, Number(adjustBalanceInput) || 0),
+                    })
+                    .catch(() => {});
                   setManagedPlayer(null);
                 }}
                 className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800"
@@ -464,10 +466,12 @@ export function BankerTabView() {
                 <button
                   type="button"
                   onClick={() => {
-                    void roomService.managePlayer({
-                      targetPlayerId: managedPlayer.id,
-                      action: 'toggle_bankrupt',
-                    });
+                    void roomService
+                      .managePlayer({
+                        targetPlayerId: managedPlayer.id,
+                        action: 'toggle_bankrupt',
+                      })
+                      .catch(() => {});
                     setManagedPlayer(null);
                   }}
                   className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2.5 transition-colors"
@@ -490,10 +494,12 @@ export function BankerTabView() {
                     <button
                       type="button"
                       onClick={() => {
-                        void roomService.managePlayer({
-                          targetPlayerId: managedPlayer.id,
-                          action: 'transfer_banker',
-                        });
+                        void roomService
+                          .managePlayer({
+                            targetPlayerId: managedPlayer.id,
+                            action: 'transfer_banker',
+                          })
+                          .catch(() => {});
                         setManagedPlayer(null);
                       }}
                       className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2.5 transition-colors"
@@ -505,10 +511,12 @@ export function BankerTabView() {
                     <button
                       type="button"
                       onClick={() => {
-                        void roomService.managePlayer({
-                          targetPlayerId: managedPlayer.id,
-                          action: 'remove_player',
-                        });
+                        void roomService
+                          .managePlayer({
+                            targetPlayerId: managedPlayer.id,
+                            action: 'remove_player',
+                          })
+                          .catch(() => {});
                         setManagedPlayer(null);
                       }}
                       className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-sm font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-2.5 transition-colors"

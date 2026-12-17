@@ -87,7 +87,40 @@ export function LobbyView({ user }: LobbyViewProps) {
     };
   }, [joinCode]);
 
-  const activeError = localError || roomError;
+  const extractLobbyError = (error: unknown, fallback: string): string => {
+    if (error instanceof Error) {
+      try {
+        const parsed = JSON.parse(error.message) as { error?: string };
+        if (parsed?.error) {
+          if (parsed.error.includes('permission-denied') || parsed.error.includes('Missing or insufficient permissions')) {
+            return 'Permission denied while accessing this table. Check the room code and make sure your account is verified.';
+          }
+          return parsed.error;
+        }
+      } catch {
+        return error.message || fallback;
+      }
+      return error.message || fallback;
+    }
+    return fallback;
+  };
+
+  const activeError =
+    localError ||
+    roomError ||
+    (!user.emailVerified
+      ? 'Your Google email is not verified yet. Please verify your email before creating or joining tables.'
+      : null);
+
+  const handleOpenMyRoom = (code: string) => {
+    setLocalError(null);
+    dispatch(setRoomError(null));
+    try {
+      roomService.subscribeToRoom(code);
+    } catch (error) {
+      setLocalError(extractLobbyError(error, 'Could not open this table.'));
+    }
+  };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,7 +145,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         },
       });
     } catch (error) {
-      setLocalError(error instanceof Error ? error.message : 'Could not create room.');
+      setLocalError(extractLobbyError(error, 'Could not create room.'));
     } finally {
       setSubmitting(false);
     }
@@ -140,7 +173,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         playerName: playerName.trim(),
       });
     } catch (error) {
-      setLocalError(error instanceof Error ? error.message : 'Could not join room.');
+      setLocalError(extractLobbyError(error, 'Could not join room.'));
     } finally {
       setSubmitting(false);
     }
@@ -533,7 +566,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                 <button
                   key={r.code}
                   type="button"
-                  onClick={() => roomService.subscribeToRoom(r.code)}
+                  onClick={() => handleOpenMyRoom(r.code)}
                   className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
                 >
                   <div className="min-w-0">

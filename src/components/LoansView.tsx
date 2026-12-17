@@ -57,13 +57,15 @@ export function LoansView() {
     e.preventDefault();
     const principal = Math.round(Number(principalInput) || 0);
     if (principal <= 0 || !borrowerId) return;
-    void roomService.createLoan({
-      lenderId,
-      borrowerId,
-      principal,
-      interestPercent: Math.max(0, Math.round(Number(interestInput) || 0)),
-      note: noteInput.trim(),
-    });
+    void roomService
+      .createLoan({
+        lenderId,
+        borrowerId,
+        principal,
+        interestPercent: Math.max(0, Math.round(Number(interestInput) || 0)),
+        note: noteInput.trim(),
+      })
+      .catch(() => {});
     setCreateOpen(false);
   };
 
@@ -72,10 +74,12 @@ export function LoansView() {
     if (!repayingLoan) return;
     const amount = Math.round(Number(repayAmountInput) || 0);
     if (amount <= 0) return;
-    void roomService.repayLoan({
-      loanId: repayingLoan.id,
-      amount,
-    });
+    void roomService
+      .repayLoan({
+        loanId: repayingLoan.id,
+        amount,
+      })
+      .catch(() => {});
     setRepayingLoan(null);
   };
 
@@ -143,9 +147,21 @@ export function LoansView() {
                 loan.totalDue > 0
                   ? Math.min(100, Math.round((loan.amountRepaid / loan.totalDue) * 100))
                   : 100;
+              const isLenderOffer =
+                loan.lenderId !== 'BANK' && loan.createdBy === loan.lenderId;
               const canRespond =
                 loan.status === 'pending' &&
-                (loan.lenderId === 'BANK' ? isBanker : currentPlayerId === loan.lenderId);
+                (isLenderOffer
+                  ? currentPlayerId === loan.borrowerId
+                  : loan.lenderId === 'BANK'
+                    ? isBanker
+                    : currentPlayerId === loan.lenderId);
+              const canWithdrawOffer =
+                loan.status === 'pending' &&
+                !canRespond &&
+                (currentPlayerId === loan.borrowerId ||
+                  currentPlayerId === loan.lenderId ||
+                  (loan.lenderId === 'BANK' && isBanker));
               const canRepay =
                 loan.status === 'active' &&
                 (currentPlayerId === loan.borrowerId || isBanker);
@@ -220,7 +236,7 @@ export function LoansView() {
                     )}
                   </div>
 
-                  {(canRespond || canRepay) && (
+                  {(canRespond || canWithdrawOffer || canRepay) && (
                     <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                       {canRespond && (
                         <>
@@ -228,30 +244,58 @@ export function LoansView() {
                             whileTap={{ scale: 0.97 }}
                             type="button"
                             onClick={() =>
-                              void roomService.respondLoan({
-                                loanId: loan.id,
-                                decision: 'approve',
-                              })
+                              void roomService
+                                .respondLoan({
+                                  loanId: loan.id,
+                                  decision: 'approve',
+                                })
+                                .catch(() => {})
                             }
                             className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5"
                           >
                             <Check size={15} />
-                            Approve
+                            {isLenderOffer ? 'Accept Offer' : 'Approve'}
                           </motion.button>
                           <motion.button
                             whileTap={{ scale: 0.97 }}
                             type="button"
                             onClick={() =>
-                              void roomService.respondLoan({
-                                loanId: loan.id,
-                                decision: 'decline',
-                              })
+                              void roomService
+                                .respondLoan({
+                                  loanId: loan.id,
+                                  decision: 'decline',
+                                })
+                                .catch(() => {})
                             }
                             className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold"
                           >
                             Decline
                           </motion.button>
                         </>
+                      )}
+
+                      {canWithdrawOffer && (
+                        <div className="w-full flex items-center justify-between gap-2">
+                          <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">
+                            Waiting for{' '}
+                            {isLenderOffer ? loan.borrowerName : loan.lenderName}
+                          </span>
+                          <motion.button
+                            whileTap={{ scale: 0.97 }}
+                            type="button"
+                            onClick={() =>
+                              void roomService
+                                .respondLoan({
+                                  loanId: loan.id,
+                                  decision: 'decline',
+                                })
+                                .catch(() => {})
+                            }
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold"
+                          >
+                            Cancel
+                          </motion.button>
+                        </div>
                       )}
 
                       {canRepay && (
