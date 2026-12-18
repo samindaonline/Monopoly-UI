@@ -23,6 +23,7 @@ export interface Player {
   tokenId?: string;
   boardPosition?: number;
   inJail?: boolean;
+  jailFreeCards?: number;
 }
 
 export type TransactionType =
@@ -293,6 +294,8 @@ export interface DiceRollRecord {
   toPosition: number;
   passedGo: boolean;
   sentToJail: boolean;
+  freedFromJail?: boolean;
+  stayedInJail?: boolean;
   landedSpaceIndex: number;
   landedSpaceName: string;
   landedSpaceType: BoardSpaceType;

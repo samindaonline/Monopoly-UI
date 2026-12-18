@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  BarChart3,
   Building2,
   ChevronRight,
   Flag,
@@ -23,6 +24,11 @@ import { useAppSelector } from '../store';
 import { selectEconomicStats } from '../store/selectors';
 import type { BoardSpaceConfig, Player, PropertyDeedData } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
+import {
+  formatGrowthRate,
+  getGdpGrowthTrendLabel,
+  getGdpRegimeLabel,
+} from '../utils/gdpCalculator';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -147,8 +153,8 @@ export function EconomicStatsView() {
         </div>
       </motion.section>
 
-      {/* Vibrant Metric Trio */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+      {/* Vibrant Metric Quartet */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -191,7 +197,7 @@ export function EconomicStatsView() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 sm:col-span-1 md:col-span-2 lg:col-span-1"
+          className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -205,7 +211,150 @@ export function EconomicStatsView() {
             {formatMoney(stats.totalVolume, currency)}
           </p>
         </motion.div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+          className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Average GDP
+            </span>
+            <span
+              className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${
+                stats.gdpRegime === 'high'
+                  ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400'
+                  : stats.gdpRegime === 'low'
+                    ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-400'
+                    : 'bg-teal-100 dark:bg-teal-950/70 text-teal-700 dark:text-teal-400'
+              }`}
+            >
+              <BarChart3 size={16} />
+            </span>
+          </div>
+          <p
+            className={`font-num text-2xl sm:text-3xl font-bold mt-3 truncate ${
+              stats.gdpRegime === 'high'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : stats.gdpRegime === 'low'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-teal-600 dark:text-teal-400'
+            }`}
+          >
+            {formatMoney(stats.averageGdp, currency)}
+          </p>
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">
+            {getGdpRegimeLabel(stats.gdpRegime)}
+            {(stats.gdpGrowthRatePercent ?? stats.gdpBaselineGrowthPercent) !== null
+              ? ` · Growth ${formatGrowthRate(stats.gdpGrowthRatePercent ?? stats.gdpBaselineGrowthPercent)}`
+              : ''}
+          </p>
+        </motion.div>
       </section>
+
+      {/* Table-Wide GDP Growth & Velocity Breakdown (Whole-Table Aggregate Only) */}
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, delay: 0.125, ease: [0.16, 1, 0.3, 1] }}
+        className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-teal-100 dark:bg-teal-950/70 text-teal-700 dark:text-teal-400 inline-flex items-center justify-center shrink-0">
+              <TrendingUp size={16} />
+            </span>
+            <div>
+              <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
+                Table GDP Growth &amp; Output
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Whole-table macroeconomic output averaged across completed rounds
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`text-xs font-semibold ${
+              stats.gdpGrowthTrend === 'accelerating'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : stats.gdpGrowthTrend === 'cooling'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {getGdpGrowthTrendLabel(stats.gdpGrowthTrend)}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Round Growth Rate
+            </p>
+            <p
+              className={`font-num text-base sm:text-lg font-bold mt-1 ${
+                stats.gdpGrowthRatePercent === null
+                  ? 'text-slate-500 dark:text-slate-400'
+                  : stats.gdpGrowthRatePercent >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {formatGrowthRate(stats.gdpGrowthRatePercent)}
+            </p>
+            <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+              vs prior round avg
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Growth vs Baseline
+            </p>
+            <p
+              className={`font-num text-base sm:text-lg font-bold mt-1 ${
+                stats.gdpBaselineGrowthPercent === null
+                  ? 'text-slate-500 dark:text-slate-400'
+                  : stats.gdpBaselineGrowthPercent >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {formatGrowthRate(stats.gdpBaselineGrowthPercent)}
+            </p>
+            <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+              Base {formatMoney(stats.gdpBaseline, currency)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Multi-Round Average
+            </p>
+            <p className="font-num text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+              {formatMoney(stats.gdpCumulativeAverage, currency)}
+            </p>
+            <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+              Across {stats.gdpCompletedRounds} {stats.gdpCompletedRounds === 1 ? 'round' : 'rounds'}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Peak Table GDP
+            </p>
+            <p className="font-num text-base sm:text-lg font-bold text-teal-600 dark:text-teal-400 mt-1">
+              {formatMoney(stats.gdpPeakAverage, currency)}
+            </p>
+            <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+              Highest round average
+            </p>
+          </div>
+        </div>
+      </motion.section>
 
       {/* Player Properties & Hotel Payments */}
       <motion.section
@@ -438,6 +587,13 @@ export function EconomicStatsView() {
         </div>
 
         <div className="px-5 py-3.5 flex items-center justify-between gap-4">
+          <span className="text-slate-500 dark:text-slate-400">Completed Rounds</span>
+          <span className="font-num font-bold text-slate-900 dark:text-slate-100">
+            {stats.gdpCompletedRounds}
+          </span>
+        </div>
+
+        <div className="px-5 py-3.5 flex items-center justify-between gap-4">
           <span className="text-slate-500 dark:text-slate-400">Active Loans · Agreements</span>
           <span className="font-num font-bold text-slate-900 dark:text-slate-100">
             {activeLoansCount} · {activeAgreementsCount}
@@ -507,7 +663,9 @@ export function EconomicStatsView() {
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
                       <Home size={15} className="text-emerald-600 dark:text-emerald-400" />
-                      Owned Properties, Houses &amp; Hotels
+                      {room.boardEnabled
+                        ? 'Owned Properties, Houses & Hotels'
+                        : 'Owned Title Deeds'}
                     </h4>
                   </div>
 
@@ -663,7 +821,7 @@ export function EconomicStatsView() {
 
                               {/* Build / Mortgage Costs Row */}
                               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
-                                {!isAirport && !isUtility && (
+                                {room.boardEnabled && !isAirport && !isUtility && (
                                   <>
                                     <span>
                                       House Cost:{' '}

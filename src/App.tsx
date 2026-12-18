@@ -31,6 +31,7 @@ import {
 export default function App() {
   const dispatch = useAppDispatch();
   const roomCode = useAppSelector((s) => s.room.code);
+  const ownerUid = useAppSelector((s) => s.room.ownerUid);
   const boardEnabled = useAppSelector((s) => s.room.boardEnabled);
   const players = useAppSelector((s) => s.room.players);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
@@ -38,7 +39,9 @@ export default function App() {
   const activeView = useAppSelector((s) => s.ui.activeView);
   const actionBannerError = useAppSelector((s) => s.ui.actionBannerError);
   const currentPlayer = players.find((p) => p.id === currentPlayerId) || null;
-  const isBanker = Boolean(currentPlayer?.isBanker);
+  const isBanker = Boolean(
+    currentPlayer && (ownerUid ? currentPlayer.id === ownerUid : currentPlayer.isBanker)
+  );
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);

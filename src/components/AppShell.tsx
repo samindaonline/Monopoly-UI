@@ -196,39 +196,39 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   const renderSidebarContent = (isMobile = false) => (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800">
+    <div className="flex flex-col h-full min-h-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800">
       {/* Brand Header */}
-      <div className="h-14 px-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
-            <Landmark size={17} />
+      <div className="h-12 px-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+            <Landmark size={15} />
           </span>
-          <span className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+          <span className="font-display font-bold text-sm lg:text-base tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
             Mono Wallet
           </span>
         </div>
         <button
           type="button"
           onClick={() => dispatch(toggleMobileSidebar(false))}
-          className="md:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="md:hidden min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           aria-label="Close navigation menu"
         >
-          <X size={20} />
+          <X size={18} />
         </button>
       </div>
 
       {/* Minimal Room Code Strip */}
-      <div className="p-4 border-b border-slate-100 dark:border-slate-800">
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <span className="text-xs font-medium text-slate-400 dark:text-slate-500 truncate">
+      <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 truncate">
             {room.settings?.name || 'Table'}
           </span>
-          <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
             {room.connectionStatus === 'connected' ? 'Live' : 'Syncing'}
           </span>
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-lg lg:text-xl font-bold tracking-widest text-slate-900 dark:text-slate-100 tabular-nums">
+        <div className="flex items-center justify-between gap-2 mt-0.5">
+          <span className="font-mono text-base lg:text-lg font-bold tracking-widest text-slate-900 dark:text-slate-100 tabular-nums">
             {room.code}
           </span>
           <div className="flex items-center gap-1">
@@ -236,36 +236,39 @@ export function AppShell({ children }: AppShellProps) {
               whileTap={{ scale: 0.94 }}
               type="button"
               onClick={handleCopyCode}
-              className="min-w-[44px] min-h-[44px] md:min-w-[40px] md:min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+              className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               title="Copy room code"
               aria-label="Copy room code"
             >
               {copiedCode ? (
-                <Check size={16} className="text-emerald-600 dark:text-emerald-400" />
+                <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <Copy size={16} />
+                <Copy size={14} />
               )}
             </motion.button>
             <motion.button
               whileTap={{ scale: 0.94 }}
               type="button"
               onClick={handleCopyInviteLink}
-              className="min-w-[44px] min-h-[44px] md:min-w-[40px] md:min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+              className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               title="Copy invite link"
               aria-label="Copy invite link"
             >
               {copiedLink ? (
-                <Check size={16} className="text-emerald-600 dark:text-emerald-400" />
+                <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <Share2 size={16} />
+                <Share2 size={14} />
               )}
             </motion.button>
           </div>
         </div>
       </div>
 
-      {/* Sidebar Menu Items */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-1.5" aria-label="Main navigation">
+      {/* Full-Height Scrollable Sidebar Menu Items */}
+      <nav
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 flex flex-col gap-1"
+        aria-label="Main navigation"
+      >
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = ui.activeView === item.id;
@@ -274,7 +277,7 @@ export function AppShell({ children }: AppShellProps) {
               key={item.id}
               type="button"
               onClick={() => dispatch(setActiveView(item.id))}
-              className={`relative w-full min-h-[44px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold transition-colors whitespace-nowrap z-10 ${
+              className={`relative w-full shrink-0 min-h-[42px] px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 text-[13px] lg:text-sm font-semibold transition-colors whitespace-nowrap z-10 ${
                 active
                   ? 'text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
@@ -287,8 +290,8 @@ export function AppShell({ children }: AppShellProps) {
                   className={`absolute inset-0 rounded-xl -z-10 ${NAV_ACCENTS[item.id]}`}
                 />
               )}
-              <span className="flex items-center gap-3 min-w-0">
-                <Icon size={18} className="shrink-0" />
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Icon size={17} className="shrink-0" />
                 <span className="truncate">{item.label}</span>
               </span>
               {item.badgeCount ? (
@@ -306,10 +309,10 @@ export function AppShell({ children }: AppShellProps) {
       </nav>
 
       {/* Current Seat & Leave Room Actions */}
-      <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 pb-safe">
+      <div className="px-2.5 py-2 border-t border-slate-100 dark:border-slate-800 space-y-1 shrink-0 pb-safe">
         {currentPlayer && (
-          <div className="px-2.5 py-2 flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="px-2 py-1 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <PlayerAvatar
                 name={currentPlayer.name}
                 color={currentPlayer.color}
@@ -317,16 +320,16 @@ export function AppShell({ children }: AppShellProps) {
                 size="sm"
                 isBanker={currentPlayer.isBanker}
               />
-              <div className="min-w-0">
-                <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+              <div className="min-w-0 leading-tight">
+                <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
                   {currentPlayer.isBanker ? 'Banker' : 'Player'}
                 </p>
-                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                <p className="text-xs lg:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {currentPlayer.name}
                 </p>
               </div>
             </div>
-            <span className="font-num text-sm font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+            <span className="font-num text-xs lg:text-sm font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
               {formatMoney(currentPlayer.balance ?? 0, currency)}
             </span>
           </div>
@@ -334,9 +337,9 @@ export function AppShell({ children }: AppShellProps) {
         <button
           type="button"
           onClick={handleLeaveRoom}
-          className="w-full min-h-[44px] px-3 py-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 text-xs lg:text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
         >
-          <LogOut size={16} />
+          <LogOut size={15} />
           Leave Room
         </button>
       </div>
@@ -347,9 +350,9 @@ export function AppShell({ children }: AppShellProps) {
     navItems.find((item) => item.id === ui.activeView)?.label || 'Workspace';
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
-      {/* Tablet & Desktop Permanent Sidebar */}
-      <aside className="hidden md:block md:w-56 lg:w-64 shrink-0 sticky top-0 h-screen">
+    <div className="min-h-dvh bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
+      {/* Tablet & Desktop Full-Height Fixed Sidebar (never scrolls with page) */}
+      <aside className="hidden md:flex md:flex-col md:fixed md:inset-y-0 md:left-0 md:w-56 lg:w-64 md:z-30 h-dvh max-h-dvh">
         {renderSidebarContent(false)}
       </aside>
 
@@ -371,7 +374,7 @@ export function AppShell({ children }: AppShellProps) {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              className="relative w-72 max-w-[85vw] h-full z-10"
+              className="relative w-72 max-w-[85vw] h-dvh max-h-dvh flex flex-col z-10"
             >
               {renderSidebarContent(true)}
             </motion.div>
@@ -380,7 +383,7 @@ export function AppShell({ children }: AppShellProps) {
       </AnimatePresence>
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 flex flex-col min-h-dvh md:pl-56 lg:pl-64">
         {/* Top Navigation Bar */}
         <header className="sticky top-0 z-30 h-12 md:h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">

@@ -5,6 +5,7 @@ import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
 import { formatMoney } from '../utils/format';
 import { PlayerAvatar } from './PlayerAvatar';
+import { PlayerDeedsPanel } from './PlayerDeedsPanel';
 import { PlayerQrModal } from './PlayerQrModal';
 import { QrScanPayModal } from './QrScanPayModal';
 
@@ -438,6 +439,10 @@ export function MoneyTabView() {
                   </p>
                   <p className="text-xs text-slate-400 dark:text-slate-500">
                     {p.isBanker ? 'Banker' : 'Player'}
+                    {p.inJail ? ' · In Jail' : ''}
+                    {(p.jailFreeCards ?? 0) > 0
+                      ? ` · ${p.jailFreeCards} Escape ${p.jailFreeCards === 1 ? 'Card' : 'Cards'}`
+                      : ''}
                     {p.isBankrupt ? ' · Bankrupt' : ''}
                   </p>
                 </div>
@@ -464,6 +469,10 @@ export function MoneyTabView() {
           ))}
         </div>
       </section>
+
+      <div className="lg:col-span-12">
+        <PlayerDeedsPanel />
+      </div>
 
       <PlayerQrModal
         open={showMyQr}

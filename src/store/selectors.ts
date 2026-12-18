@@ -1,7 +1,9 @@
 import { createSelector } from '@reduxjs/toolkit';
+import { calculateTableGdp, type GdpGrowthTrend, type GdpRegime } from '../utils/gdpCalculator';
 import type { RootState } from './index';
 
 const selectPlayers = (state: RootState) => state.room.players;
+const selectSettings = (state: RootState) => state.room.settings;
 const selectTotalCashInFlow = (state: RootState) => state.room.totalCashInFlow;
 const selectTransactions = (state: RootState) => state.transactions.items;
 const selectLoans = (state: RootState) => state.loans.items;
@@ -26,12 +28,22 @@ export interface EconomicStats {
   totalVolume: number;
   totalPassGoCount: number;
   totalPassGoAmount: number;
+  averageGdp: number;
+  gdpRegime: GdpRegime;
+  gdpCompletedRounds: number;
+  gdpDeltaPercent: number | null;
+  gdpGrowthRatePercent: number | null;
+  gdpBaselineGrowthPercent: number | null;
+  gdpCumulativeAverage: number;
+  gdpPeakAverage: number;
+  gdpGrowthTrend: GdpGrowthTrend;
+  gdpBaseline: number;
   passGoByPlayer: PlayerPassGoStat[];
 }
 
 export const selectEconomicStats = createSelector(
-  [selectPlayers, selectTotalCashInFlow, selectTransactions, selectLoans],
-  (players, totalCashInFlow, transactions, loans): EconomicStats => {
+  [selectPlayers, selectSettings, selectTotalCashInFlow, selectTransactions, selectLoans],
+  (players, settings, totalCashInFlow, transactions, loans): EconomicStats => {
     let bankruptCount = 0;
 
     for (const p of players) {
@@ -113,6 +125,8 @@ export const selectEconomicStats = createSelector(
       }
     }
 
+    const tableGdp = calculateTableGdp(players, transactions, settings);
+
     return {
       totalCashInFlow,
       playerCount: players.length,
@@ -122,6 +136,16 @@ export const selectEconomicStats = createSelector(
       totalVolume,
       totalPassGoCount,
       totalPassGoAmount,
+      averageGdp: tableGdp.averageGdp,
+      gdpRegime: tableGdp.regime,
+      gdpCompletedRounds: tableGdp.totalRoundsCompleted,
+      gdpDeltaPercent: tableGdp.deltaPercent,
+      gdpGrowthRatePercent: tableGdp.growthRatePercent,
+      gdpBaselineGrowthPercent: tableGdp.baselineGrowthPercent,
+      gdpCumulativeAverage: tableGdp.cumulativeAverageGdp,
+      gdpPeakAverage: tableGdp.peakAverageGdp,
+      gdpGrowthTrend: tableGdp.growthTrend,
+      gdpBaseline: tableGdp.baselineGdp,
       passGoByPlayer,
     };
   }

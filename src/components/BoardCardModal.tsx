@@ -1,6 +1,7 @@
 import {
   Edit3,
   HelpCircle,
+  KeyRound,
   Package,
   Plus,
   RotateCcw,
@@ -37,6 +38,22 @@ export function DrawnCardModal({
   dismissing = false,
 }: DrawnCardModalProps) {
   const isChance = drawnCard?.deck === 'chance';
+  const cardText = drawnCard
+    ? `${drawnCard.card.title} ${drawnCard.card.description} ${drawnCard.card.actionSummary}`
+    : '';
+  const isGoToJail = Boolean(
+    drawnCard &&
+      (drawnCard.card.id.includes('go_to_jail') ||
+        (drawnCard.card.category === 'jail' && /\bgo\s+to\s+jail\b/i.test(cardText)))
+  );
+  const isJailFree = Boolean(
+    drawnCard &&
+      !isGoToJail &&
+      (drawnCard.card.id.includes('get_out_of_jail_free') ||
+        /get\s+out\s+(?:of|from)\s+jail\s+free/i.test(cardText) ||
+        (drawnCard.card.category === 'jail' &&
+          /\b(jail\s*free|escape|pardon|free\s+(?:from|of)\s+jail)\b/i.test(cardText)))
+  );
 
   return (
     <AnimatePresence>
@@ -100,6 +117,15 @@ export function DrawnCardModal({
               <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-950/50 px-4 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200">
                 Action: {drawnCard.card.actionSummary}
               </div>
+
+              {isJailFree && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center justify-center gap-2">
+                  <KeyRound size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>
+                    Saved to {drawnCard.drawnByName}&apos;s hand — use anytime to leave Jail free or send to another player.
+                  </span>
+                </div>
+              )}
 
               {drawnCard.card.isPlaceholder && (
                 <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5">

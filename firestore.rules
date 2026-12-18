@@ -46,10 +46,7 @@ service cloud.firestore {
     function isRoomBankerOrOwner(roomCode) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/rooms/$(roomCode))
-        && (
-          get(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
-          || get(/databases/$(database)/documents/rooms/$(roomCode)).data.bankerId == request.auth.uid
-        );
+        && get(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid;
     }
 
     // Entity validation blueprints
@@ -82,7 +79,7 @@ service cloud.firestore {
 
     function isValidPlayer(data, playerId) {
       return data.keys().hasAll(['id', 'name', 'color', 'balance', 'isBanker', 'isBankrupt', 'joinedAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'jailFreeCards', 'joinedAt', 'updatedAt'])
         && data.id == playerId
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 32
@@ -94,6 +91,7 @@ service cloud.firestore {
         && (!('tokenId' in data) || (data.tokenId is string && data.tokenId.size() >= 1 && data.tokenId.size() <= 32 && data.tokenId.matches('^[a-z0-9_]+$')))
         && (!('boardPosition' in data) || (data.boardPosition is number && data.boardPosition >= 0 && data.boardPosition <= 39))
         && (!('inJail' in data) || data.inJail is bool)
+        && (!('jailFreeCards' in data) || (data.jailFreeCards is number && data.jailFreeCards >= 0 && data.jailFreeCards <= 16))
         && data.joinedAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -312,6 +310,7 @@ service cloud.firestore {
         && isValidRoomCode(roomCode)
         && isValidRoom(incoming(), roomCode)
         && incoming().ownerUid == existing().ownerUid
+        && incoming().bankerId == existing().bankerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
@@ -326,6 +325,7 @@ service cloud.firestore {
           // Action: Non-banker player leaves room
           || (
             request.auth.uid in existing().memberUids
+            && request.auth.uid != existing().ownerUid
             && request.auth.uid != existing().bankerId
             && !(request.auth.uid in incoming().memberUids)
             && existing().memberUids.hasAll(incoming().memberUids)
@@ -336,16 +336,16 @@ service cloud.firestore {
             request.auth.uid in existing().memberUids
             && incoming().diff(existing()).affectedKeys().hasOnly(['bankBalance', 'updatedAt'])
           )
-          // Action: Banker or owner manages room settings, board activation, banker role, or membership
+          // Action: Room creator (Banker) manages room settings, board activation, or membership
           || (
-            (existing().ownerUid == request.auth.uid || existing().bankerId == request.auth.uid)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'bankerId', 'memberUids', 'boardEnabled', 'updatedAt'])
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'updatedAt'])
           )
         );
 
       allow delete: if isVerified()
         && isValidRoomCode(roomCode)
-        && (existing().ownerUid == request.auth.uid || existing().bankerId == request.auth.uid);
+        && existing().ownerUid == request.auth.uid;
 
       // Players subcollection
       match /players/{playerId} {
@@ -356,17 +356,19 @@ service cloud.firestore {
           && isValidId(playerId)
           && playerId == request.auth.uid
           && isValidPlayer(incoming(), playerId)
-          && isRoomMemberAfter(roomCode)
           && incoming().joinedAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && isRoomMemberAfter(roomCode)
+          && incoming().isBanker == (getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == playerId);
 
         allow update: if isVerified()
           && isValidId(playerId)
           && isValidPlayer(incoming(), playerId)
-          && (isRoomMember(roomCode) || isRoomMemberAfter(roomCode))
           && incoming().id == existing().id
+          && incoming().isBanker == existing().isBanker
           && incoming().joinedAt == existing().joinedAt
           && incoming().updatedAt == request.time
+          && (isRoomMember(roomCode) || isRoomMemberAfter(roomCode))
           && (
             (
               isRoomMember(roomCode)
@@ -382,11 +384,36 @@ service cloud.firestore {
                 )
                 || (
                   playerId == request.auth.uid
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['boardPosition', 'inJail', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['boardPosition', 'inJail', 'jailFreeCards', 'updatedAt'])
+                )
+                || (
+                  playerId == request.auth.uid
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'inJail', 'updatedAt'])
+                  && existing().inJail == true
+                  && incoming().inJail == false
+                  && incoming().balance <= existing().balance - 50
+                )
+                || (
+                  playerId == request.auth.uid
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['jailFreeCards', 'updatedAt'])
+                  && ('jailFreeCards' in existing()) && existing().jailFreeCards is number && existing().jailFreeCards >= 1
+                  && incoming().jailFreeCards == existing().jailFreeCards - 1
+                )
+                || (
+                  playerId != request.auth.uid
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['jailFreeCards', 'updatedAt'])
+                  && existing().isBankrupt == false
+                  && incoming().jailFreeCards is number && incoming().jailFreeCards >= 1 && incoming().jailFreeCards <= 16
+                  && (
+                    (!('jailFreeCards' in existing()) && incoming().jailFreeCards == 1)
+                    || (('jailFreeCards' in existing()) && existing().jailFreeCards is number && incoming().jailFreeCards == existing().jailFreeCards + 1)
+                  )
+                  && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.jailFreeCards
+                     == get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.jailFreeCards - 1
                 )
                 || (
                   isRoomBankerOrOwner(roomCode)
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'jailFreeCards', 'updatedAt'])
                 )
               )
             )
@@ -396,7 +423,8 @@ service cloud.firestore {
               && isRoomMemberAfter(roomCode)
               && incoming().isBanker == false
               && incoming().isBankrupt == false
-              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'boardPosition', 'inJail', 'updatedAt'])
+              && (!('jailFreeCards' in incoming()) || incoming().jailFreeCards == 0)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'boardPosition', 'inJail', 'jailFreeCards', 'updatedAt'])
             )
           );
 

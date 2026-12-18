@@ -2,11 +2,13 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Ban,
-  Crown,
   Flag,
+  KeyRound,
   Landmark,
   LayoutGrid,
+  Lock,
   Settings2,
+  Unlock,
   UserCheck,
   UserX,
   X,
@@ -329,6 +331,10 @@ export function BankerTabView() {
                     </p>
                     <p className="text-xs text-slate-400 dark:text-slate-500">
                       {player.isBanker ? 'Banker' : 'Player'}
+                      {player.inJail ? ' · In Jail' : ''}
+                      {(player.jailFreeCards ?? 0) > 0
+                        ? ` · ${player.jailFreeCards} Escape ${player.jailFreeCards === 1 ? 'Card' : 'Cards'}`
+                        : ''}
                       {player.isBankrupt ? ' · Bankrupt' : ''}
                     </p>
                   </div>
@@ -469,6 +475,60 @@ export function BankerTabView() {
                     void roomService
                       .managePlayer({
                         targetPlayerId: managedPlayer.id,
+                        action: managedPlayer.inJail ? 'release_from_jail' : 'send_to_jail',
+                      })
+                      .catch(() => {});
+                    setManagedPlayer(null);
+                  }}
+                  className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2.5 transition-colors ${
+                    managedPlayer.inJail
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-900 dark:text-amber-200'
+                  }`}
+                >
+                  {managedPlayer.inJail ? (
+                    <>
+                      <Unlock size={17} />
+                      Release from Jail
+                    </>
+                  ) : (
+                    <>
+                      <Lock size={17} />
+                      Send to Jail
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void roomService
+                      .managePlayer({
+                        targetPlayerId: managedPlayer.id,
+                        action: 'grant_jail_free_card',
+                      })
+                      .catch(() => {});
+                    setManagedPlayer(null);
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center justify-between gap-2.5 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <KeyRound size={17} className="text-amber-500" />
+                    Give Get Out of Jail Free Card
+                  </span>
+                  {(managedPlayer.jailFreeCards ?? 0) > 0 && (
+                    <span className="font-num text-xs font-bold text-amber-600 dark:text-amber-400">
+                      {managedPlayer.jailFreeCards} held
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void roomService
+                      .managePlayer({
+                        targetPlayerId: managedPlayer.id,
                         action: 'toggle_bankrupt',
                       })
                       .catch(() => {});
@@ -489,42 +549,23 @@ export function BankerTabView() {
                   )}
                 </button>
 
-                {!managedPlayer.isBanker && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void roomService
-                          .managePlayer({
-                            targetPlayerId: managedPlayer.id,
-                            action: 'transfer_banker',
-                          })
-                          .catch(() => {});
-                        setManagedPlayer(null);
-                      }}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2.5 transition-colors"
-                    >
-                      <Crown size={17} className="text-emerald-600 dark:text-emerald-400" />
-                      Make Banker
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void roomService
-                          .managePlayer({
-                            targetPlayerId: managedPlayer.id,
-                            action: 'remove_player',
-                          })
-                          .catch(() => {});
-                        setManagedPlayer(null);
-                      }}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-sm font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-2.5 transition-colors"
-                    >
-                      <UserX size={17} />
-                      Remove Player
-                    </button>
-                  </>
+                {!managedPlayer.isBanker && managedPlayer.id !== room.ownerUid && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void roomService
+                        .managePlayer({
+                          targetPlayerId: managedPlayer.id,
+                          action: 'remove_player',
+                        })
+                        .catch(() => {});
+                      setManagedPlayer(null);
+                    }}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-sm font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-2.5 transition-colors"
+                  >
+                    <UserX size={17} />
+                    Remove Player
+                  </button>
                 )}
               </div>
             </motion.div>

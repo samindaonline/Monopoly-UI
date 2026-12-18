@@ -1,18 +1,14 @@
-import { AlertCircle, Building2, Check, Download, FileText, Loader2 } from 'lucide-react';
+import { AlertCircle, Check, Download, FileText, Loader2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import { useAppSelector } from '../store';
 import { formatMoney } from '../utils/format';
+import { formatGrowthRate, getGdpRegimeLabel } from '../utils/gdpCalculator';
 import {
   buildNewspaperEdition,
   type NewspaperArticle,
   type NewspaperBeat,
 } from '../utils/newspaperEngine';
-import {
-  getSecondaryEditorialPhoto,
-  selectEditorialPhotoForArticle,
-  type EditorialPhotoMeta,
-} from '../utils/newspaperImages';
 import { exportNewspaperToPdf } from '../utils/newspaperPdf';
 
 const BEAT_TABS: Array<{ id: NewspaperBeat; label: string }> = [
@@ -20,6 +16,7 @@ const BEAT_TABS: Array<{ id: NewspaperBeat; label: string }> = [
   { id: 'real_estate', label: 'Real Estate' },
   { id: 'capital_loans', label: 'Loans & Treaties' },
   { id: 'transfers_treasury', label: 'Treasury & Transfers' },
+  { id: 'civic_jail', label: 'Jail & Civic' },
 ];
 
 function formatStoryTime(ts: number): string {
@@ -36,50 +33,6 @@ function formatPublishedDate(ts: number): string {
     month: 'long',
     day: 'numeric',
   });
-}
-
-function EditorialFigure({
-  photo,
-  figureNumber,
-  className = '',
-}: {
-  photo: EditorialPhotoMeta;
-  figureNumber: number;
-  className?: string;
-}) {
-  const [imgFailed, setImgFailed] = useState(false);
-
-  return (
-    <figure className={`space-y-1.5 ${className}`}>
-      <div className="relative aspect-[4/3] w-full overflow-hidden border border-[#C7BFAE] dark:border-stone-700 bg-[#EBE6DF] dark:bg-stone-900">
-        {imgFailed ? (
-          <div className="h-full w-full flex flex-col items-center justify-center p-4 text-center text-[#57534E] dark:text-stone-400">
-            <Building2 size={24} className="mb-1.5 opacity-70" />
-            <span className="font-editorial-display text-xs font-bold uppercase tracking-wider">
-              {photo.credit}
-            </span>
-          </div>
-        ) : (
-          <img
-            src={photo.src}
-            alt={photo.alt}
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="h-full w-full object-cover sepia-[0.12] contrast-[1.03] dark:brightness-90"
-          />
-        )}
-      </div>
-      <figcaption className="font-editorial-serif italic text-[11px] leading-snug text-[#57534E] dark:text-stone-400">
-        <span className="font-sans not-italic font-semibold uppercase tracking-wider text-[10px] text-[#1C1917] dark:text-stone-200 mr-1.5">
-          Fig. {figureNumber}.
-        </span>
-        {photo.caption}{' '}
-        <span className="text-[10px] not-italic uppercase tracking-wider text-[#78716C] dark:text-stone-500">
-          ({photo.credit})
-        </span>
-      </figcaption>
-    </figure>
-  );
 }
 
 export function NewspaperView() {
@@ -145,15 +98,6 @@ export function NewspaperView() {
     activeBeat === 'all'
       ? edition.wireBriefs
       : visibleArticles.slice(5);
-
-  const leadPhoto = useMemo(
-    () => selectEditorialPhotoForArticle(leadStory, activeBeat),
-    [leadStory, activeBeat]
-  );
-  const secondaryPhoto = useMemo(
-    () => getSecondaryEditorialPhoto(leadPhoto.id, activeBeat),
-    [leadPhoto.id, activeBeat]
-  );
 
   const handleExportPdf = async () => {
     if (pdfFeedback === 'exporting') return;
@@ -230,7 +174,7 @@ export function NewspaperView() {
           The Mono Chronicle
         </h2>
         <p className="font-editorial-serif italic text-xs sm:text-sm text-[#57534E] dark:text-stone-400 mt-2.5">
-          Real Estate · Capital Markets · Bilateral Treaties · Global Edition Dispatch
+          Real Estate · Capital Markets · Bilateral Treaties · Jail &amp; Civic Dispatch
         </p>
 
         {/* Double-Rule Dateline Bar */}
@@ -258,7 +202,7 @@ export function NewspaperView() {
       {/* Market Pulse Strip */}
       <section
         aria-label="Market summary figures"
-        className="mx-4 sm:mx-7 lg:mx-9 border-b border-[#D6CEBE] dark:border-stone-800 pb-3.5 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4"
+        className="mx-4 sm:mx-7 lg:mx-9 border-b border-[#D6CEBE] dark:border-stone-800 pb-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4"
       >
         <div>
           <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
@@ -266,6 +210,28 @@ export function NewspaperView() {
           </p>
           <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-[#14532D] dark:text-emerald-400 mt-0.5">
             {formatMoney(pulse.totalMarketNetWorth, edition.currency)}
+          </p>
+        </div>
+        <div>
+          <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
+            Average GDP
+          </p>
+          <p
+            className={`font-mono tabular-nums text-sm sm:text-base font-bold mt-0.5 ${
+              pulse.gdpRegime === 'high'
+                ? 'text-[#14532D] dark:text-emerald-400'
+                : pulse.gdpRegime === 'low'
+                  ? 'text-[#9A3412] dark:text-amber-400'
+                  : 'text-[#1C1917] dark:text-[#F5F2EB]'
+            }`}
+          >
+            {formatMoney(pulse.averageGdp, edition.currency)}
+          </p>
+          <p className="text-[10px] font-medium text-[#57534E] dark:text-stone-400 font-mono tabular-nums">
+            {getGdpRegimeLabel(pulse.gdpRegime)}
+            {(pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent) !== null
+              ? ` · ${formatGrowthRate(pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent)}`
+              : ''}
           </p>
         </div>
         <div>
@@ -396,12 +362,6 @@ export function NewspaperView() {
                         </>
                       ) : null}
                     </div>
-
-                    <EditorialFigure
-                      photo={leadPhoto}
-                      figureNumber={1}
-                      className="mb-4 md:float-right md:w-[46%] md:ml-5 md:mb-3"
-                    />
 
                     <p className="font-editorial-serif text-[15px] sm:text-base leading-[1.75] text-[#292524] dark:text-stone-200 max-w-prose first-letter:text-5xl first-letter:font-editorial-display first-letter:font-bold first-letter:float-left first-letter:mr-3 first-letter:mt-1 first-letter:leading-[0.82] first-letter:text-[#1C1917] dark:first-letter:text-[#F5F2EB]">
                       {leadStory.body}
@@ -654,9 +614,6 @@ export function NewspaperView() {
             )}
           </section>
 
-          {/* Secondary Desk Photo */}
-          <EditorialFigure photo={secondaryPhoto} figureNumber={2} />
-
           {/* Exchange Desk Summary Note */}
           <section
             aria-label="Exchange desk summary"
@@ -671,8 +628,8 @@ export function NewspaperView() {
               {pulse.activeAgreementsCount} active{' '}
               {pulse.activeAgreementsCount === 1 ? 'agreement' : 'agreements'} are
               currently registered across the table. Exporting downloads a complete A4
-              edition covering Front Page, Real Estate, Loans &amp; Treaties, and Treasury
-              &amp; Transfers.
+              edition covering Front Page, Real Estate, Loans &amp; Treaties, Treasury
+              &amp; Transfers, and Jail &amp; Civic dispatches.
             </p>
           </section>
         </aside>

@@ -119,6 +119,18 @@ async function verifyFirebaseAuth(
   }
 }
 
+function normalizeTurnPhase(raw: unknown): TurnPhase {
+  if (
+    raw === 'awaiting_card' ||
+    raw === 'awaiting_purchase_decision' ||
+    raw === 'auction_active' ||
+    raw === 'ready_to_end'
+  ) {
+    return raw;
+  }
+  return 'awaiting_roll';
+}
+
 export function createBoardRouter() {
   const router = express.Router();
   router.use(verifyFirebaseAuth);
@@ -149,18 +161,14 @@ export function createBoardRouter() {
       return;
     }
 
-    const isBanker = uid === bankerId || uid === ownerUid;
+    const isBanker = ownerUid ? uid === ownerUid : uid === bankerId;
     const existing = roomTrackers.get(roomCode);
     if (existing && forceReset && !isBanker) {
       res.status(403).json({ error: 'Only the Banker can reset board turn tracking.' });
       return;
     }
 
-    const safePhase: TurnPhase =
-      turnPhase === 'awaiting_card' || turnPhase === 'ready_to_end'
-        ? turnPhase
-        : 'awaiting_roll';
-
+    const safePhase = normalizeTurnPhase(turnPhase);
     const seq = Number.isInteger(turnSeq) && Number(turnSeq) >= 0 ? Number(turnSeq) : 1;
 
     if (!existing || (forceReset && isBanker)) {
@@ -173,13 +181,67 @@ export function createBoardRouter() {
         turnPhase: safePhase,
         updatedAt: Date.now(),
       });
-    } else if (isBanker) {
+    } else if (isBanker || validOrder.includes(uid)) {
       existing.boardEnabled = Boolean(boardEnabled);
       existing.turnOrder = validOrder;
+      if (seq > existing.turnSeq) {
+        existing.turnSeq = seq;
+        existing.currentTurnPlayerId = currentTurnPlayerId;
+        existing.turnPhase = safePhase;
+      }
       existing.updatedAt = Date.now();
     }
 
     res.json({ ok: true, tracker: roomTrackers.get(roomCode) });
+  });
+
+  // Reconcile server tracker if a Firestore transaction rolled back after an API call
+  router.post('/rollback-turn', (req: AuthenticatedRequest, res: Response) => {
+    const uid = req.authUid!;
+    const {
+      roomCode,
+      turnSeq,
+      currentTurnPlayerId,
+      turnPhase,
+      turnOrder,
+      bankerId,
+      ownerUid,
+    } = req.body ?? {};
+
+    if (!isValidRoomCode(roomCode)) {
+      res.status(400).json({ error: 'Invalid room code.' });
+      return;
+    }
+    const existing = roomTrackers.get(roomCode);
+    if (!existing) {
+      res.json({ ok: true });
+      return;
+    }
+
+    const isAllowed =
+      uid === currentTurnPlayerId ||
+      uid === existing.currentTurnPlayerId ||
+      (ownerUid ? uid === ownerUid : uid === bankerId);
+    if (!isAllowed) {
+      res.status(403).json({ error: 'Not authorized to reconcile turn state.' });
+      return;
+    }
+
+    const seq = Number(turnSeq);
+    if (Number.isInteger(seq) && seq >= 1 && seq <= existing.turnSeq) {
+      existing.turnSeq = seq;
+      if (isValidUid(currentTurnPlayerId)) {
+        existing.currentTurnPlayerId = currentTurnPlayerId;
+      }
+      existing.turnPhase = normalizeTurnPhase(turnPhase);
+      const validOrder = sanitizeTurnOrder(turnOrder);
+      if (validOrder.length > 0) {
+        existing.turnOrder = validOrder;
+      }
+      existing.updatedAt = Date.now();
+    }
+
+    res.json({ ok: true, tracker: existing });
   });
 
   // Server-authoritative dice roll and board movement resolution
@@ -190,6 +252,8 @@ export function createBoardRouter() {
       expectedTurnSeq,
       currentTurnPlayerId,
       currentPosition,
+      inJail,
+      isBankrupt,
       turnOrder,
       turnPhase,
       boardEnabled,
@@ -202,6 +266,10 @@ export function createBoardRouter() {
     }
     if (!boardEnabled) {
       res.status(403).json({ error: 'Monopoly Board is currently disabled for this room.' });
+      return;
+    }
+    if (isBankrupt) {
+      res.status(403).json({ error: 'Bankrupt players cannot roll the dice.' });
       return;
     }
 
@@ -223,17 +291,13 @@ export function createBoardRouter() {
         res.status(403).json({ error: 'It is not your turn to roll the dice.' });
         return;
       }
-      const safePhase: TurnPhase =
-        turnPhase === 'awaiting_card' || turnPhase === 'ready_to_end'
-          ? turnPhase
-          : 'awaiting_roll';
       tracker = {
         roomCode,
         boardEnabled: true,
         currentTurnPlayerId,
         turnOrder: validOrder,
         turnSeq: seq,
-        turnPhase: safePhase,
+        turnPhase: normalizeTurnPhase(turnPhase),
         updatedAt: Date.now(),
       };
       roomTrackers.set(roomCode, tracker);
@@ -243,7 +307,7 @@ export function createBoardRouter() {
     if (seq > tracker.turnSeq && isValidUid(currentTurnPlayerId) && validOrder.includes(currentTurnPlayerId)) {
       tracker.turnSeq = seq;
       tracker.currentTurnPlayerId = currentTurnPlayerId;
-      tracker.turnPhase = 'awaiting_roll';
+      tracker.turnPhase = normalizeTurnPhase(turnPhase);
       tracker.turnOrder = validOrder;
     }
 
@@ -271,16 +335,41 @@ export function createBoardRouter() {
     const die2 = crypto.randomInt(1, 7);
     const total = die1 + die2;
     const isDoubles = die1 === die2;
+    const wasInJail = Boolean(inJail);
 
-    const rawLanding = (safeFromPos + total) % 40;
-    const landedSpace = MONOPOLY_GLOBAL_SPACES[rawLanding] ?? MONOPOLY_GLOBAL_SPACES[0];
+    let effectiveFrom = safeFromPos;
+    let rawLanding = (safeFromPos + total) % 40;
+    let landedSpace = MONOPOLY_GLOBAL_SPACES[rawLanding] ?? MONOPOLY_GLOBAL_SPACES[0];
+    let sentToJail = landedSpace.type === 'corner_go_to_jail';
+    let passedGo = !sentToJail && safeFromPos + total >= 40;
+    let toPosition = sentToJail ? 10 : rawLanding;
+    let freedFromJail = false;
+    let stayedInJail = false;
 
-    const sentToJail = landedSpace.type === 'corner_go_to_jail';
-    const passedGo = !sentToJail && safeFromPos + total >= 40;
-    const toPosition = sentToJail ? 10 : rawLanding;
+    if (wasInJail) {
+      effectiveFrom = 10;
+      if (isDoubles) {
+        freedFromJail = true;
+        rawLanding = (10 + total) % 40;
+        landedSpace = MONOPOLY_GLOBAL_SPACES[rawLanding] ?? MONOPOLY_GLOBAL_SPACES[0];
+        sentToJail = landedSpace.type === 'corner_go_to_jail';
+        passedGo = false;
+        toPosition = sentToJail ? 10 : rawLanding;
+        if (sentToJail) {
+          freedFromJail = false;
+        }
+      } else {
+        stayedInJail = true;
+        sentToJail = false;
+        passedGo = false;
+        rawLanding = 10;
+        toPosition = 10;
+        landedSpace = MONOPOLY_GLOBAL_SPACES[10] ?? MONOPOLY_GLOBAL_SPACES[0];
+      }
+    }
 
     let nextPhase: TurnPhase = 'ready_to_end';
-    if (!sentToJail && (landedSpace.type === 'chance' || landedSpace.type === 'community_chest')) {
+    if (!stayedInJail && !sentToJail && (landedSpace.type === 'chance' || landedSpace.type === 'community_chest')) {
       nextPhase = 'awaiting_card';
     }
 
@@ -311,10 +400,12 @@ export function createBoardRouter() {
         isDoubles,
         rolledById: uid,
         rolledByName: safePlayerName,
-        fromPosition: safeFromPos,
+        fromPosition: effectiveFrom,
         toPosition,
         passedGo,
         sentToJail,
+        freedFromJail,
+        stayedInJail,
         landedSpaceIndex: rawLanding,
         landedSpaceName: landedSpace.name,
         landedSpaceType: landedSpace.type,
@@ -456,7 +547,7 @@ export function createBoardRouter() {
       return;
     }
 
-    const isBanker = uid === bankerId || uid === ownerUid;
+    const isBanker = ownerUid ? uid === ownerUid : uid === bankerId;
     let tracker = roomTrackers.get(roomCode);
     if (!tracker) {
       if (!isValidUid(currentTurnPlayerId)) {

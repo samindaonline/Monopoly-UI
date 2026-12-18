@@ -18,12 +18,19 @@ import type {
   Transaction,
 } from '../types/monopoly';
 import { formatMoney } from './format';
+import {
+  calculateTableGdp,
+  formatGrowthRate,
+  type GdpGrowthTrend,
+  type GdpRegime,
+} from './gdpCalculator';
 
 export type NewspaperBeat =
   | 'all'
   | 'real_estate'
   | 'capital_loans'
-  | 'transfers_treasury';
+  | 'transfers_treasury'
+  | 'civic_jail';
 
 export type ArticleBeat = Exclude<NewspaperBeat, 'all'>;
 
@@ -95,6 +102,13 @@ export interface NewspaperEdition {
     totalMarketNetWorth: number;
     totalCashInFlow: number;
     totalActiveDebt: number;
+    averageGdp: number;
+    gdpRegime: GdpRegime;
+    gdpCompletedRounds: number;
+    gdpGrowthRatePercent: number | null;
+    gdpBaselineGrowthPercent: number | null;
+    gdpGrowthTrend: GdpGrowthTrend;
+    peakAverageGdp: number;
     ownedDeedsCount: number;
     totalDeedsCount: number;
     mortgagedDeedsCount: number;
@@ -121,6 +135,7 @@ export interface BuildNewspaperParams {
 const PROPERTY_NOTIFICATION_TITLES = new Set([
   'Title Deed Issued',
   'Property Auction Won',
+  'Auction Ended Unsold',
   'Hotel Built',
   'House Built',
   'Hotel Sold to Bank',
@@ -133,11 +148,31 @@ const PROPERTY_NOTIFICATION_TITLES = new Set([
   'Property Deed Transferred',
 ]);
 
+const JAIL_NOTIFICATION_TITLES = new Set([
+  'Go to Jail',
+  'Go to Jail Card',
+  'Sent to Jail',
+  'Escaped Jail',
+  'Paid Jail Bail',
+  'Released from Jail',
+  'Get Out of Jail Free',
+  'Jail Card Transferred',
+]);
+
+const GDP_NOTIFICATION_TITLES = new Set([
+  'Higher GDP Report',
+  'Low GDP Report',
+]);
+
 function isPropertyRelatedTransaction(tx: Transaction): boolean {
   const note = (tx.note || '').trim();
   return (
     note.startsWith('Mortgaged ') ||
     note.startsWith('Unmortgaged ') ||
+    note.startsWith('Auction Won: ') ||
+    note.startsWith('Bought Title Deed: ') ||
+    note.startsWith('Title Deed: ') ||
+    note === 'Paid Jail bail' ||
     (note.startsWith('Sold ') && note.endsWith(' to Bank')) ||
     (note.startsWith('Sold ') && (note.includes('House on ') || note.includes('Hotel on '))) ||
     note.startsWith('House #') ||
@@ -153,6 +188,8 @@ function getBeatLabel(beat: ArticleBeat): string {
       return 'Credit & Treaties Desk';
     case 'transfers_treasury':
       return 'Treasury & Markets Desk';
+    case 'civic_jail':
+      return 'Civic & Courts Desk';
   }
 }
 
@@ -208,13 +245,21 @@ function buildPropertyArticleFromNotification(
       break;
     }
     case 'Property Auction Won': {
-      kicker = 'Auction Hammer';
+      kicker = 'Auction Result';
       headline = amountStr
-        ? `Competitive Auction Closes at ${amountStr} Hammer Price`
-        : 'Live Property Auction Awards Title Deed to High Bidder';
+        ? `Final Auction Result: Deed Sold for ${amountStr}`
+        : 'Final Auction Result: Title Deed Awarded to High Bidder';
       deck = ntf.message;
-      body = `${ntf.message} After the landed contender declined list purchase, open-floor bidding settled the deed directly into private hands.`;
-      score = 89;
+      body = `${ntf.message} After floor bidding closed, the final hammer settled ownership directly into private hands.`;
+      score = 90;
+      break;
+    }
+    case 'Auction Ended Unsold': {
+      kicker = 'Auction Result';
+      headline = 'Final Auction Result: Property Closes Without Buyer';
+      deck = ntf.message;
+      body = `${ntf.message} With no qualifying bid accepted before the close, the Title Deed stays in the Central Bank stack at list terms.`;
+      score = 74;
       break;
     }
     case 'Property Mortgaged': {
@@ -280,6 +325,128 @@ function buildPropertyArticleFromNotification(
     amount,
     playersInvolved: [],
     score,
+    createdAt: ntf.createdAt,
+  };
+}
+
+function buildJailArticleFromNotification(
+  ntf: RoomNotification,
+  currency: string
+): NewspaperArticle {
+  const amount = ntf.amount;
+  const amountStr = amount ? formatMoney(amount, currency) : null;
+  const actorMatch = ntf.message.match(/^(.+?)\s+(?:landed|drew|was|rolled|used|paid|sent)\b/i);
+  const actor = actorMatch ? actorMatch[1].trim() : 'Contender';
+
+  let kicker = 'Jail & Courts';
+  let headline = ntf.title;
+  const deck = ntf.message;
+  let body = ntf.message;
+  let score = 84;
+
+  switch (ntf.title) {
+    case 'Go to Jail': {
+      kicker = 'Board Detention';
+      headline = `${actor} Sent to Jail After Landing on Space #30`;
+      body = `${ntf.message} Movement ends immediately and rent operations pause at the Jail block until release via doubles, bail, or a Get Out of Jail Free card.`;
+      score = 87;
+      break;
+    }
+    case 'Go to Jail Card': {
+      kicker = 'Court Summons';
+      headline = `${actor} Ordered Straight to Jail on Card Draw`;
+      body = `${ntf.message} Without passing GO or collecting stipends, the contender relocated directly to Jail pending bail or doubles.`;
+      score = 88;
+      break;
+    }
+    case 'Sent to Jail': {
+      kicker = 'Banker Warrant';
+      headline = `Banker Places ${actor} Under Jail Detention`;
+      body = `${ntf.message} The table Banker formally recorded Jail custody for ${actor} until bail or pardon terms are met.`;
+      score = 88;
+      break;
+    }
+    case 'Escaped Jail': {
+      kicker = 'Jail Release';
+      headline = `${actor} Walks Free From Jail`;
+      body = `${ntf.message} Released from custody, ${actor} resumes normal board turns across all districts.`;
+      score = 85;
+      break;
+    }
+    case 'Paid Jail Bail': {
+      kicker = 'Bail Posted';
+      headline = amountStr
+        ? `${actor} Posts ${amountStr} Bail to Clear Jail`
+        : `${actor} Posts Official Bail for Jail Release`;
+      body = `${ntf.message} Treasury clerks cleared the bail settlement and restored ${actor} to active standing.`;
+      score = 84;
+      break;
+    }
+    case 'Released from Jail': {
+      kicker = 'Executive Release';
+      headline = `Banker Releases ${actor} From Jail`;
+      body = `${ntf.message} Following official clearance from the Bank desk, ${actor} is free to continue play without detention.`;
+      score = 83;
+      break;
+    }
+    case 'Get Out of Jail Free': {
+      kicker = 'Pardon Writ';
+      headline = `${actor} Secures Get Out of Jail Free Card`;
+      body = `${ntf.message} This transferable pardon writ may be redeemed immediately upon detention or traded privately to another contender.`;
+      score = 82;
+      break;
+    }
+    case 'Jail Card Transferred': {
+      kicker = 'Pardon Transfer';
+      headline = ntf.message.replace(/\.$/, '');
+      body = `${ntf.message} Private custody of the Get Out of Jail Free card gives its new holder guaranteed protection against future detention.`;
+      score = 81;
+      break;
+    }
+  }
+
+  return {
+    id: `ntf-${ntf.id}`,
+    beat: 'civic_jail',
+    kicker,
+    headline,
+    deck,
+    body,
+    byline: getBeatLabel('civic_jail'),
+    amount,
+    playersInvolved: actor ? [actor] : [],
+    score,
+    createdAt: ntf.createdAt,
+  };
+}
+
+function buildGdpArticleFromNotification(
+  ntf: RoomNotification,
+  currency: string
+): NewspaperArticle {
+  const isHigh = ntf.title === 'Higher GDP Report';
+  const amount = ntf.amount;
+  const avgStr = amount ? formatMoney(amount, currency) : null;
+
+  return {
+    id: `ntf-${ntf.id}`,
+    beat: 'transfers_treasury',
+    kicker: isHigh ? 'GDP Surge' : 'GDP Slowdown',
+    headline: isHigh
+      ? avgStr
+        ? `Table Average GDP Climbs to ${avgStr} on Strong Round Output`
+        : 'Higher GDP Milestone Recorded Across Table Circuits'
+      : avgStr
+        ? `Table Average GDP Eases to ${avgStr} in Subdued Circuit Pace`
+        : 'Low GDP Pace Signals Cautious Spending Across Table',
+    deck: ntf.message,
+    body: isHigh
+      ? `${ntf.message} Measured from total productive round inflows averaged across active contenders, aggregate table velocity reflects brisk rent settlements and treasury circulation.`
+      : `${ntf.message} Averaged across completed player circuits, subdued rent collections and conservative cash flow kept aggregate round production near baseline levels.`,
+    byline: 'Macroeconomic Desk',
+    amount,
+    playersInvolved: [],
+    score: isHigh ? 92 : 88,
     createdAt: ntf.createdAt,
   };
 }
@@ -675,35 +842,76 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
   }));
 
   // 3. Collect & synthesize journalistic articles
+  const tableGdp = calculateTableGdp(players, transactions, settings);
   const articles: NewspaperArticle[] = [];
   const propertyNotifTimestamps: number[] = [];
+  const jailNotifTimestamps: number[] = [];
+  let hasGdpNotification = false;
 
   for (const ntf of notifications) {
     if (PROPERTY_NOTIFICATION_TITLES.has(ntf.title)) {
       articles.push(buildPropertyArticleFromNotification(ntf, currency));
       propertyNotifTimestamps.push(ntf.createdAt);
+    } else if (JAIL_NOTIFICATION_TITLES.has(ntf.title)) {
+      articles.push(buildJailArticleFromNotification(ntf, currency));
+      jailNotifTimestamps.push(ntf.createdAt);
+    } else if (GDP_NOTIFICATION_TITLES.has(ntf.title)) {
+      articles.push(buildGdpArticleFromNotification(ntf, currency));
+      hasGdpNotification = true;
     }
   }
 
-  // Fallback for board config activityLog items if notification wasn't emitted/synced
+  // Fallback for board config / final auction / jail activityLog items (never include individual bids)
   for (const entry of activityLog) {
-    if (entry.kind !== 'config') continue;
-    const hasNearNotif = propertyNotifTimestamps.some(
-      (ts) => Math.abs(ts - entry.createdAt) < 5000
-    );
-    if (hasNearNotif) continue;
-    articles.push({
-      id: `log-${entry.id}`,
-      beat: 'real_estate',
-      kicker: 'Board Dispatch',
-      headline: entry.summary.replace(/\.$/, ''),
-      deck: `Logged by ${entry.actorName} on the active board ledger.`,
-      body: entry.summary,
-      byline: getBeatLabel('real_estate'),
-      playersInvolved: [entry.actorName],
-      score: 70,
-      createdAt: entry.createdAt,
-    });
+    const summaryLower = entry.summary.toLowerCase();
+    const isIntermediateBidOrPass =
+      summaryLower.includes(' bid ') ||
+      summaryLower.includes(' passed on ') ||
+      summaryLower.includes(' opened an auction') ||
+      summaryLower.includes(' declined to buy ');
+    if (isIntermediateBidOrPass) continue;
+
+    if (entry.kind === 'config') {
+      const hasNearNotif = propertyNotifTimestamps.some(
+        (ts) => Math.abs(ts - entry.createdAt) < 5000
+      );
+      if (hasNearNotif) continue;
+      articles.push({
+        id: `log-${entry.id}`,
+        beat: 'real_estate',
+        kicker: 'Board Dispatch',
+        headline: entry.summary.replace(/\.$/, ''),
+        deck: `Logged by ${entry.actorName} on the active board ledger.`,
+        body: entry.summary,
+        byline: getBeatLabel('real_estate'),
+        playersInvolved: [entry.actorName],
+        score: 70,
+        createdAt: entry.createdAt,
+      });
+      continue;
+    }
+
+    const isJailSummary =
+      summaryLower.includes('jail') &&
+      !summaryLower.includes('remains in jail');
+    if (isJailSummary) {
+      const hasNearJailNotif = jailNotifTimestamps.some(
+        (ts) => Math.abs(ts - entry.createdAt) < 5000
+      );
+      if (hasNearJailNotif) continue;
+      articles.push({
+        id: `log-jail-${entry.id}`,
+        beat: 'civic_jail',
+        kicker: 'Jail & Courts',
+        headline: entry.summary.replace(/\.$/, ''),
+        deck: `Logged on the board docket involving ${entry.actorName}.`,
+        body: entry.summary,
+        byline: getBeatLabel('civic_jail'),
+        playersInvolved: [entry.actorName],
+        score: 82,
+        createdAt: entry.createdAt,
+      });
+    }
   }
 
   for (const loan of loans) {
@@ -742,6 +950,36 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
         isEditorialSynthesis: true,
       });
     }
+  }
+
+  if (
+    !hasGdpNotification &&
+    tableGdp.totalRoundsCompleted > 0 &&
+    (tableGdp.regime === 'high' || tableGdp.regime === 'low')
+  ) {
+    const isHigh = tableGdp.regime === 'high';
+    const avgFormatted = formatMoney(tableGdp.averageGdp, currency);
+    const activeRate = tableGdp.growthRatePercent ?? tableGdp.baselineGrowthPercent;
+    const rateNote =
+      activeRate !== null ? ` (${formatGrowthRate(activeRate)} growth rate)` : '';
+    articles.push({
+      id: `editorial-gdp-${tableGdp.regime}-${tableGdp.totalRoundsCompleted}`,
+      beat: 'transfers_treasury',
+      kicker: isHigh ? 'GDP Surge' : 'GDP Slowdown',
+      headline: isHigh
+        ? `Higher GDP Reading: Table Average Reaches ${avgFormatted}${rateNote}`
+        : `Low GDP Reading: Table Average Holds at ${avgFormatted}${rateNote}`,
+      deck: `Whole-table average calculated across ${tableGdp.totalRoundsCompleted} completed ${tableGdp.totalRoundsCompleted === 1 ? 'round' : 'rounds'}.`,
+      body: isHigh
+        ? `Aggregate round output across active players averages ${avgFormatted}${rateNote}, signaling elevated rent turnover and robust liquidity circulation.`
+        : `Aggregate round output across active players averages ${avgFormatted}${rateNote}, reflecting cautious spending and minimal rent extraction per circuit.`,
+      byline: 'Macroeconomic Desk',
+      amount: tableGdp.averageGdp,
+      playersInvolved: [],
+      score: isHigh ? 90 : 86,
+      createdAt: publishedAt - 1500,
+      isEditorialSynthesis: true,
+    });
   }
 
   // Sort strictly newest-first for wire, but pick Lead Story from top significance among recent items
@@ -806,6 +1044,13 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
       totalMarketNetWorth,
       totalCashInFlow,
       totalActiveDebt,
+      averageGdp: tableGdp.averageGdp,
+      gdpRegime: tableGdp.regime,
+      gdpCompletedRounds: tableGdp.totalRoundsCompleted,
+      gdpGrowthRatePercent: tableGdp.growthRatePercent,
+      gdpBaselineGrowthPercent: tableGdp.baselineGrowthPercent,
+      gdpGrowthTrend: tableGdp.growthTrend,
+      peakAverageGdp: tableGdp.peakAverageGdp,
       ownedDeedsCount: rawDeeds.length,
       totalDeedsCount,
       mortgagedDeedsCount,

@@ -8,9 +8,12 @@ import {
   Gavel,
   HelpCircle,
   Home,
+  KeyRound,
   Landmark,
+  Lock,
   Package,
   RotateCcw,
+  Send,
   ShieldCheck,
   X,
   ZoomIn,
@@ -68,6 +71,9 @@ export function MonopolyBoardView() {
   const [decisionMinimized, setDecisionMinimized] = useState(false);
   const [auctionMinimized, setAuctionMinimized] = useState(false);
   const [auctionClockMs, setAuctionClockMs] = useState(() => Date.now());
+  const [jailBusy, setJailBusy] = useState(false);
+  const [jailTransferOpen, setJailTransferOpen] = useState(false);
+  const [jailTransferTargetId, setJailTransferTargetId] = useState('');
 
   // Responsive board fit + zoom state (zoom = 1 means fit-to-viewport width)
   const BASE_BOARD_SIZE = 760;
@@ -191,9 +197,22 @@ export function MonopolyBoardView() {
       animTimerRef.current = null;
     }
 
+    const playerId = roll.rolledById;
+
+    // If the player stayed in Jail (failed to roll doubles), snap cleanly to Jail without hopping around the board
+    if (
+      roll.stayedInJail ||
+      (roll.fromPosition === roll.toPosition && !roll.sentToJail && roll.total !== 40)
+    ) {
+      setVisualPositions((prev) => ({
+        ...prev,
+        [playerId]: roll.toPosition,
+      }));
+      return;
+    }
+
     const totalSteps = roll.total > 0 ? roll.total : 1;
     let step = 0;
-    const playerId = roll.rolledById;
 
     setVisualPositions((prev) => ({
       ...prev,
@@ -283,9 +302,21 @@ export function MonopolyBoardView() {
           : null
       : null;
 
-  const canRoll = isMyTurn && turnPhase === 'awaiting_roll' && !board?.activeCard;
+  const canRoll =
+    isMyTurn &&
+    !currentPlayer?.isBankrupt &&
+    turnPhase === 'awaiting_roll' &&
+    !board?.activeCard;
   const canEndTurn =
     isMyTurn && turnPhase === 'ready_to_end' && !board?.activeCard && !rolling;
+  const jailBailAmount = Math.max(
+    50,
+    Math.round((room.settings?.passGoAmount ?? 2000) * 0.25)
+  );
+  const myJailFreeCards = Math.max(
+    0,
+    Math.round(Number(currentPlayer?.jailFreeCards ?? 0))
+  );
 
   const activeAuction =
     turnPhase === 'auction_active' && board?.activeAuction
@@ -407,6 +438,39 @@ export function MonopolyBoardView() {
 
   const handleRollDice = () => {
     void roomService.rollBoardDice().catch(() => {});
+  };
+
+  const handleUseJailFreeCard = async () => {
+    if (jailBusy) return;
+    setJailBusy(true);
+    try {
+      await roomService.useJailFreeCard();
+    } finally {
+      setJailBusy(false);
+    }
+  };
+
+  const handlePayJailBail = async () => {
+    if (jailBusy) return;
+    setJailBusy(true);
+    try {
+      await roomService.payJailBail();
+    } finally {
+      setJailBusy(false);
+    }
+  };
+
+  const handleTransferJailCard = async () => {
+    if (jailBusy || !jailTransferTargetId) return;
+    setJailBusy(true);
+    try {
+      const ok = await roomService.transferJailFreeCard(jailTransferTargetId);
+      if (ok) {
+        setJailTransferOpen(false);
+      }
+    } finally {
+      setJailBusy(false);
+    }
   };
 
   const handleDrawCard = async (deck: CardDeckType, spaceIndex?: number) => {
@@ -872,21 +936,49 @@ export function MonopolyBoardView() {
                     onRoll={handleRollDice}
                     rolledByName={board?.lastRoll?.rolledByName}
                     helperText={
-                      turnPhase === 'auction_active' && activeAuction
-                        ? `Live auction: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
-                        : turnPhase === 'awaiting_purchase_decision'
-                          ? isMyTurn
-                            ? `Buy ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'} or start auction`
-                            : `${activeTurnPlayer?.name || 'Active player'} is deciding to buy or auction`
-                          : !isMyTurn
-                            ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
-                            : turnPhase === 'awaiting_card'
-                              ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
-                              : turnPhase === 'ready_to_end'
-                                ? 'Move complete — click End Turn when ready'
-                                : 'Your turn — roll both dice to move'
+                      currentPlayer?.isBankrupt
+                        ? 'Your account is bankrupt and cannot roll'
+                        : turnPhase === 'auction_active' && activeAuction
+                          ? `Live auction: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
+                          : turnPhase === 'awaiting_purchase_decision'
+                            ? isMyTurn
+                              ? `Buy ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'} or start auction`
+                              : `${activeTurnPlayer?.name || 'Active player'} is deciding to buy or auction`
+                            : !isMyTurn
+                              ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
+                              : currentPlayer?.inJail && turnPhase === 'awaiting_roll'
+                                ? 'In Jail — roll doubles, pay bail, or use an escape card'
+                                : turnPhase === 'awaiting_card'
+                                  ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                                  : turnPhase === 'ready_to_end'
+                                    ? 'Move complete — click End Turn when ready'
+                                    : 'Your turn — roll both dice to move'
                     }
                   />
+
+                  {currentPlayer?.inJail && (
+                    <div className="w-full max-w-[220px] flex flex-col gap-1.5">
+                      {myJailFreeCards > 0 && (
+                        <button
+                          type="button"
+                          disabled={jailBusy}
+                          onClick={() => void handleUseJailFreeCard()}
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <KeyRound size={14} />
+                          Use Jail Card
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={jailBusy || Number(currentPlayer.balance ?? 0) < jailBailAmount}
+                        onClick={() => void handlePayJailBail()}
+                        className="w-full min-h-[38px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/80 disabled:opacity-45 text-amber-900 dark:text-amber-200 font-num font-bold text-xs transition-colors"
+                      >
+                        Bail {formatMoney(jailBailAmount, currency)}
+                      </button>
+                    </div>
+                  )}
 
                   {isMyTurn && awaitingCardDeck && !board?.activeCard && (
                     <button
@@ -984,16 +1076,41 @@ export function MonopolyBoardView() {
               (isMyTurn && awaitingCardDeck && !board?.activeCard) ||
               (isMyTurn && turnPhase === 'awaiting_purchase_decision') ||
               Boolean(activeAuction) ||
-              canEndTurn) && (
-              <div className="flex items-center gap-2">
+              canEndTurn ||
+              Boolean(currentPlayer?.inJail) ||
+              myJailFreeCards > 0) && (
+              <div className="flex flex-wrap items-center gap-2">
                 {canRoll && (
                   <button
                     type="button"
                     disabled={rolling}
                     onClick={handleRollDice}
-                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-display font-bold text-sm tracking-wide transition-colors"
+                    className="flex-1 min-w-[120px] min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-display font-bold text-sm tracking-wide transition-colors"
                   >
-                    {rolling ? 'ROLLING...' : 'ROLL DICE'}
+                    {rolling ? 'ROLLING...' : currentPlayer?.inJail ? 'ROLL DOUBLES' : 'ROLL DICE'}
+                  </button>
+                )}
+
+                {currentPlayer?.inJail && myJailFreeCards > 0 && (
+                  <button
+                    type="button"
+                    disabled={jailBusy}
+                    onClick={() => void handleUseJailFreeCard()}
+                    className="flex-1 min-w-[130px] min-h-[44px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <KeyRound size={14} />
+                    Use Jail Card
+                  </button>
+                )}
+
+                {currentPlayer?.inJail && (
+                  <button
+                    type="button"
+                    disabled={jailBusy || Number(currentPlayer.balance ?? 0) < jailBailAmount}
+                    onClick={() => void handlePayJailBail()}
+                    className="flex-1 min-w-[120px] min-h-[44px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 font-num font-bold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-45 transition-colors"
+                  >
+                    Bail {formatMoney(jailBailAmount, currency)}
                   </button>
                 )}
 
@@ -1134,6 +1251,109 @@ export function MonopolyBoardView() {
                   {endingTurn ? 'Advancing...' : 'Banker Override: Advance Turn'}
                 </button>
               )}
+
+              {(currentPlayer?.inJail || myJailFreeCards > 0) && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5">
+                      {currentPlayer?.inJail ? <Lock size={13} /> : <KeyRound size={13} />}
+                      {currentPlayer?.inJail ? 'You are in Jail' : 'Jail Escape Cards'}
+                    </span>
+                    {myJailFreeCards > 0 && (
+                      <span className="font-num font-bold text-amber-700 dark:text-amber-300">
+                        {myJailFreeCards} {myJailFreeCards === 1 ? 'Card' : 'Cards'}
+                      </span>
+                    )}
+                  </div>
+
+                  {currentPlayer?.inJail && (
+                    <p className="text-[11px] text-amber-900/80 dark:text-amber-200/80 leading-snug">
+                      Roll doubles on your turn, pay {formatMoney(jailBailAmount, currency)} bail, or use a Get Out of Jail Free card.
+                    </p>
+                  )}
+
+                  <div className="flex flex-col gap-1.5">
+                    {currentPlayer?.inJail && myJailFreeCards > 0 && (
+                      <button
+                        type="button"
+                        disabled={jailBusy}
+                        onClick={() => void handleUseJailFreeCard()}
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <KeyRound size={14} />
+                        Use Get Out of Jail Free Card
+                      </button>
+                    )}
+
+                    {currentPlayer?.inJail && (
+                      <button
+                        type="button"
+                        disabled={jailBusy || Number(currentPlayer.balance ?? 0) < jailBailAmount}
+                        onClick={() => void handlePayJailBail()}
+                        className="w-full min-h-[40px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-950/60 disabled:opacity-50 text-amber-900 dark:text-amber-200 text-xs font-num font-bold transition-colors"
+                      >
+                        Pay {formatMoney(jailBailAmount, currency)} Bail &amp; Leave Jail
+                      </button>
+                    )}
+
+                    {myJailFreeCards > 0 && otherTransferPlayers.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={jailBusy}
+                        onClick={() => {
+                          setJailTransferTargetId((prev) => prev || otherTransferPlayers[0]?.id || '');
+                          setJailTransferOpen((v) => !v);
+                        }}
+                        className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Send size={13} />
+                        Send Jail Card to Player
+                      </button>
+                    )}
+                  </div>
+
+                  <AnimatePresence>
+                    {jailTransferOpen && myJailFreeCards > 0 && otherTransferPlayers.length > 0 && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="overflow-hidden space-y-2 pt-1 border-t border-amber-200/80 dark:border-amber-800/60"
+                      >
+                        <select
+                          value={jailTransferTargetId}
+                          onChange={(e) => setJailTransferTargetId(e.target.value)}
+                          aria-label="Select player to receive Get Out of Jail Free card"
+                          className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
+                        >
+                          {otherTransferPlayers.map((tp) => (
+                            <option key={tp.id} value={tp.id}>
+                              {tp.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setJailTransferOpen(false)}
+                            className="min-h-[34px] px-3 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={jailBusy || !jailTransferTargetId}
+                            onClick={() => void handleTransferJailCard()}
+                            className="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold"
+                          >
+                            Send Card
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1191,15 +1411,15 @@ export function MonopolyBoardView() {
                               aria-label="Banker"
                             />
                           )}
-                          {p.inJail && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
-                              Jail
-                            </span>
-                          )}
                         </div>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                           #{safePos} · {spaceTitle} · {propCount}{' '}
                           {propCount === 1 ? 'deed' : 'deeds'}
+                          {p.inJail ? ' · In Jail' : ''}
+                          {(p.jailFreeCards ?? 0) > 0
+                            ? ` · ${p.jailFreeCards} Jail ${p.jailFreeCards === 1 ? 'Card' : 'Cards'}`
+                            : ''}
+                          {p.isBankrupt ? ' · Bankrupt' : ''}
                         </p>
                       </div>
                     </div>

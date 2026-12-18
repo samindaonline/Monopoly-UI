@@ -1,13 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { formatMoney } from './format';
+import { formatGrowthRate, getGdpRegimeLabel } from './gdpCalculator';
 import type { NewspaperArticle, NewspaperEdition } from './newspaperEngine';
-import {
-  EDITORIAL_IMAGES,
-  loadEditorialPhotoDataUrls,
-  selectEditorialPhotoForArticle,
-  type EditorialImageId,
-  type EditorialPhotoMeta,
-} from './newspaperImages';
 
 function sanitizePdfText(input: string): string {
   return input
@@ -93,78 +87,6 @@ function renderWrappedText(
     y += lineHeight;
   }
   return y;
-}
-
-function measurePhotoBlockHeight(
-  doc: jsPDF,
-  photo: EditorialPhotoMeta,
-  figureNum: number,
-  width: number
-): { imgHeight: number; captionLines: string[]; totalHeight: number } {
-  const imgHeight = width * 0.75; // strict 4:3 aspect ratio
-  doc.setFont('times', 'italic');
-  doc.setFontSize(8.2);
-  const captionText = `Fig. ${figureNum}. ${photo.caption} (${photo.credit})`;
-  const captionLines = doc.splitTextToSize(sanitizePdfText(captionText), width) as string[];
-  const totalHeight = imgHeight + 11 + captionLines.length * 10 + 10;
-  return { imgHeight, captionLines, totalHeight };
-}
-
-function renderPhotoBlock(
-  doc: jsPDF,
-  photo: EditorialPhotoMeta,
-  dataUrl: string | undefined,
-  figureNum: number,
-  x: number,
-  y: number,
-  width: number
-): number {
-  const { imgHeight, captionLines } = measurePhotoBlockHeight(doc, photo, figureNum, width);
-
-  // Subtle archival frame
-  doc.setFillColor(235, 230, 223);
-  doc.rect(x, y, width, imgHeight, 'F');
-
-  if (dataUrl) {
-    try {
-      doc.addImage(dataUrl, 'JPEG', x, y, width, imgHeight, undefined, 'FAST');
-    } catch {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(87, 83, 78);
-      doc.text(
-        sanitizePdfText(photo.credit.toUpperCase()),
-        x + width / 2,
-        y + imgHeight / 2,
-        { align: 'center' }
-      );
-    }
-  } else {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(87, 83, 78);
-    doc.text(
-      sanitizePdfText(photo.credit.toUpperCase()),
-      x + width / 2,
-      y + imgHeight / 2,
-      { align: 'center' }
-    );
-  }
-
-  doc.setDrawColor(199, 191, 174);
-  doc.setLineWidth(0.7);
-  doc.rect(x, y, width, imgHeight, 'S');
-
-  let cy = y + imgHeight + 11;
-  doc.setFont('times', 'italic');
-  doc.setFontSize(8.2);
-  doc.setTextColor(87, 83, 78);
-  for (const line of captionLines) {
-    doc.text(line, x, cy);
-    cy += 10;
-  }
-
-  return cy + 6;
 }
 
 function measureArticleHeight(
@@ -264,14 +186,11 @@ interface DeskSectionSpec {
   articles: NewspaperArticle[];
   emptyHeadline: string;
   emptyBody: string;
-  photos: Array<{ meta: EditorialPhotoMeta; figureNum: number }>;
 }
 
 export async function exportNewspaperToPdf(
   edition: NewspaperEdition
 ): Promise<string> {
-  const photoDataUrls = await loadEditorialPhotoDataUrls();
-
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'pt',
@@ -287,7 +206,7 @@ export async function exportNewspaperToPdf(
   const colGap = 18;
 
   // =========================================================================
-  // PAGE 1 — FRONT PAGE (Masthead, Market Pulse, Lead Story + Image, Tables)
+  // PAGE 1 — FRONT PAGE (Masthead, Market Pulse, Lead Story, Tables)
   // =========================================================================
   paintNewsprintPage(doc, pageWidth, pageHeight);
 
@@ -327,7 +246,7 @@ export async function exportNewspaperToPdf(
   doc.setTextColor(87, 83, 78);
   doc.text(
     sanitizePdfText(
-      'Front Page · Real Estate Desk · Loans & Treaties · Central Bank Treasury'
+      'Front Page · Real Estate · Loans & Treaties · Treasury · Jail & Civic'
     ),
     pageWidth / 2,
     y,
@@ -359,13 +278,21 @@ export async function exportNewspaperToPdf(
   y += 2;
   drawHorizontalRule(doc, marginX, pageWidth - marginX, y, 0.5, [28, 25, 23]);
 
-  // Market Pulse 5-cell Ledger Strip (fits cleanly within A4 margins)
+  // Market Pulse 6-cell Ledger Strip (fits cleanly within A4 margins)
   y += 11;
   const pulse = edition.marketPulse;
   const pulseCells = [
     {
       label: 'TOTAL NET WORTH',
       value: formatMoney(pulse.totalMarketNetWorth, edition.currency),
+    },
+    {
+      label: `AVG GDP (${getGdpRegimeLabel(pulse.gdpRegime).toUpperCase()})`,
+      value: `${formatMoney(pulse.averageGdp, edition.currency)}${
+        (pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent) !== null
+          ? ` (${formatGrowthRate(pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent)})`
+          : ''
+      }`,
     },
     {
       label: 'CASH IN FLOW',
@@ -388,14 +315,14 @@ export async function exportNewspaperToPdf(
   pulseCells.forEach((cell, idx) => {
     const cx = marginX + idx * cellWidth;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.3);
+    doc.setFontSize(5.9);
     doc.setTextColor(120, 113, 108);
-    doc.text(truncateTextToWidth(doc, cell.label, cellWidth - 6), cx, y);
+    doc.text(truncateTextToWidth(doc, cell.label, cellWidth - 5), cx, y);
 
     doc.setFont('courier', 'bold');
-    doc.setFontSize(8.2);
+    doc.setFontSize(7.8);
     doc.setTextColor(28, 25, 23);
-    doc.text(truncateTextToWidth(doc, cell.value, cellWidth - 6), cx, y + 10);
+    doc.text(truncateTextToWidth(doc, cell.value, cellWidth - 5), cx, y + 10);
   });
 
   y += 16;
@@ -411,7 +338,6 @@ export async function exportNewspaperToPdf(
 
   let leftY = gridTopY;
   const lead = edition.leadStory;
-  const leadPhotoMeta = selectEditorialPhotoForArticle(lead, 'all');
 
   // Lead Kicker
   doc.setFont('helvetica', 'bold');
@@ -442,20 +368,7 @@ export async function exportNewspaperToPdf(
     ? `By ${lead.byline} · ${formatShortTime(lead.createdAt)} · Value ${formatMoney(lead.amount, edition.currency)}`
     : `By ${lead.byline} · ${formatShortTime(lead.createdAt)}`;
   doc.text(truncateTextToWidth(doc, leadMetaLine, leftColWidth), marginX, leftY);
-  leftY += 11;
-
-  // Lead Story 4:3 Photo (sized harmoniously for Front Page A4 column)
-  const leadPhotoWidth = Math.min(leftColWidth, 236);
-  leftY = renderPhotoBlock(
-    doc,
-    leadPhotoMeta,
-    photoDataUrls[leadPhotoMeta.id],
-    1,
-    marginX,
-    leftY,
-    leadPhotoWidth
-  );
-  leftY += 4;
+  leftY += 13;
 
   // Lead Body
   doc.setFont('times', 'normal');
@@ -662,12 +575,12 @@ export async function exportNewspaperToPdf(
   }
 
   // Front Page Desk Directory Box
-  if (rightY + 68 <= bottomLimit) {
+  if (rightY + 78 <= bottomLimit) {
     rightY += 6;
     doc.setFillColor(247, 244, 238);
     doc.setDrawColor(214, 206, 190);
     doc.setLineWidth(0.7);
-    doc.rect(rightColX, rightY, rightColWidth, 62, 'FD');
+    doc.rect(rightColX, rightY, rightColWidth, 72, 'FD');
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
@@ -675,18 +588,19 @@ export async function exportNewspaperToPdf(
     doc.text('COMPLETE EDITION INDEX', rightColX + 8, rightY + 13);
 
     doc.setFont('times', 'normal');
-    doc.setFontSize(8.2);
+    doc.setFontSize(8.1);
     doc.setTextColor(41, 37, 36);
     const indexLines = [
       'Sec. I    Front Page & Wealth Tables',
-      'Sec. II   Real Estate & Development Desk',
+      'Sec. II   Real Estate & Auction Results',
       'Sec. III  Loans, Credit & Bilateral Treaties',
       'Sec. IV   Central Bank Treasury & Transfers',
+      'Sec. V    Jail & Civic Court Dispatch',
     ];
     indexLines.forEach((line, i) => {
       doc.text(line, rightColX + 8, rightY + 25 + i * 9.5);
     });
-    rightY += 66;
+    rightY += 76;
   }
 
   const maxFrontY = Math.min(bottomLimit, Math.max(leftY, rightY));
@@ -704,22 +618,21 @@ export async function exportNewspaperToPdf(
   const treasuryArticles = edition.allArticles.filter(
     (a) => a.beat === 'transfers_treasury'
   );
+  const civicJailArticles = edition.allArticles.filter(
+    (a) => a.beat === 'civic_jail'
+  );
 
   const deskSections: DeskSectionSpec[] = [
     {
       roman: 'SECTION II',
       title: 'REAL ESTATE & DEVELOPMENT DESK',
       subtitle:
-        'Title deed closings, residential builds, luxury hotels, mortgages, and monopoly watches.',
+        'Title deed closings, final auction results, residential builds, hotels, mortgages, and monopoly watches.',
       accentRgb: [20, 83, 45],
       articles: realEstateArticles,
       emptyHeadline: 'Deed Registry Awaits First Closing',
       emptyBody:
-        'All 28 title deeds currently remain untouched in the Bank vault. Property purchases, transfers, mortgages, and hotel completions will file under this desk automatically.',
-      photos: [
-        { meta: EDITORIAL_IMAGES.luxury_hotel, figureNum: 2 },
-        { meta: EDITORIAL_IMAGES.global_airport, figureNum: 3 },
-      ],
+        'All 28 title deeds currently remain untouched in the Bank vault. Property purchases, final auction results, transfers, mortgages, and hotel completions will file under this desk automatically.',
     },
     {
       roman: 'SECTION III',
@@ -730,18 +643,27 @@ export async function exportNewspaperToPdf(
       articles: capitalLoanArticles,
       emptyHeadline: 'No Active Credit Lines or Treaties Filed',
       emptyBody: `Currently ${pulse.activeLoansCount} active loans and ${pulse.activeAgreementsCount} bilateral treaties are registered. Proposed credit terms and commercial agreements appear here as issued.`,
-      photos: [],
     },
     {
       roman: 'SECTION IV',
       title: 'CENTRAL BANK TREASURY & TRANSFERS',
       subtitle:
-        'Peer wire settlements, Pass GO stipends, tax levies, and official Central Bank ledger adjustments.',
+        'Peer wire settlements, Pass GO stipends, GDP bulletins, tax levies, and Central Bank ledger adjustments.',
       accentRgb: [154, 52, 18],
       articles: treasuryArticles,
       emptyHeadline: 'Treasury Ledger Quiet at Press Time',
       emptyBody: `Opening treasury holds ${edition.unlimitedBank ? 'unlimited liquidity' : formatMoney(edition.bankBalance, edition.currency)} alongside ${formatMoney(pulse.totalCashInFlow, edition.currency)} circulating across player accounts.`,
-      photos: [{ meta: EDITORIAL_IMAGES.bank_treasury, figureNum: 4 }],
+    },
+    {
+      roman: 'SECTION V',
+      title: 'JAIL & CIVIC COURT DISPATCH',
+      subtitle:
+        'Detentions, bail postings, doubles escapes, Banker warrants, and Get Out of Jail Free card transfers.',
+      accentRgb: [120, 53, 15],
+      articles: civicJailArticles,
+      emptyHeadline: 'No Jail Detentions Filed This Edition',
+      emptyBody:
+        'All contenders remain free across the board. Go to Jail landings, Banker detentions, bail payments, and escape card uses or transfers appear on this docket as they happen.',
     },
   ];
 
@@ -893,72 +815,6 @@ export async function exportNewspaperToPdf(
     curY = colStartY;
     col0MaxY = colStartY;
     col1MaxY = colStartY;
-
-    // Embed editorial photos inside this section cleanly
-    if (section.photos.length === 2) {
-      // Place Fig. 2 in Column 0 and Fig. 3 in Column 1 for balanced editorial spread
-      const pLeft = section.photos[0];
-      const pRight = section.photos[1];
-      const mLeft = measurePhotoBlockHeight(doc, pLeft.meta, pLeft.figureNum, deskColWidth);
-      const mRight = measurePhotoBlockHeight(doc, pRight.meta, pRight.figureNum, deskColWidth);
-      const maxPhotoH = Math.max(mLeft.totalHeight, mRight.totalHeight);
-
-      if (curY + maxPhotoH > bottomLimit) {
-        startFreshDeskPage(runningLabel);
-      }
-
-      const photoTopY = curY;
-      const endLeftY = renderPhotoBlock(
-        doc,
-        pLeft.meta,
-        photoDataUrls[pLeft.meta.id],
-        pLeft.figureNum,
-        marginX,
-        photoTopY,
-        deskColWidth
-      );
-      const endRightY = renderPhotoBlock(
-        doc,
-        pRight.meta,
-        photoDataUrls[pRight.meta.id],
-        pRight.figureNum,
-        marginX + deskColWidth + colGap,
-        photoTopY,
-        deskColWidth
-      );
-
-      // Continue 2-column flow neatly below the two-photo spread
-      const afterPhotosY = Math.max(endLeftY, endRightY) + 6;
-      drawVerticalRule(
-        doc,
-        deskDividerX,
-        photoTopY,
-        afterPhotosY - 6,
-        0.6,
-        [214, 206, 190]
-      );
-      colStartY = afterPhotosY;
-      col0MaxY = afterPhotosY;
-      col1MaxY = afterPhotosY;
-      colIndex = 0;
-      curY = afterPhotosY;
-    } else if (section.photos.length === 1) {
-      const p = section.photos[0];
-      const m = measurePhotoBlockHeight(doc, p.meta, p.figureNum, deskColWidth);
-      ensureSpaceForBlock(m.totalHeight, runningLabel);
-      const activeX = marginX + colIndex * (deskColWidth + colGap);
-      curY = renderPhotoBlock(
-        doc,
-        p.meta,
-        photoDataUrls[p.meta.id],
-        p.figureNum,
-        activeX,
-        curY,
-        deskColWidth
-      );
-      if (colIndex === 0) col0MaxY = Math.max(col0MaxY, curY);
-      else col1MaxY = Math.max(col1MaxY, curY);
-    }
 
     // Render all articles for this desk (or a clean empty-desk notice)
     if (section.articles.length === 0) {

@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  ArrowRightLeft,
   Building2,
   Check,
   Eye,
@@ -60,6 +61,7 @@ export function BankDeedStack() {
   const transactions = useAppSelector((s) => s.transactions.items);
 
   const currency = room.settings?.currencySymbol || '$';
+  const boardEnabled = room.boardEnabled;
   const currentPlayer =
     room.players.find((p) => p.id === room.currentPlayerId) || null;
   const isBanker = Boolean(currentPlayer?.isBanker);
@@ -78,6 +80,7 @@ export function BankDeedStack() {
   const [manageEntry, setManageEntry] = useState<ResolvedDeedEntry | null>(null);
   const [chargeForBuilding, setChargeForBuilding] = useState<boolean>(true);
   const [updatingBuilding, setUpdatingBuilding] = useState(false);
+  const [transferTargetId, setTransferTargetId] = useState<string>('');
 
   const [inspectSpaceIndex, setInspectSpaceIndex] = useState<number | null>(null);
 
@@ -227,6 +230,22 @@ export function BankDeedStack() {
     }
   };
 
+  const handleBankerTransferDeed = async (entry: ResolvedDeedEntry, targetPlayerId: string) => {
+    if (updatingBuilding || !targetPlayerId) return;
+    setUpdatingBuilding(true);
+    try {
+      const ok = await roomService.bankerTransferDeed({
+        spaceIndex: entry.space.index,
+        targetPlayerId,
+      });
+      if (ok) {
+        setManageEntry(null);
+      }
+    } finally {
+      setUpdatingBuilding(false);
+    }
+  };
+
   // Keep manageEntry live with latest spaceOverrides
   const activeManageEntry = useMemo(() => {
     if (!manageEntry) return null;
@@ -269,17 +288,23 @@ export function BankDeedStack() {
                 <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-num text-xs font-semibold">
                   {issuedCount} Issued
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-num text-xs font-semibold inline-flex items-center gap-1">
-                  <Home size={12} />
-                  {bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES} Houses
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-rose-50/80 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-num text-xs font-semibold inline-flex items-center gap-1">
-                  <Building2 size={12} />
-                  {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS} Hotels
-                </span>
+                {boardEnabled && (
+                  <>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-num text-xs font-semibold inline-flex items-center gap-1">
+                      <Home size={12} />
+                      {bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES} Houses
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-rose-50/80 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-num text-xs font-semibold inline-flex items-center gap-1">
+                      <Building2 size={12} />
+                      {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS} Hotels
+                    </span>
+                  </>
+                )}
               </div>
               <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                Hold unowned Title Deeds here. When a player pays the Bank, send them the matching deed.
+                {boardEnabled
+                  ? 'Hold unowned Title Deeds here. When a player pays the Bank, send them the matching deed.'
+                  : 'Physical Board Mode — send unowned Title Deeds to players or transfer issued deeds between players.'}
               </p>
             </div>
           </div>
@@ -492,18 +517,18 @@ export function BankDeedStack() {
                             className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
                               deed.ownershipStatus === 'mortgaged'
                                 ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                                : deed.hasHotel
+                                : boardEnabled && deed.hasHotel
                                   ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
-                                  : deed.houses > 0
+                                  : boardEnabled && deed.houses > 0
                                     ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                             }`}
                           >
                             {deed.ownershipStatus === 'mortgaged'
                               ? 'Mortgaged'
-                              : deed.hasHotel
+                              : boardEnabled && deed.hasHotel
                                 ? '1 Hotel'
-                                : deed.houses > 0
+                                : boardEnabled && deed.houses > 0
                                   ? `${deed.houses}H`
                                   : 'Owned'}
                           </span>
@@ -528,11 +553,17 @@ export function BankDeedStack() {
                       <motion.button
                         whileTap={{ scale: 0.97 }}
                         type="button"
-                        onClick={() => setManageEntry({ space, deed })}
+                        onClick={() => {
+                          const firstOther = room.players.find(
+                            (p) => p.id !== deed.ownerId && !p.isBankrupt
+                          );
+                          setTransferTargetId(firstOther?.id || '');
+                          setManageEntry({ space, deed });
+                        }}
                         className="flex-1 min-h-[38px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        <Building2 size={13} />
-                        Houses / Manage
+                        {boardEnabled ? <Building2 size={13} /> : <ArrowRightLeft size={13} />}
+                        {boardEnabled ? 'Houses / Manage' : 'Manage Deed'}
                       </motion.button>
                     )}
 
@@ -835,21 +866,23 @@ export function BankDeedStack() {
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                     <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
-                      Development
+                      {boardEnabled ? 'Development' : 'Mortgage Value'}
                     </p>
                     <p className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-                      {activeManageEntry.deed.ownershipStatus === 'mortgaged'
-                        ? 'Mortgaged'
-                        : activeManageEntry.deed.hasHotel
-                          ? '1 Hotel'
-                          : activeManageEntry.deed.houses > 0
-                            ? `${activeManageEntry.deed.houses} ${activeManageEntry.deed.houses === 1 ? 'House' : 'Houses'}`
-                            : 'No Buildings'}
+                      {!boardEnabled
+                        ? formatDeedPrice(activeManageEntry.deed, activeManageEntry.deed.mortgageValue)
+                        : activeManageEntry.deed.ownershipStatus === 'mortgaged'
+                          ? 'Mortgaged'
+                          : activeManageEntry.deed.hasHotel
+                            ? '1 Hotel'
+                            : activeManageEntry.deed.houses > 0
+                              ? `${activeManageEntry.deed.houses} ${activeManageEntry.deed.houses === 1 ? 'House' : 'Houses'}`
+                              : 'No Buildings'}
                     </p>
                   </div>
                 </div>
 
-                {activeManageEntry.space.type === 'property' && (
+                {boardEnabled && activeManageEntry.space.type === 'property' && (
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
@@ -946,6 +979,58 @@ export function BankDeedStack() {
                     </div>
                   </div>
                 )}
+
+                {/* Reassign / Transfer Issued Deed to Another Player */}
+                {(() => {
+                  const transferablePlayers = room.players.filter(
+                    (p) => p.id !== activeManageEntry.deed.ownerId && !p.isBankrupt
+                  );
+                  const hasBuildings =
+                    activeManageEntry.deed.hasHotel || activeManageEntry.deed.houses > 0;
+                  if (transferablePlayers.length === 0) return null;
+                  const resolvedTarget =
+                    transferablePlayers.some((p) => p.id === transferTargetId)
+                      ? transferTargetId
+                      : transferablePlayers[0].id;
+                  return (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
+                        <ArrowRightLeft size={14} className="text-blue-600 dark:text-blue-400" />
+                        Transfer Deed to Another Player
+                      </span>
+                      {hasBuildings && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                          Clear houses or hotels before transferring this deed.
+                        </p>
+                      )}
+                      <div className="flex gap-2">
+                        <select
+                          value={resolvedTarget}
+                          onChange={(e) => setTransferTargetId(e.target.value)}
+                          disabled={updatingBuilding || hasBuildings}
+                          aria-label="Select player to transfer Title Deed to"
+                          className="flex-1 min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-slate-100 disabled:opacity-50"
+                        >
+                          {transferablePlayers.map((tp) => (
+                            <option key={tp.id} value={tp.id}>
+                              {tp.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={updatingBuilding || hasBuildings || !resolvedTarget}
+                          onClick={() =>
+                            void handleBankerTransferDeed(activeManageEntry, resolvedTarget)
+                          }
+                          className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
+                        >
+                          Transfer
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-2">
                   <button

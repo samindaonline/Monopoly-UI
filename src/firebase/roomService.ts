@@ -79,6 +79,7 @@ import {
   type TransactionType,
   type TurnPhase,
 } from '../types/monopoly';
+import { calculateTableGdp, evaluateGdpNewsAlert } from '../utils/gdpCalculator';
 import { playNotificationTone } from '../utils/soundEffects';
 import { auth, db, handleFirestoreError, OperationType } from './client';
 
@@ -488,7 +489,7 @@ class FirebaseRoomService {
             ownerUid: String(data.ownerUid || ''),
             settings: data.settings as RoomSettings,
             bankBalance: Number(data.bankBalance ?? 0),
-            bankerId: String(data.bankerId || ''),
+            bankerId: String(data.ownerUid || data.bankerId || ''),
             boardEnabled,
           })
         );
@@ -540,6 +541,7 @@ class FirebaseRoomService {
             tokenId: typeof data.tokenId === 'string' && data.tokenId ? data.tokenId : undefined,
             boardPosition,
             inJail: Boolean(data.inJail),
+            jailFreeCards: Math.max(0, Math.round(Number(data.jailFreeCards ?? 0))),
             joinedAt: tsToMillis(data.joinedAt),
           };
         });
@@ -822,7 +824,7 @@ class FirebaseRoomService {
           startingCash: Number(settings?.startingCash ?? 15000),
           passGoAmount: Number(settings?.passGoAmount ?? 2000),
           playerCount: members.length,
-          isBanker: data.bankerId === uid || data.ownerUid === uid,
+          isBanker: data.ownerUid ? data.ownerUid === uid : data.bankerId === uid,
           boardEnabled: Boolean(data.boardEnabled),
         };
       });
@@ -850,7 +852,7 @@ class FirebaseRoomService {
         startingCash: Number(settings?.startingCash ?? 15000),
         passGoAmount: Number(settings?.passGoAmount ?? 2000),
         playerCount: members.length,
-        isBanker: data.bankerId === uid || data.ownerUid === uid,
+        isBanker: data.ownerUid ? data.ownerUid === uid : data.bankerId === uid,
         boardEnabled: Boolean(data.boardEnabled),
       };
     } catch (error) {
@@ -914,6 +916,7 @@ class FirebaseRoomService {
       isBankrupt: false,
       boardPosition: 0,
       inJail: false,
+      jailFreeCards: 0,
       joinedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -996,16 +999,19 @@ class FirebaseRoomService {
           Math.min(100000000, Math.round(Number(settings?.startingCash ?? 15000)))
         );
 
+        const isRoomCreator = uid === roomData.ownerUid;
+
         if (!existingPlayerSnap.exists()) {
           const playerDoc: Record<string, unknown> = {
             id: uid,
             name: trimmedName,
             color,
             balance: startingCash,
-            isBanker: false,
+            isBanker: isRoomCreator,
             isBankrupt: false,
             boardPosition: 0,
             inJail: false,
+            jailFreeCards: 0,
             joinedAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
@@ -1019,10 +1025,11 @@ class FirebaseRoomService {
             name: trimmedName,
             color,
             balance: startingCash,
-            isBanker: false,
+            isBanker: isRoomCreator,
             isBankrupt: false,
             boardPosition: 0,
             inJail: false,
+            jailFreeCards: 0,
             updatedAt: serverTimestamp(),
           };
           if (photoUrl) {
@@ -1120,6 +1127,10 @@ class FirebaseRoomService {
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
 
+      const snapshotState = store.getState();
+      const prevPlayers = snapshotState.room.players;
+      const prevTxs = snapshotState.transactions.items;
+
       await runTransaction(db, async (tx) => {
         const roomSnap = await tx.get(roomRef);
         const targetSnap = await tx.get(targetRef);
@@ -1127,7 +1138,10 @@ class FirebaseRoomService {
           throw new GameRuleError('Player or room not found.');
         }
         const roomData = roomSnap.data();
-        if (roomData.bankerId !== uid) {
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
           throw new GameRuleError('Only the Banker can issue bank payouts.');
         }
         const settings = roomData.settings as RoomSettings;
@@ -1176,6 +1190,43 @@ class FirebaseRoomService {
             createdBy: uid,
           })
         );
+
+        if (params.isPassGo) {
+          const prevGdp = calculateTableGdp(prevPlayers, prevTxs, settings);
+          const syntheticPassGoTx: Transaction = {
+            id: txId,
+            type: 'pass_go',
+            fromId: 'BANK',
+            fromName: 'Bank',
+            toId: String(targetData.id),
+            toName: String(targetData.name),
+            amount,
+            note,
+            createdAt: Date.now(),
+          };
+          const nextGdp = calculateTableGdp(
+            prevPlayers,
+            [syntheticPassGoTx, ...prevTxs],
+            settings
+          );
+          const gdpAlert = evaluateGdpNewsAlert(prevGdp, nextGdp, curr);
+          if (gdpAlert) {
+            const gdpNtfId = createSafeId('ntf');
+            const gdpNtfRef = doc(db, 'rooms', code, 'notifications', gdpNtfId);
+            tx.set(
+              gdpNtfRef,
+              buildNotificationDoc({
+                id: gdpNtfId,
+                category: gdpAlert.kind === 'high' ? 'bank_payout' : 'room',
+                title: gdpAlert.title,
+                message: gdpAlert.message,
+                amount: gdpAlert.amount,
+                highlight: gdpAlert.kind === 'high',
+                createdBy: uid,
+              })
+            );
+          }
+        }
       });
     }, 'bankPay');
   }
@@ -1215,7 +1266,10 @@ class FirebaseRoomService {
           throw new GameRuleError('Player or room not found.');
         }
         const roomData = roomSnap.data();
-        if (roomData.bankerId !== uid) {
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
           throw new GameRuleError('Only the Banker can collect funds for the Bank.');
         }
         const settings = roomData.settings as RoomSettings;
@@ -1396,7 +1450,13 @@ class FirebaseRoomService {
 
   public async managePlayer(params: {
     targetPlayerId: string;
-    action: 'toggle_bankrupt' | 'transfer_banker' | 'remove_player' | 'set_balance';
+    action:
+      | 'toggle_bankrupt'
+      | 'remove_player'
+      | 'set_balance'
+      | 'send_to_jail'
+      | 'release_from_jail'
+      | 'grant_jail_free_card';
     amount?: number;
   }): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
@@ -1405,18 +1465,26 @@ class FirebaseRoomService {
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+      const needsBoard =
+        params.action === 'remove_player' ||
+        params.action === 'send_to_jail' ||
+        params.action === 'release_from_jail' ||
+        params.action === 'grant_jail_free_card';
 
       await runTransaction(db, async (tx) => {
         const [roomSnap, targetSnap, boardSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(targetRef),
-          params.action === 'remove_player' ? tx.get(boardStateRef) : Promise.resolve(null),
+          needsBoard ? tx.get(boardStateRef) : Promise.resolve(null),
         ]);
         if (!roomSnap.exists() || !targetSnap.exists()) {
           throw new GameRuleError('Player or room not found.');
         }
         const roomData = roomSnap.data();
-        if (roomData.bankerId !== uid) {
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
           throw new GameRuleError('Only the Banker can manage players.');
         }
         const targetData = targetSnap.data();
@@ -1444,40 +1512,13 @@ class FirebaseRoomService {
           return;
         }
 
-        if (params.action === 'transfer_banker') {
-          if (targetData.id === uid) {
-            throw new GameRuleError('You are already the Banker.');
-          }
-          const currentBankerRef = doc(db, 'rooms', code, 'players', uid);
-          tx.update(currentBankerRef, {
-            isBanker: false,
-            updatedAt: serverTimestamp(),
-          });
-          tx.update(targetRef, {
-            isBanker: true,
-            updatedAt: serverTimestamp(),
-          });
-          tx.update(roomRef, {
-            bankerId: targetData.id,
-            updatedAt: serverTimestamp(),
-          });
-          tx.set(
-            ntfRef,
-            buildNotificationDoc({
-              id: ntfId,
-              category: 'room',
-              title: 'New Banker Assigned',
-              message: `${targetData.name} is now the Banker.`,
-              highlight: true,
-              createdBy: uid,
-            })
-          );
-          return;
-        }
-
         if (params.action === 'remove_player') {
-          if (targetData.id === uid || targetData.isBanker) {
-            throw new GameRuleError('Transfer Banker role before removing yourself.');
+          if (
+            targetData.id === uid ||
+            targetData.isBanker ||
+            (roomData.ownerUid && targetData.id === roomData.ownerUid)
+          ) {
+            throw new GameRuleError('The room creator remains the Banker until the room is deleted.');
           }
           const nextMembers = members.filter((m) => m !== targetData.id);
           tx.delete(targetRef);
@@ -1559,6 +1600,122 @@ class FirebaseRoomService {
               createdBy: uid,
             })
           );
+          return;
+        }
+
+        if (params.action === 'send_to_jail') {
+          tx.update(targetRef, {
+            boardPosition: 10,
+            inJail: true,
+            updatedAt: serverTimestamp(),
+          });
+          if (boardSnap && boardSnap.exists()) {
+            const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+              ? boardSnap.data().activityLog
+              : [];
+            const entry: BoardActivityEntry = {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: 'Banker',
+              summary: `${targetData.name} was sent directly to Jail by the Banker.`.slice(0, 160),
+              kind: 'move',
+              createdAt: Date.now(),
+            };
+            tx.update(boardStateRef, {
+              activityLog: [entry, ...prevLog].slice(0, 25),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Sent to Jail',
+              message: `${targetData.name} was sent directly to Jail by the Banker.`,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+          return;
+        }
+
+        if (params.action === 'release_from_jail') {
+          tx.update(targetRef, {
+            inJail: false,
+            updatedAt: serverTimestamp(),
+          });
+          if (boardSnap && boardSnap.exists()) {
+            const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+              ? boardSnap.data().activityLog
+              : [];
+            const entry: BoardActivityEntry = {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: 'Banker',
+              summary: `${targetData.name} was released from Jail by the Banker.`.slice(0, 160),
+              kind: 'move',
+              createdAt: Date.now(),
+            };
+            tx.update(boardStateRef, {
+              activityLog: [entry, ...prevLog].slice(0, 25),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Released from Jail',
+              message: `${targetData.name} was released from Jail by the Banker.`,
+              highlight: false,
+              createdBy: uid,
+            })
+          );
+          return;
+        }
+
+        if (params.action === 'grant_jail_free_card') {
+          const curCards = Math.max(
+            0,
+            Math.round(Number(targetData.jailFreeCards ?? 0))
+          );
+          if (curCards >= 16) {
+            throw new GameRuleError(`${targetData.name} already holds the maximum escape cards.`);
+          }
+          tx.update(targetRef, {
+            jailFreeCards: curCards + 1,
+            updatedAt: serverTimestamp(),
+          });
+          if (boardSnap && boardSnap.exists()) {
+            const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+              ? boardSnap.data().activityLog
+              : [];
+            const entry: BoardActivityEntry = {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: 'Banker',
+              summary: `${targetData.name} received a Get Out of Jail Free card from the Banker.`.slice(0, 160),
+              kind: 'card',
+              createdAt: Date.now(),
+            };
+            tx.update(boardStateRef, {
+              activityLog: [entry, ...prevLog].slice(0, 25),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Get Out of Jail Free',
+              message: `${targetData.name} received a Get Out of Jail Free card from the Banker.`,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
         }
       });
     }, 'managePlayer');
@@ -1576,7 +1733,10 @@ class FirebaseRoomService {
         const roomSnap = await tx.get(roomRef);
         if (!roomSnap.exists()) throw new GameRuleError('Room not found.');
         const roomData = roomSnap.data();
-        if (roomData.bankerId !== uid) {
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
           throw new GameRuleError('Only the Banker can update room settings.');
         }
 
@@ -1658,7 +1818,7 @@ class FirebaseRoomService {
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
         const borrowerData = borrowerSnap.data();
-        const isBanker = roomData.bankerId === uid;
+        const isBanker = roomData.ownerUid ? roomData.ownerUid === uid : roomData.bankerId === uid;
 
         let lenderName = 'Bank';
         let lenderData: Record<string, unknown> | null = null;
@@ -1769,13 +1929,16 @@ class FirebaseRoomService {
 
         const isLenderOffer =
           loanData.lenderId !== 'BANK' && loanData.createdBy === loanData.lenderId;
+        const isRoomBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
         const canApprove = isLenderOffer
           ? loanData.borrowerId === uid
           : loanData.lenderId === 'BANK'
-            ? roomData.bankerId === uid
+            ? isRoomBanker
             : loanData.lenderId === uid;
         const canDecline =
-          (loanData.lenderId === 'BANK' ? roomData.bankerId === uid : loanData.lenderId === uid) ||
+          (loanData.lenderId === 'BANK' ? isRoomBanker : loanData.lenderId === uid) ||
           loanData.borrowerId === uid;
 
         if (params.decision === 'approve' && !canApprove) {
@@ -1906,7 +2069,10 @@ class FirebaseRoomService {
         if (loanData.status !== 'active') {
           throw new GameRuleError('Only active loans can be repaid.');
         }
-        if (loanData.borrowerId !== uid && roomData.bankerId !== uid) {
+        const isRoomBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (loanData.borrowerId !== uid && !isRoomBanker) {
           throw new GameRuleError('Only the borrower or Banker can record a loan repayment.');
         }
 
@@ -2420,7 +2586,7 @@ class FirebaseRoomService {
         const agr = agrSnap.data();
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
-        const isBanker = roomData.bankerId === uid;
+        const isBanker = roomData.ownerUid ? roomData.ownerUid === uid : roomData.bankerId === uid;
         const isParty = agr.proposerId === uid || agr.counterpartyId === uid;
 
         if (!isParty && !isBanker) {
@@ -2658,8 +2824,11 @@ class FirebaseRoomService {
           throw new GameRuleError('Room not found.');
         }
         const roomData = roomSnap.data();
-        if (roomData.bankerId !== uid && roomData.ownerUid !== uid) {
-          throw new GameRuleError('Only the Banker or room creator can enable or disable the board.');
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
+          throw new GameRuleError('Only the room creator (Banker) can enable or disable the board.');
         }
 
         const boardSnap = await tx.get(boardStateRef);
@@ -2795,6 +2964,10 @@ class FirebaseRoomService {
       store.dispatch(setActionBannerError('Board is not ready yet.'));
       return null;
     }
+    if (player.isBankrupt) {
+      store.dispatch(setActionBannerError('Bankrupt players cannot roll the dice.'));
+      return null;
+    }
     if (board.currentTurnPlayerId !== uid) {
       store.dispatch(setActionBannerError('Wait for your turn before rolling the dice.'));
       return null;
@@ -2805,6 +2978,7 @@ class FirebaseRoomService {
     }
 
     store.dispatch(setBoardRolling(true));
+    let apiRollSucceeded = false;
     try {
       let roll: DiceRollRecord;
       let nextPhase: TurnPhase;
@@ -2820,6 +2994,7 @@ class FirebaseRoomService {
           currentTurnPlayerId: board.currentTurnPlayerId,
           currentPosition: player.boardPosition ?? 0,
           inJail: Boolean(player.inJail),
+          isBankrupt: Boolean(player.isBankrupt),
           turnOrder: board.turnOrder,
           turnPhase: board.turnPhase,
           boardEnabled: room.boardEnabled,
@@ -2827,6 +3002,7 @@ class FirebaseRoomService {
         });
         roll = apiRes.roll;
         nextPhase = apiRes.nextPhase;
+        apiRollSucceeded = true;
       } catch (apiErr) {
         if (!(apiErr instanceof BoardServerUnavailableError)) {
           throw apiErr;
@@ -2835,16 +3011,43 @@ class FirebaseRoomService {
         const die1 = secureRandomInt(1, 7);
         const die2 = secureRandomInt(1, 7);
         const total = die1 + die2;
+        const isDoubles = die1 === die2;
+        const wasInJail = Boolean(player.inJail);
         const fromPos = Number(player.boardPosition ?? 0);
         const safeFromPos =
           Number.isInteger(fromPos) && fromPos >= 0 && fromPos <= 39 ? fromPos : 0;
-        const rawLanding = (safeFromPos + total) % 40;
-        const landedSpace = MONOPOLY_GLOBAL_SPACES[rawLanding] ?? MONOPOLY_GLOBAL_SPACES[0];
-        const sentToJail = landedSpace.type === 'corner_go_to_jail';
-        const passedGo = !sentToJail && safeFromPos + total >= 40;
-        const toPosition = sentToJail ? 10 : rawLanding;
+
+        let effectiveFrom = safeFromPos;
+        let rawLanding = (safeFromPos + total) % 40;
+        let landedSpace = MONOPOLY_GLOBAL_SPACES[rawLanding] ?? MONOPOLY_GLOBAL_SPACES[0];
+        let sentToJail = landedSpace.type === 'corner_go_to_jail';
+        let passedGo = !sentToJail && safeFromPos + total >= 40;
+        let toPosition = sentToJail ? 10 : rawLanding;
+        let freedFromJail = false;
+        let stayedInJail = false;
+
+        if (wasInJail) {
+          effectiveFrom = 10;
+          if (isDoubles) {
+            freedFromJail = true;
+            rawLanding = (10 + total) % 40;
+            landedSpace = MONOPOLY_GLOBAL_SPACES[rawLanding] ?? MONOPOLY_GLOBAL_SPACES[0];
+            sentToJail = landedSpace.type === 'corner_go_to_jail';
+            passedGo = false;
+            toPosition = sentToJail ? 10 : rawLanding;
+            if (sentToJail) freedFromJail = false;
+          } else {
+            stayedInJail = true;
+            sentToJail = false;
+            passedGo = false;
+            rawLanding = 10;
+            toPosition = 10;
+            landedSpace = MONOPOLY_GLOBAL_SPACES[10] ?? MONOPOLY_GLOBAL_SPACES[0];
+          }
+        }
 
         nextPhase =
+          !stayedInJail &&
           !sentToJail &&
           (landedSpace.type === 'chance' || landedSpace.type === 'community_chest')
             ? 'awaiting_card'
@@ -2855,13 +3058,15 @@ class FirebaseRoomService {
           die1,
           die2,
           total,
-          isDoubles: die1 === die2,
+          isDoubles,
           rolledById: uid,
           rolledByName: (player.name || 'Player').slice(0, 32),
-          fromPosition: safeFromPos,
+          fromPosition: effectiveFrom,
           toPosition,
           passedGo,
           sentToJail,
+          freedFromJail,
+          stayedInJail,
           landedSpaceIndex: rawLanding,
           landedSpaceName: landedSpace.name,
           landedSpaceType: landedSpace.type,
@@ -2875,7 +3080,7 @@ class FirebaseRoomService {
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
       const landedSpaceConfig = MONOPOLY_GLOBAL_SPACES[roll.landedSpaceIndex];
       const landedSpaceRef =
-        !roll.sentToJail && landedSpaceConfig?.defaultDeed
+        !roll.stayedInJail && !roll.sentToJail && landedSpaceConfig?.defaultDeed
           ? doc(db, 'rooms', code, 'boardSpaces', landedSpaceConfig.id)
           : null;
 
@@ -2888,6 +3093,10 @@ class FirebaseRoomService {
         ]);
         if (!roomSnap.exists() || !playerSnap.exists() || !bsSnap.exists()) {
           throw new GameRuleError('Board state not found.');
+        }
+        const playerData = playerSnap.data();
+        if (playerData.isBankrupt) {
+          throw new GameRuleError('Bankrupt players cannot roll the dice.');
         }
         const bsData = bsSnap.data();
         if (bsData.currentTurnPlayerId !== uid) {
@@ -2913,9 +3122,13 @@ class FirebaseRoomService {
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
-        const moveText = roll.sentToJail
-          ? `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) and was sent to Jail.`
-          : `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) → ${roll.landedSpaceName}${roll.passedGo ? ' (Passed GO)' : ''}.`;
+        const moveText = roll.stayedInJail
+          ? `${player.name} rolled ${roll.die1}+${roll.die2} (not doubles) and remains in Jail.`
+          : roll.freedFromJail
+            ? `${player.name} rolled doubles (${roll.die1}+${roll.die2}) to escape Jail → ${roll.landedSpaceName}.`
+            : roll.sentToJail
+              ? `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) and was sent to Jail.`
+              : `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) → ${roll.landedSpaceName}${roll.passedGo ? ' (Passed GO)' : ''}.`;
         const entry: BoardActivityEntry = {
           id: createSafeId('act'),
           actorId: uid,
@@ -2927,7 +3140,11 @@ class FirebaseRoomService {
 
         tx.update(playerRef, {
           boardPosition: roll.toPosition,
-          inJail: roll.sentToJail ? true : Boolean(playerSnap.data().inJail),
+          inJail: roll.sentToJail
+            ? true
+            : roll.freedFromJail
+              ? false
+              : Boolean(playerData.inJail),
           updatedAt: serverTimestamp(),
         });
 
@@ -2938,10 +3155,49 @@ class FirebaseRoomService {
           activityLog: [entry, ...prevLog].slice(0, 25),
           updatedAt: serverTimestamp(),
         });
+
+        if (roll.sentToJail) {
+          const ntfId = createSafeId('ntf');
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Go to Jail',
+              message: `${player.name} landed on Go To Jail and moved directly to Jail.`,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+        } else if (roll.freedFromJail) {
+          const ntfId = createSafeId('ntf');
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Escaped Jail',
+              message: `${player.name} rolled doubles (${roll.die1}+${roll.die2}) to leave Jail.`,
+              highlight: false,
+              createdBy: uid,
+            })
+          );
+        }
       });
 
       return roll;
     } catch (error) {
+      if (apiRollSucceeded) {
+        void this.callBoardApi('/api/board/rollback-turn', {
+          roomCode: code,
+          turnSeq: board.turnSeq,
+          currentTurnPlayerId: board.currentTurnPlayerId,
+          turnPhase: board.turnPhase,
+          turnOrder: board.turnOrder,
+          bankerId: room.bankerId,
+          ownerUid: room.ownerUid,
+        }).catch(() => {});
+      }
       if (error instanceof GameRuleError) {
         store.dispatch(setActionBannerError(error.message));
         return null;
@@ -2962,9 +3218,10 @@ class FirebaseRoomService {
     }
 
     const state = store.getState();
+    const room = state.room;
     const board = state.board.gameState;
     const customCards = state.board.customCards;
-    const player = state.room.players.find((p) => p.id === uid);
+    const player = room.players.find((p) => p.id === uid);
     if (!board || !player) return null;
 
     if (board.currentTurnPlayerId !== uid) {
@@ -2981,6 +3238,7 @@ class FirebaseRoomService {
           : DEFAULT_COMMUNITY_CHEST_CARDS;
 
     store.dispatch(setBoardDrawingCard(true));
+    let apiDrawSucceeded = false;
     try {
       let drawn: DrawnCardState;
       let nextPhase: TurnPhase;
@@ -3014,6 +3272,7 @@ class FirebaseRoomService {
           spaceIndex: apiRes.spaceIndex,
           drawnAt: apiRes.drawnAt,
         };
+        apiDrawSucceeded = true;
       } catch (apiErr) {
         if (!(apiErr instanceof BoardServerUnavailableError)) {
           throw apiErr;
@@ -3033,10 +3292,28 @@ class FirebaseRoomService {
         };
       }
 
+      const cardText = `${drawn.card.title} ${drawn.card.description} ${drawn.card.actionSummary}`;
+      const isGoToJailCard =
+        drawn.card.id.includes('go_to_jail') ||
+        (drawn.card.category === 'jail' && /\bgo\s+to\s+jail\b/i.test(cardText));
+      const isJailFreeCard =
+        !isGoToJailCard &&
+        (drawn.card.id.includes('get_out_of_jail_free') ||
+          /get\s+out\s+(?:of|from)\s+jail\s+free/i.test(cardText) ||
+          (drawn.card.category === 'jail' &&
+            /\b(jail\s*free|escape|pardon|free\s+(?:from|of)\s+jail)\b/i.test(cardText)));
+
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const playerRef = doc(db, 'rooms', code, 'players', uid);
+
       await runTransaction(db, async (tx) => {
-        const bsSnap = await tx.get(boardStateRef);
-        if (!bsSnap.exists()) throw new GameRuleError('Board state not found.');
+        const [bsSnap, playerSnap] = await Promise.all([
+          tx.get(boardStateRef),
+          tx.get(playerRef),
+        ]);
+        if (!bsSnap.exists() || !playerSnap.exists()) {
+          throw new GameRuleError('Board state not found.');
+        }
         const bsData = bsSnap.data();
         if (bsData.currentTurnPlayerId !== uid) {
           throw new GameRuleError('Only the active turn player can draw a card.');
@@ -3047,18 +3324,66 @@ class FirebaseRoomService {
         if (bsData.turnPhase !== 'awaiting_card') {
           throw new GameRuleError('No card draw is pending on this turn.');
         }
+
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
         const deckLabel = drawn.deck === 'chance' ? 'Chance' : 'Community Chest';
+        const suffix = isGoToJailCard
+          ? ' → Sent directly to Jail!'
+          : isJailFreeCard
+            ? ' (kept Get Out of Jail Free card)'
+            : '';
         const entry: BoardActivityEntry = {
           id: createSafeId('act'),
           actorId: uid,
           actorName: player.name,
-          summary: `${player.name} drew ${deckLabel}: "${drawn.card.title}".`.slice(0, 160),
+          summary: `${player.name} drew ${deckLabel}: "${drawn.card.title}"${suffix}.`.slice(0, 160),
           kind: 'card',
           createdAt: Date.now(),
         };
+
+        if (isGoToJailCard) {
+          tx.update(playerRef, {
+            boardPosition: 10,
+            inJail: true,
+            updatedAt: serverTimestamp(),
+          });
+          const ntfId = createSafeId('ntf');
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Go to Jail Card',
+              message: `${player.name} drew "${drawn.card.title}" from ${deckLabel} and went straight to Jail.`,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+        } else if (isJailFreeCard) {
+          const curCards = Math.max(
+            0,
+            Math.round(Number(playerSnap.data().jailFreeCards ?? 0))
+          );
+          tx.update(playerRef, {
+            jailFreeCards: Math.min(16, curCards + 1),
+            updatedAt: serverTimestamp(),
+          });
+          const ntfId = createSafeId('ntf');
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Get Out of Jail Free',
+              message: `${player.name} drew a Get Out of Jail Free card from ${deckLabel}.`,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+        }
+
         tx.update(boardStateRef, {
           activeCard: drawn,
           turnPhase: nextPhase,
@@ -3069,6 +3394,17 @@ class FirebaseRoomService {
 
       return drawn;
     } catch (error) {
+      if (apiDrawSucceeded) {
+        void this.callBoardApi('/api/board/rollback-turn', {
+          roomCode: code,
+          turnSeq: board.turnSeq,
+          currentTurnPlayerId: board.currentTurnPlayerId,
+          turnPhase: board.turnPhase,
+          turnOrder: board.turnOrder,
+          bankerId: room.bankerId,
+          ownerUid: room.ownerUid,
+        }).catch(() => {});
+      }
       if (error instanceof GameRuleError) {
         store.dispatch(setActionBannerError(error.message));
         return null;
@@ -3115,6 +3451,7 @@ class FirebaseRoomService {
       let nextTurnPlayerId: string;
       let nextTurnSeq: number;
       let nextPhase: TurnPhase;
+      let apiEndSucceeded = false;
 
       try {
         const apiRes = await this.callBoardApi<{
@@ -3134,11 +3471,12 @@ class FirebaseRoomService {
         nextTurnPlayerId = apiRes.nextTurnPlayerId;
         nextTurnSeq = apiRes.nextTurnSeq;
         nextPhase = apiRes.nextPhase;
+        apiEndSucceeded = true;
       } catch (apiErr) {
         if (!(apiErr instanceof BoardServerUnavailableError)) {
           throw apiErr;
         }
-        const isBanker = room.bankerId === uid || room.ownerUid === uid;
+        const isBanker = room.ownerUid ? room.ownerUid === uid : room.bankerId === uid;
         const canAdvance =
           board.currentTurnPlayerId === uid || (Boolean(isBankerOverride) && isBanker);
         if (!canAdvance) {
@@ -3158,35 +3496,50 @@ class FirebaseRoomService {
       const actor = room.players.find((p) => p.id === uid);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
 
-      await runTransaction(db, async (tx) => {
-        const bsSnap = await tx.get(boardStateRef);
-        if (!bsSnap.exists()) throw new GameRuleError('Board state not found.');
-        const bsData = bsSnap.data();
-        if (Number(bsData.turnSeq ?? 1) !== board.turnSeq) {
-          throw new GameRuleError('Turn has already advanced.');
-        }
-        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
-          ? bsData.activityLog
-          : [];
-        const entry: BoardActivityEntry = {
-          id: createSafeId('act'),
-          actorId: uid,
-          actorName: actor?.name || 'Player',
-          summary: `${isBankerOverride ? 'Banker advanced turn' : `${actor?.name || 'Player'} ended turn`} → ${nextPlayer?.name || 'Next player'}'s turn.`.slice(0, 160),
-          kind: 'turn',
-          createdAt: Date.now(),
-        };
-        tx.update(boardStateRef, {
-          currentTurnPlayerId: nextTurnPlayerId,
-          turnOrder: effectiveOrder,
-          turnSeq: nextTurnSeq,
-          turnPhase: nextPhase,
-          activeCard: deleteField(),
-          activeAuction: deleteField(),
-          activityLog: [entry, ...prevLog].slice(0, 25),
-          updatedAt: serverTimestamp(),
+      try {
+        await runTransaction(db, async (tx) => {
+          const bsSnap = await tx.get(boardStateRef);
+          if (!bsSnap.exists()) throw new GameRuleError('Board state not found.');
+          const bsData = bsSnap.data();
+          if (Number(bsData.turnSeq ?? 1) !== board.turnSeq) {
+            throw new GameRuleError('Turn has already advanced.');
+          }
+          const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
+            ? bsData.activityLog
+            : [];
+          const entry: BoardActivityEntry = {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: actor?.name || 'Player',
+            summary: `${isBankerOverride ? 'Banker advanced turn' : `${actor?.name || 'Player'} ended turn`} → ${nextPlayer?.name || 'Next player'}'s turn.`.slice(0, 160),
+            kind: 'turn',
+            createdAt: Date.now(),
+          };
+          tx.update(boardStateRef, {
+            currentTurnPlayerId: nextTurnPlayerId,
+            turnOrder: effectiveOrder,
+            turnSeq: nextTurnSeq,
+            turnPhase: nextPhase,
+            activeCard: deleteField(),
+            activeAuction: deleteField(),
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
         });
-      });
+      } catch (err) {
+        if (apiEndSucceeded) {
+          void this.callBoardApi('/api/board/rollback-turn', {
+            roomCode: code,
+            turnSeq: board.turnSeq,
+            currentTurnPlayerId: board.currentTurnPlayerId,
+            turnPhase: board.turnPhase,
+            turnOrder: board.turnOrder,
+            bankerId: room.bankerId,
+            ownerUid: room.ownerUid,
+          }).catch(() => {});
+        }
+        throw err;
+      }
     }, 'endBoardTurn');
   }
 
@@ -3823,7 +4176,10 @@ class FirebaseRoomService {
         }
 
         const roomData = roomSnap.data();
-        if (forceByBanker && roomData.bankerId !== uid && roomData.ownerUid !== uid) {
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (forceByBanker && !isCreatorBanker) {
           throw new GameRuleError('Only the Banker can close an auction before time expires.');
         }
 
@@ -4017,7 +4373,8 @@ class FirebaseRoomService {
   }): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const room = store.getState().room;
-      if (room.bankerId !== uid && room.ownerUid !== uid) {
+      const isCreatorBanker = room.ownerUid ? room.ownerUid === uid : room.bankerId === uid;
+      if (!isCreatorBanker) {
         throw new GameRuleError('Only the Banker can configure board spaces and deed values.');
       }
       const baseSpace = MONOPOLY_GLOBAL_SPACES[params.spaceIndex];
@@ -4096,7 +4453,10 @@ class FirebaseRoomService {
           throw new GameRuleError('Room or recipient player not found.');
         }
         const roomData = roomSnap.data();
-        if (roomData.bankerId !== uid && roomData.ownerUid !== uid) {
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
           throw new GameRuleError('Only the Banker can issue Title Deeds from the Bank Stack.');
         }
 
@@ -4222,7 +4582,8 @@ class FirebaseRoomService {
   public async returnDeedToBank(spaceIndex: number): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const room = store.getState().room;
-      if (room.bankerId !== uid && room.ownerUid !== uid) {
+      const isCreatorBanker = room.ownerUid ? room.ownerUid === uid : room.bankerId === uid;
+      if (!isCreatorBanker) {
         throw new GameRuleError('Only the Banker can return a Title Deed to the Bank Stack.');
       }
       const baseSpace = MONOPOLY_GLOBAL_SPACES[spaceIndex];
@@ -5114,6 +5475,336 @@ class FirebaseRoomService {
     }, 'transferPropertyToPlayer');
   }
 
+  public async bankerTransferDeed(params: {
+    spaceIndex: number;
+    targetPlayerId: string;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const baseSpace = MONOPOLY_GLOBAL_SPACES[params.spaceIndex];
+      if (!baseSpace || !baseSpace.defaultDeed) {
+        throw new GameRuleError('Invalid Title Deed space.');
+      }
+      if (!params.targetPlayerId) {
+        throw new GameRuleError('Select a player to receive this Title Deed.');
+      }
+
+      const roomRef = doc(db, 'rooms', code);
+      const targetRef = doc(db, 'rooms', code, 'players', params.targetPlayerId);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, targetSnap, boardSnap, spaceSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(targetRef),
+          tx.get(boardStateRef),
+          tx.get(spaceRef),
+        ]);
+        if (!roomSnap.exists() || !targetSnap.exists() || !spaceSnap.exists()) {
+          throw new GameRuleError('Room, player, or property record not found.');
+        }
+
+        const roomData = roomSnap.data();
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
+          throw new GameRuleError('Only the Banker can reassign issued Title Deeds.');
+        }
+
+        const targetData = targetSnap.data();
+        const existingData = spaceSnap.data();
+        if (existingData.ownershipStatus !== 'owned' && existingData.ownershipStatus !== 'mortgaged') {
+          throw new GameRuleError('This Title Deed is currently unowned.');
+        }
+        if (existingData.ownerId === params.targetPlayerId) {
+          throw new GameRuleError(`${targetData.name} already owns this Title Deed.`);
+        }
+        if (Boolean(existingData.hasHotel) || Number(existingData.houses ?? 0) > 0) {
+          throw new GameRuleError('Clear houses or hotels before transferring this deed.');
+        }
+        if (targetData.isBankrupt) {
+          throw new GameRuleError(`${targetData.name} is bankrupt and cannot receive properties.`);
+        }
+
+        const prevOwnerName = String(existingData.ownerName || 'Previous Owner');
+        const propertyName = String(existingData.name || baseSpace.name);
+
+        tx.update(spaceRef, {
+          ownerId: params.targetPlayerId,
+          ownerName: String(targetData.name).slice(0, 40),
+          updatedAt: serverTimestamp(),
+        });
+
+        const summaryText = `Banker transferred ${propertyName} Title Deed from ${prevOwnerName} to ${targetData.name}.`;
+        const ntfId = createSafeId('ntf');
+        tx.set(
+          doc(db, 'rooms', code, 'notifications', ntfId),
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: 'Property Deed Transferred',
+            message: summaryText.slice(0, 200),
+            highlight: true,
+            createdBy: uid,
+          })
+        );
+
+        if (boardSnap.exists()) {
+          const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+            ? boardSnap.data().activityLog
+            : [];
+          const entry: BoardActivityEntry = {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: 'Banker',
+            summary: summaryText.slice(0, 160),
+            kind: 'config',
+            createdAt: Date.now(),
+          };
+          tx.update(boardStateRef, {
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+    }, 'bankerTransferDeed');
+  }
+
+  public async useJailFreeCard(): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const playerRef = doc(db, 'rooms', code, 'players', uid);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+
+      await runTransaction(db, async (tx) => {
+        const [playerSnap, boardSnap] = await Promise.all([
+          tx.get(playerRef),
+          tx.get(boardStateRef),
+        ]);
+        if (!playerSnap.exists()) {
+          throw new GameRuleError('Player record not found.');
+        }
+        const playerData = playerSnap.data();
+        if (!playerData.inJail) {
+          throw new GameRuleError('You are not currently in Jail.');
+        }
+        const cards = Math.max(0, Math.round(Number(playerData.jailFreeCards ?? 0)));
+        if (cards < 1) {
+          throw new GameRuleError('You do not have a Get Out of Jail Free card.');
+        }
+
+        tx.update(playerRef, {
+          inJail: false,
+          jailFreeCards: cards - 1,
+          updatedAt: serverTimestamp(),
+        });
+
+        const summaryText = `${playerData.name} used a Get Out of Jail Free card and left Jail.`;
+        const ntfId = createSafeId('ntf');
+        tx.set(
+          doc(db, 'rooms', code, 'notifications', ntfId),
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: 'Escaped Jail',
+            message: summaryText.slice(0, 200),
+            highlight: true,
+            createdBy: uid,
+          })
+        );
+
+        if (boardSnap.exists()) {
+          const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+            ? boardSnap.data().activityLog
+            : [];
+          const entry: BoardActivityEntry = {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: String(playerData.name),
+            summary: summaryText.slice(0, 160),
+            kind: 'move',
+            createdAt: Date.now(),
+          };
+          tx.update(boardStateRef, {
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+    }, 'useJailFreeCard');
+  }
+
+  public async payJailBail(): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const roomRef = doc(db, 'rooms', code);
+      const playerRef = doc(db, 'rooms', code, 'players', uid);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, playerSnap, boardSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(playerRef),
+          tx.get(boardStateRef),
+        ]);
+        if (!roomSnap.exists() || !playerSnap.exists()) {
+          throw new GameRuleError('Room or player record not found.');
+        }
+
+        const roomData = roomSnap.data();
+        const playerData = playerSnap.data();
+        const settings = roomData.settings as RoomSettings;
+        const curr = settings.currencySymbol || '$';
+
+        if (!playerData.inJail) {
+          throw new GameRuleError('You are not currently in Jail.');
+        }
+
+        const bailAmount = Math.max(50, Math.round((Number(settings.passGoAmount || 2000)) * 0.25));
+        const playerBal = Number(playerData.balance ?? 0);
+        if (playerBal < bailAmount) {
+          throw new GameRuleError(
+            `Insufficient funds. Bail costs ${formatMoneySimple(curr, bailAmount)}.`
+          );
+        }
+
+        tx.update(playerRef, {
+          balance: playerBal - bailAmount,
+          inJail: false,
+          updatedAt: serverTimestamp(),
+        });
+
+        if (!settings.unlimitedBank) {
+          tx.update(roomRef, {
+            bankBalance: Number(roomData.bankBalance ?? 0) + bailAmount,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const txId = createSafeId('tx');
+        tx.set(doc(db, 'rooms', code, 'transactions', txId), {
+          id: txId,
+          type: 'bank_collect',
+          fromId: uid,
+          fromName: String(playerData.name),
+          toId: 'BANK',
+          toName: 'Bank',
+          amount: bailAmount,
+          note: 'Paid Jail bail',
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+        });
+
+        const summaryText = `${playerData.name} paid ${formatMoneySimple(curr, bailAmount)} bail to leave Jail.`;
+        const ntfId = createSafeId('ntf');
+        tx.set(
+          doc(db, 'rooms', code, 'notifications', ntfId),
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'bank_collect',
+            title: 'Paid Jail Bail',
+            message: summaryText.slice(0, 200),
+            amount: bailAmount,
+            highlight: false,
+            createdBy: uid,
+          })
+        );
+
+        if (boardSnap.exists()) {
+          const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+            ? boardSnap.data().activityLog
+            : [];
+          const entry: BoardActivityEntry = {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: String(playerData.name),
+            summary: summaryText.slice(0, 160),
+            kind: 'move',
+            createdAt: Date.now(),
+          };
+          tx.update(boardStateRef, {
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+    }, 'payJailBail');
+  }
+
+  public async transferJailFreeCard(targetPlayerId: string): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      if (!targetPlayerId || targetPlayerId === uid) {
+        throw new GameRuleError('Select another player to send your Get Out of Jail Free card to.');
+      }
+
+      const senderRef = doc(db, 'rooms', code, 'players', uid);
+      const targetRef = doc(db, 'rooms', code, 'players', targetPlayerId);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+
+      await runTransaction(db, async (tx) => {
+        const [senderSnap, targetSnap, boardSnap] = await Promise.all([
+          tx.get(senderRef),
+          tx.get(targetRef),
+          tx.get(boardStateRef),
+        ]);
+        if (!senderSnap.exists() || !targetSnap.exists()) {
+          throw new GameRuleError('Sender or recipient player not found.');
+        }
+
+        const senderData = senderSnap.data();
+        const targetData = targetSnap.data();
+        const senderCards = Math.max(0, Math.round(Number(senderData.jailFreeCards ?? 0)));
+        if (senderCards < 1) {
+          throw new GameRuleError('You do not have a Get Out of Jail Free card to send.');
+        }
+        if (targetData.isBankrupt) {
+          throw new GameRuleError(`${targetData.name} is bankrupt and cannot receive cards.`);
+        }
+        const targetCards = Math.max(0, Math.round(Number(targetData.jailFreeCards ?? 0)));
+
+        tx.update(senderRef, {
+          jailFreeCards: senderCards - 1,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(targetRef, {
+          jailFreeCards: Math.min(16, targetCards + 1),
+          updatedAt: serverTimestamp(),
+        });
+
+        const summaryText = `${senderData.name} sent a Get Out of Jail Free card to ${targetData.name}.`;
+        const ntfId = createSafeId('ntf');
+        tx.set(
+          doc(db, 'rooms', code, 'notifications', ntfId),
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: 'Jail Card Transferred',
+            message: summaryText.slice(0, 200),
+            highlight: true,
+            createdBy: uid,
+          })
+        );
+
+        if (boardSnap.exists()) {
+          const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+            ? boardSnap.data().activityLog
+            : [];
+          const entry: BoardActivityEntry = {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: String(senderData.name),
+            summary: summaryText.slice(0, 160),
+            kind: 'card',
+            createdAt: Date.now(),
+          };
+          tx.update(boardStateRef, {
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+    }, 'transferJailFreeCard');
+  }
+
   public async updateDeedState(params: {
     spaceIndex: number;
     houses: number;
@@ -5142,7 +5833,10 @@ class FirebaseRoomService {
           throw new GameRuleError('Room not found.');
         }
         const roomData = roomSnap.data();
-        if (roomData.bankerId !== uid && roomData.ownerUid !== uid) {
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
           throw new GameRuleError('Only the Banker can update buildings or mortgage status.');
         }
         if (!spaceSnap.exists()) {
@@ -5243,7 +5937,8 @@ class FirebaseRoomService {
   public async saveBoardCard(card: BoardCard): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const room = store.getState().room;
-      if (room.bankerId !== uid && room.ownerUid !== uid) {
+      const isCreatorBanker = room.ownerUid ? room.ownerUid === uid : room.bankerId === uid;
+      if (!isCreatorBanker) {
         throw new GameRuleError('Only the Banker can manage Chance and Community Chest cards.');
       }
       const deck: CardDeckType = card.deck === 'community_chest' ? 'community_chest' : 'chance';
@@ -5296,7 +5991,8 @@ class FirebaseRoomService {
   public async deleteBoardCard(cardId: string, deckHint?: CardDeckType): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const room = store.getState().room;
-      if (room.bankerId !== uid && room.ownerUid !== uid) {
+      const isCreatorBanker = room.ownerUid ? room.ownerUid === uid : room.bankerId === uid;
+      if (!isCreatorBanker) {
         throw new GameRuleError('Only the Banker can delete cards.');
       }
       const customCards = store.getState().board.customCards;
@@ -5341,7 +6037,8 @@ class FirebaseRoomService {
   public async resetBoardDeckDefaults(deck: CardDeckType): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const room = store.getState().room;
-      if (room.bankerId !== uid && room.ownerUid !== uid) {
+      const isCreatorBanker = room.ownerUid ? room.ownerUid === uid : room.bankerId === uid;
+      if (!isCreatorBanker) {
         throw new GameRuleError('Only the Banker can reset card decks.');
       }
       const existing = store.getState().board.customCards.filter((c) => c.deck === deck);
@@ -5377,7 +6074,10 @@ class FirebaseRoomService {
       const roomSnap = await getDoc(roomRef);
       if (roomSnap.exists()) {
         const roomData = roomSnap.data();
-        if (roomData.bankerId !== uid) {
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
           await runTransaction(db, async (tx) => {
             const [snap, boardSnap] = await Promise.all([
               tx.get(roomRef),
@@ -5441,8 +6141,11 @@ class FirebaseRoomService {
     }
 
     const roomState = store.getState().room;
-    if (roomState.bankerId !== uid && roomState.ownerUid !== uid) {
-      store.dispatch(setActionBannerError('Only the Banker or room creator can delete the room.'));
+    const isCreatorBanker = roomState.ownerUid
+      ? roomState.ownerUid === uid
+      : roomState.bankerId === uid;
+    if (!isCreatorBanker) {
+      store.dispatch(setActionBannerError('Only the room creator (Banker) can delete the room.'));
       return false;
     }
 

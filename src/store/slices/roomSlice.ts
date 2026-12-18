@@ -32,6 +32,14 @@ const initialState: RoomSliceState = {
   error: null,
 };
 
+function syncCreatorBanker(players: Player[], ownerUid: string | null): Player[] {
+  if (!ownerUid) return players;
+  return players.map((p) => {
+    const shouldBeBanker = p.id === ownerUid;
+    return p.isBanker === shouldBeBanker ? p : { ...p, isBanker: shouldBeBanker };
+  });
+}
+
 const roomSlice = createSlice({
   name: 'room',
   initialState,
@@ -56,8 +64,9 @@ const roomSlice = createSlice({
       state.ownerUid = action.payload.ownerUid;
       state.settings = action.payload.settings;
       state.bankBalance = action.payload.bankBalance;
-      state.bankerId = action.payload.bankerId;
+      state.bankerId = action.payload.ownerUid || action.payload.bankerId;
       state.boardEnabled = Boolean(action.payload.boardEnabled);
+      state.players = syncCreatorBanker(state.players, state.ownerUid);
       state.connectionStatus = 'connected';
       state.error = null;
     },
@@ -65,7 +74,7 @@ const roomSlice = createSlice({
       state,
       action: PayloadAction<{ players: Player[]; totalCashInFlow: number }>
     ) {
-      state.players = action.payload.players;
+      state.players = syncCreatorBanker(action.payload.players, state.ownerUid);
       state.totalCashInFlow = action.payload.totalCashInFlow;
     },
     setConnectionStatus(state, action: PayloadAction<ConnectionStatus>) {
@@ -82,18 +91,18 @@ const roomSlice = createSlice({
         state.ownerUid = action.payload.ownerUid;
         state.settings = action.payload.settings;
         state.bankBalance = action.payload.bankBalance;
-        state.bankerId = action.payload.bankerId;
+        state.bankerId = action.payload.ownerUid || action.payload.bankerId;
         state.boardEnabled = Boolean(action.payload.boardEnabled);
-        state.players = action.payload.players;
+        state.players = syncCreatorBanker(action.payload.players, state.ownerUid);
         state.connectionStatus = 'connected';
         state.error = null;
       })
       .addCase(applyRoomEvent, (state, action) => {
         const p = action.payload;
-        if (p.players) state.players = p.players;
+        if (p.players) state.players = syncCreatorBanker(p.players, state.ownerUid);
         if (p.settings) state.settings = p.settings;
         if (p.bankBalance !== undefined) state.bankBalance = p.bankBalance;
-        if (p.bankerId) state.bankerId = p.bankerId;
+        if (p.bankerId) state.bankerId = state.ownerUid || p.bankerId;
         if (p.boardEnabled !== undefined) state.boardEnabled = p.boardEnabled;
       })
       .addCase(clearRoomState, () => initialState);
