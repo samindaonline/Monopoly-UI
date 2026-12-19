@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   FileText,
+  Gavel,
   HandCoins,
   History,
   Landmark,
@@ -17,12 +18,13 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
-  setActionBannerError,
   setActiveView,
+  setAuctionModalMinimized,
+  setDecisionModalMinimized,
   toggleMobileSidebar,
   toggleNotificationSidebar,
 } from '../store/slices/uiSlice';
@@ -64,10 +66,12 @@ export function AppShell({ children }: AppShellProps) {
   const notifications = useAppSelector((s) => s.notifications);
   const loans = useAppSelector((s) => s.loans.items);
   const agreements = useAppSelector((s) => s.agreements.items);
+  const board = useAppSelector((s) => s.board.gameState);
   const ui = useAppSelector((s) => s.ui);
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [auctionClockMs, setAuctionClockMs] = useState(() => roomService.getSyncedNowMs());
 
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
   const isBanker = Boolean(currentPlayer?.isBanker);
@@ -75,6 +79,30 @@ export function AppShell({ children }: AppShellProps) {
   const unreadCount = notifications.items.filter(
     (n) => !notifications.readIds.includes(n.id)
   ).length;
+
+  const activeAuction =
+    room.boardEnabled && board?.turnPhase === 'auction_active' && board.activeAuction
+      ? board.activeAuction
+      : null;
+  const isMyPurchaseDecision = Boolean(
+    room.boardEnabled &&
+      board?.turnPhase === 'awaiting_purchase_decision' &&
+      currentPlayer &&
+      board.currentTurnPlayerId === currentPlayer.id
+  );
+
+  useEffect(() => {
+    if (!activeAuction) return;
+    setAuctionClockMs(roomService.getSyncedNowMs());
+    const id = window.setInterval(() => {
+      setAuctionClockMs(roomService.getSyncedNowMs());
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [activeAuction?.auctionId]);
+
+  const auctionSecondsLeft = activeAuction
+    ? Math.max(0, Math.ceil((activeAuction.endsAt - auctionClockMs) / 1000))
+    : 0;
 
   const pendingLoansCount = loans.filter((l) => l.status === 'pending').length;
   const pendingAgreementsCount = agreements.filter((a) => a.status === 'pending').length;
@@ -438,27 +466,73 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </header>
 
-        {/* Animated Action Error Banner */}
+        {/* Global Live Auction / Pending Purchase Resume Strip */}
         <AnimatePresence>
-          {ui.actionBannerError && (
+          {(activeAuction && (ui.auctionModalMinimized || ui.activeView !== 'board')) ||
+          (isMyPurchaseDecision && (ui.decisionModalMinimized || ui.activeView !== 'board')) ? (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.18 }}
-              className="bg-rose-50 dark:bg-rose-950/70 border-b border-rose-200 dark:border-rose-900/70 px-4 py-2.5 flex items-center justify-between gap-3 text-sm text-rose-800 dark:text-rose-200"
+              className={`border-b px-3 sm:px-5 lg:px-6 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm ${
+                activeAuction
+                  ? 'bg-emerald-50/95 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900/70 text-emerald-950 dark:text-emerald-100'
+                  : 'bg-amber-50/95 dark:bg-amber-950/60 border-amber-200 dark:border-amber-900/70 text-amber-950 dark:text-amber-100'
+              }`}
             >
-              <span>{ui.actionBannerError}</span>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                    activeAuction
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-500 text-slate-950'
+                  }`}
+                >
+                  <Gavel size={15} />
+                </span>
+                <div className="min-w-0">
+                  {activeAuction ? (
+                    <p className="font-semibold truncate">
+                      <span>{activeAuction.propertyName}</span>
+                      <span className="mx-1.5 opacity-50">·</span>
+                      <span className="font-num tabular-nums font-bold">
+                        {activeAuction.currentBid > 0
+                          ? `Bid ${formatMoney(activeAuction.currentBid, currency)}`
+                          : `Opens ${formatMoney(activeAuction.startingBid, currency)}`}
+                      </span>
+                      <span className="mx-1.5 opacity-50">·</span>
+                      <span className="font-num tabular-nums font-bold">
+                        {auctionSecondsLeft}s
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="font-semibold truncate">
+                      Buy or auction {board?.lastRoll?.landedSpaceName || 'landed property'}
+                    </p>
+                  )}
+                </div>
+              </div>
+
               <button
                 type="button"
-                onClick={() => dispatch(setActionBannerError(null))}
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/50 shrink-0"
-                aria-label="Dismiss error"
+                onClick={() =>
+                  dispatch(
+                    activeAuction
+                      ? setAuctionModalMinimized(false)
+                      : setDecisionModalMinimized(false)
+                  )
+                }
+                className={`min-h-[40px] px-3.5 rounded-xl font-display font-bold text-xs whitespace-nowrap shrink-0 transition-colors ${
+                  activeAuction
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                }`}
               >
-                <X size={16} />
+                {activeAuction ? 'Open Bidding' : 'Decide Now'}
               </button>
             </motion.div>
-          )}
+          ) : null}
         </AnimatePresence>
 
         {/* Scrollable Workspace Content */}

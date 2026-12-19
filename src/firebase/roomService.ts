@@ -196,6 +196,69 @@ function buildNotificationDoc(params: {
 class FirebaseRoomService {
   private activeRoomCode: string | null = null;
   private unsubscribers: Unsubscribe[] = [];
+  private serverClockOffsetMs = 0;
+  private lastServerClockSyncAt = 0;
+
+  public getSyncedNowMs(): number {
+    return Date.now() + this.serverClockOffsetMs;
+  }
+
+  private updateClockOffset(serverNowMs: unknown, rttHalfMs = 0): void {
+    if (typeof serverNowMs !== 'number' || !Number.isFinite(serverNowMs) || serverNowMs <= 0) {
+      return;
+    }
+    const safeHalfRtt = Number.isFinite(rttHalfMs) && rttHalfMs > 0 ? Math.min(2500, rttHalfMs) : 0;
+    this.serverClockOffsetMs = Math.round(serverNowMs + safeHalfRtt - Date.now());
+    this.lastServerClockSyncAt = Date.now();
+  }
+
+  public async syncServerClock(force = false): Promise<void> {
+    if (!force && this.lastServerClockSyncAt > 0 && Date.now() - this.lastServerClockSyncAt < 30000) {
+      return;
+    }
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const idToken = await user.getIdToken();
+      const t0 = Date.now();
+      const res = await fetch('/api/board/time', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const t1 = Date.now();
+      if (!res.ok) return;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return;
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; serverNowMs?: unknown } | null;
+      if (json && typeof json.serverNowMs === 'number') {
+        this.updateClockOffset(json.serverNowMs, Math.round((t1 - t0) / 2));
+      }
+    } catch {
+      // Non-critical if offline or running without board backend
+    }
+  }
+
+  private assertAvailableCashAfterCommittedBid(
+    bsData: Record<string, unknown> | null | undefined,
+    spenderId: string,
+    currentBalance: number,
+    spendAmount: number,
+    curr: string
+  ): void {
+    if (!bsData || bsData.turnPhase !== 'auction_active' || !bsData.activeAuction) return;
+    const auction = bsData.activeAuction as PropertyAuction;
+    if (auction.highestBidderId !== spenderId) return;
+    const committedBid = Math.max(0, Math.round(Number(auction.currentBid ?? 0)));
+    if (committedBid <= 0) return;
+    if (currentBalance - spendAmount < committedBid) {
+      const spendable = Math.max(0, currentBalance - committedBid);
+      throw new GameRuleError(
+        `${formatMoneySimple(curr, committedBid)} is reserved for your leading bid on ${auction.propertyName} (${formatMoneySimple(curr, spendable)} spendable).`
+      );
+    }
+  }
 
   public saveSession(creds: SessionCredentials): void {
     try {
@@ -339,26 +402,65 @@ class FirebaseRoomService {
     store.dispatch(setConnectionStatus('connecting'));
     store.dispatch(hydrateReadIds(this.loadReadIds(cleanedCode)));
     void this.syncCurrentUserPhoto(cleanedCode, uid);
+    void this.syncServerClock(false);
 
     let playersInitialized = false;
     let notificationsInitialized = false;
+    let currentBoardEnabled = false;
+    let fatalSyncHandled = false;
 
     const handleSubError = async (err: unknown, path: string, op: OperationType) => {
-      if (this.activeRoomCode !== cleanedCode) return;
+      if (this.activeRoomCode !== cleanedCode || fatalSyncHandled) return;
+      const isBoardSubPath =
+        path.includes('/boardState/') || path.includes('/boardCards');
+      if (isBoardSubPath && !currentBoardEnabled) {
+        detachBoardListeners();
+        return;
+      }
+
+      const rawErr = err instanceof Error ? err.message : String(err);
+      const isPermError =
+        rawErr.includes('permission-denied') ||
+        rawErr.includes('Missing or insufficient permissions');
+
+      if (isPermError) {
+        try {
+          await auth.currentUser?.getIdToken(true);
+          await auth.currentUser?.reload();
+        } catch {
+          // Ignore refresh failure and verify room membership below
+        }
+      }
+
       try {
         const roomSnap = await getDocFromServer(doc(db, 'rooms', cleanedCode));
+        if (this.activeRoomCode !== cleanedCode || fatalSyncHandled) return;
         if (!roomSnap.exists()) {
+          fatalSyncHandled = true;
           this.disconnectLocal('This room was deleted and cleared.');
           return;
         }
         const members = roomSnap.data()?.memberUids;
         if (Array.isArray(members) && !members.includes(uid)) {
+          fatalSyncHandled = true;
           this.disconnectLocal('You were removed from the room.');
+          return;
+        }
+        const playerSnap = await getDocFromServer(
+          doc(db, 'rooms', cleanedCode, 'players', uid)
+        );
+        if (this.activeRoomCode !== cleanedCode || fatalSyncHandled) return;
+        if (!playerSnap.exists()) {
+          fatalSyncHandled = true;
+          this.disconnectLocal(
+            'Your player seat is no longer in this room. Join again with the room code.'
+          );
           return;
         }
       } catch {
         // Fall through to structured error logging + UI notification
       }
+      if (this.activeRoomCode !== cleanedCode || fatalSyncHandled) return;
       const friendly = this.extractFriendlyErrorMessage(
         err,
         'Live room sync encountered an error. Try reopening the table.'
@@ -368,6 +470,7 @@ class FirebaseRoomService {
         handleFirestoreError(err, op, path);
       } catch {
         if (path === `rooms/${cleanedCode}`) {
+          fatalSyncHandled = true;
           this.disconnectLocal(friendly);
         } else {
           store.dispatch(setActionBannerError(friendly));
@@ -427,6 +530,20 @@ class FirebaseRoomService {
             activityLog,
             updatedAt: tsToMillis(data.updatedAt),
           };
+          if (
+            this.lastServerClockSyncAt === 0 &&
+            !snap.metadata.fromCache &&
+            !snap.metadata.hasPendingWrites &&
+            data.updatedAt instanceof Timestamp
+          ) {
+            const drift = data.updatedAt.toMillis() - Date.now();
+            if (Math.abs(drift) > 3000) {
+              this.serverClockOffsetMs = Math.round(drift);
+            }
+          }
+          if (boardState.turnPhase === 'auction_active') {
+            void this.syncServerClock(false);
+          }
           store.dispatch(setBoardGameState(boardState));
         },
         (err) => {
@@ -483,6 +600,13 @@ class FirebaseRoomService {
           return;
         }
         const boardEnabled = Boolean(data.boardEnabled);
+        currentBoardEnabled = boardEnabled;
+        if (!snap.metadata.fromCache) {
+          const existingBanner = store.getState().ui.actionBannerError;
+          if (existingBanner && existingBanner.includes('Permission denied while syncing')) {
+            store.dispatch(setActionBannerError(null));
+          }
+        }
         store.dispatch(
           setRoomMeta({
             code: String(data.code || cleanedCode),
@@ -783,7 +907,15 @@ class FirebaseRoomService {
       return false;
     }
     try {
-      const roomSnap = await getDoc(doc(db, 'rooms', cleaned));
+      if (!auth.currentUser?.emailVerified) {
+        await auth.currentUser?.reload().catch(() => undefined);
+        if (!auth.currentUser?.emailVerified) {
+          return false;
+        }
+      }
+      const roomRef = doc(db, 'rooms', cleaned);
+      const playerRef = doc(db, 'rooms', cleaned, 'players', uid);
+      const roomSnap = await getDocFromServer(roomRef).catch(() => getDoc(roomRef));
       if (!roomSnap.exists()) {
         this.clearSavedSession(cleaned);
         return false;
@@ -792,6 +924,11 @@ class FirebaseRoomService {
         ? roomSnap.data().memberUids
         : [];
       if (!members.includes(uid)) {
+        this.clearSavedSession(cleaned);
+        return false;
+      }
+      const playerSnap = await getDocFromServer(playerRef).catch(() => getDoc(playerRef));
+      if (!playerSnap.exists()) {
         this.clearSavedSession(cleaned);
         return false;
       }
@@ -1338,14 +1475,18 @@ class FirebaseRoomService {
 
       const roomRef = doc(db, 'rooms', code);
       const senderRef = doc(db, 'rooms', code, 'players', uid);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
       const txId = createSafeId('tx');
       const txRef = doc(db, 'rooms', code, 'transactions', txId);
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
 
       await runTransaction(db, async (tx) => {
-        const roomSnap = await tx.get(roomRef);
-        const senderSnap = await tx.get(senderRef);
+        const [roomSnap, senderSnap, boardSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(senderRef),
+          tx.get(boardStateRef),
+        ]);
         if (!roomSnap.exists() || !senderSnap.exists()) {
           throw new GameRuleError('Player or room not found.');
         }
@@ -1362,6 +1503,13 @@ class FirebaseRoomService {
         if (senderBal < amount) {
           throw new GameRuleError(`Insufficient funds (${formatMoneySimple(curr, senderBal)} available).`);
         }
+        this.assertAvailableCashAfterCommittedBid(
+          boardSnap.exists() ? boardSnap.data() : null,
+          uid,
+          senderBal,
+          amount,
+          curr
+        );
 
         if (params.toId === 'BANK') {
           tx.update(senderRef, {
@@ -2055,12 +2203,16 @@ class FirebaseRoomService {
 
       const roomRef = doc(db, 'rooms', code);
       const loanRef = doc(db, 'rooms', code, 'loans', params.loanId);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
 
       await runTransaction(db, async (tx) => {
-        const roomSnap = await tx.get(roomRef);
-        const loanSnap = await tx.get(loanRef);
+        const [roomSnap, loanSnap, boardSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(loanRef),
+          tx.get(boardStateRef),
+        ]);
         if (!roomSnap.exists() || !loanSnap.exists()) {
           throw new GameRuleError('Loan or room not found.');
         }
@@ -2092,6 +2244,13 @@ class FirebaseRoomService {
 
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
+        this.assertAvailableCashAfterCommittedBid(
+          boardSnap.exists() ? boardSnap.data() : null,
+          String(loanData.borrowerId),
+          borrowerBal,
+          amount,
+          curr
+        );
 
         tx.update(borrowerRef, {
           balance: borrowerBal - amount,
@@ -2759,6 +2918,7 @@ class FirebaseRoomService {
     }
     const idToken = await user.getIdToken();
     let res: Response;
+    const t0 = Date.now();
     try {
       res = await fetch(path, {
         method: 'POST',
@@ -2771,12 +2931,17 @@ class FirebaseRoomService {
     } catch {
       throw new BoardServerUnavailableError('Board server unreachable.');
     }
+    const t1 = Date.now();
 
     const contentType = res.headers.get('content-type') || '';
     const isJson = contentType.includes('application/json');
     const json = isJson
-      ? ((await res.json().catch(() => ({}))) as { error?: string } & T)
-      : ({} as { error?: string } & T);
+      ? ((await res.json().catch(() => ({}))) as { error?: string; serverNowMs?: unknown } & T)
+      : ({} as { error?: string; serverNowMs?: unknown } & T);
+
+    if (typeof json.serverNowMs === 'number') {
+      this.updateClockOffset(json.serverNowMs, Math.round((t1 - t0) / 2));
+    }
 
     if (
       res.status === 404 ||
@@ -3770,7 +3935,7 @@ class FirebaseRoomService {
         const minIncrement = price >= 500 ? 50 : 10;
         const startingBid = price >= 500 ? 50 : 10;
         const durationMs = Math.max(10000, Math.min(120000, Math.round(durationSeconds * 1000)));
-        const nowMs = Date.now();
+        const nowMs = this.getSyncedNowMs();
 
         const auction: PropertyAuction = {
           auctionId: createSafeId('auc'),
@@ -3862,7 +4027,7 @@ class FirebaseRoomService {
         }
 
         const auction = bsData.activeAuction as PropertyAuction;
-        const nowMs = Date.now();
+        const nowMs = this.getSyncedNowMs();
         if (nowMs > Number(auction.endsAt)) {
           throw new GameRuleError('Time expired for this auction.');
         }
@@ -3977,7 +4142,7 @@ class FirebaseRoomService {
         const allPlayersPassed = remainingActiveOtherBidders.length === 0;
 
         const playerData = playerSnap.data();
-        const nowMs = Date.now();
+        const nowMs = this.getSyncedNowMs();
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
@@ -4183,7 +4348,7 @@ class FirebaseRoomService {
           throw new GameRuleError('Only the Banker can close an auction before time expires.');
         }
 
-        const nowMs = Date.now();
+        const nowMs = this.getSyncedNowMs();
         if (!forceByBanker && nowMs < Number(auction.endsAt)) {
           return;
         }
@@ -4750,6 +4915,15 @@ class FirebaseRoomService {
             }.`
           );
         }
+        if (cost > 0) {
+          this.assertAvailableCashAfterCommittedBid(
+            boardSnap.exists() ? boardSnap.data() : null,
+            uid,
+            buyerBal,
+            cost,
+            curr
+          );
+        }
 
         if (cost > 0) {
           tx.update(buyerRef, {
@@ -5185,6 +5359,15 @@ class FirebaseRoomService {
           if (ownerBal < mortgageValue) {
             throw new GameRuleError(
               `Insufficient funds. Need ${formatMoneySimple(curr, mortgageValue)} to unmortgage ${propertyName}.`
+            );
+          }
+          if (mortgageValue > 0) {
+            this.assertAvailableCashAfterCommittedBid(
+              boardSnap.exists() ? boardSnap.data() : null,
+              uid,
+              ownerBal,
+              mortgageValue,
+              curr
             );
           }
           if (mortgageValue > 0) {
@@ -5666,6 +5849,13 @@ class FirebaseRoomService {
             `Insufficient funds. Bail costs ${formatMoneySimple(curr, bailAmount)}.`
           );
         }
+        this.assertAvailableCashAfterCommittedBid(
+          boardSnap.exists() ? boardSnap.data() : null,
+          uid,
+          playerBal,
+          bailAmount,
+          curr
+        );
 
         tx.update(playerRef, {
           balance: playerBal - bailAmount,

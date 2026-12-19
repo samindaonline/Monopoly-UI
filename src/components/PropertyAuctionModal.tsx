@@ -15,7 +15,11 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
-import { useAppSelector } from '../store';
+import { useAppDispatch, useAppSelector } from '../store';
+import {
+  setAuctionModalMinimized,
+  setDecisionModalMinimized,
+} from '../store/slices/uiSlice';
 import { formatMoney } from '../utils/format';
 import {
   playAuctionBid,
@@ -25,24 +29,15 @@ import {
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { BoardTokenIcon } from './BoardTokens';
 
-interface PropertyAuctionModalProps {
-  decisionMinimized: boolean;
-  onMinimizeDecision: () => void;
-  auctionMinimized: boolean;
-  onMinimizeAuction: () => void;
-}
-
 const AUCTION_DURATION_OPTIONS = [15, 25, 45] as const;
 
-export function PropertyAuctionModal({
-  decisionMinimized,
-  onMinimizeDecision,
-  auctionMinimized,
-  onMinimizeAuction,
-}: PropertyAuctionModalProps) {
+export function PropertyAuctionModal() {
+  const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
   const board = useAppSelector((s) => s.board.gameState);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const decisionMinimized = useAppSelector((s) => s.ui.decisionModalMinimized);
+  const auctionMinimized = useAppSelector((s) => s.ui.auctionModalMinimized);
 
   const currency = room.settings?.currencySymbol || '$';
   const currentPlayer =
@@ -63,10 +58,21 @@ export function PropertyAuctionModal({
   const [passBusy, setPassBusy] = useState(false);
   const [finalizeBusy, setFinalizeBusy] = useState(false);
   const [customBidInput, setCustomBidInput] = useState<string>('');
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => roomService.getSyncedNowMs());
   const [revealRollId, setRevealRollId] = useState<string | null>(
     () => lastRoll?.rollId ?? null
   );
+
+  const onMinimizeDecision = () => dispatch(setDecisionModalMinimized(true));
+  const onMinimizeAuction = () => dispatch(setAuctionModalMinimized(true));
+
+  useEffect(() => {
+    dispatch(setDecisionModalMinimized(false));
+  }, [dispatch, lastRoll?.rollId, turnPhase]);
+
+  useEffect(() => {
+    dispatch(setAuctionModalMinimized(false));
+  }, [dispatch, activeAuction?.auctionId]);
 
   // Brief reveal delay after rolling so token hop finishes before decision modal opens
   const initialMountRollRef = useRef<string | null>(lastRoll?.rollId ?? null);
@@ -140,14 +146,15 @@ export function PropertyAuctionModal({
   // Live countdown ticker while auction is active
   useEffect(() => {
     if (!activeAuction || turnPhase !== 'auction_active') return;
-    setNowMs(Date.now());
+    void roomService.syncServerClock(false);
+    setNowMs(roomService.getSyncedNowMs());
     const interval = window.setInterval(() => {
-      setNowMs(Date.now());
+      setNowMs(roomService.getSyncedNowMs());
     }, 100);
     return () => window.clearInterval(interval);
   }, [activeAuction?.auctionId, turnPhase]);
 
-  // Keep custom bid input synced cleanly to at least minRequiredBid
+  // Keep custom bid input synced to at least minRequiredBid without clobbering higher typed bids
   const minRequiredBid = useMemo(() => {
     if (!activeAuction) return 0;
     return activeAuction.currentBid > 0
@@ -155,12 +162,25 @@ export function PropertyAuctionModal({
       : activeAuction.startingBid;
   }, [activeAuction]);
 
+  const customAuctionIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!activeAuction) {
+      customAuctionIdRef.current = null;
       setCustomBidInput('');
       return;
     }
-    setCustomBidInput(String(minRequiredBid));
+    const isNewAuction = customAuctionIdRef.current !== activeAuction.auctionId;
+    customAuctionIdRef.current = activeAuction.auctionId;
+    setCustomBidInput((prev) => {
+      if (isNewAuction || !prev.trim()) {
+        return String(minRequiredBid);
+      }
+      const parsed = Math.round(Number(prev) || 0);
+      if (parsed < minRequiredBid) {
+        return String(minRequiredBid);
+      }
+      return prev;
+    });
   }, [activeAuction?.auctionId, minRequiredBid]);
 
   const remainingMs = activeAuction
@@ -386,10 +406,10 @@ export function PropertyAuctionModal({
                   type="button"
                   onClick={onMinimizeDecision}
                   className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
-                  title="Inspect board before deciding"
+                  title="Minimize decision modal"
                 >
                   <Minimize2 size={14} />
-                  <span className="hidden sm:inline">Board</span>
+                  <span className="hidden sm:inline">Minimize</span>
                 </button>
               </div>
 
@@ -571,10 +591,10 @@ export function PropertyAuctionModal({
                   type="button"
                   onClick={onMinimizeAuction}
                   className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
-                  title="Minimize auction modal to view board"
+                  title="Minimize auction modal"
                 >
                   <Minimize2 size={14} />
-                  <span className="hidden sm:inline">Board</span>
+                  <span className="hidden sm:inline">Minimize</span>
                 </button>
               </div>
 
@@ -831,11 +851,15 @@ export function PropertyAuctionModal({
                           </button>
                         </form>
 
-                        {playerBalance < minRequiredBid && (
+                        {playerBalance < minRequiredBid ? (
                           <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center">
                             Minimum bid ({formatMoney(minRequiredBid, currency)}) exceeds your current cash. Click Pass to exit this auction.
                           </p>
-                        )}
+                        ) : customBidInput.trim() !== '' && parsedCustomBid > playerBalance ? (
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400 text-center">
+                            Custom bid ({formatMoney(parsedCustomBid, currency)}) exceeds your available cash ({formatMoney(playerBalance, currency)}).
+                          </p>
+                        ) : null}
                       </>
                     )}
                   </div>

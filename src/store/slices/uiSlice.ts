@@ -10,6 +10,8 @@ export interface UiSliceState {
   notificationSidebarOpen: boolean;
   mobileSidebarOpen: boolean;
   actionBannerError: string | null;
+  decisionModalMinimized: boolean;
+  auctionModalMinimized: boolean;
   soundEnabled: boolean;
   theme: ThemeMode;
 }
@@ -23,6 +25,8 @@ const initialState: UiSliceState = {
   notificationSidebarOpen: false,
   mobileSidebarOpen: false,
   actionBannerError: null,
+  decisionModalMinimized: false,
+  auctionModalMinimized: false,
   soundEnabled: isSoundEnabled(),
   theme: initialTheme,
 };
@@ -55,6 +59,12 @@ const uiSlice = createSlice({
     setActionBannerError(state, action: PayloadAction<string | null>) {
       state.actionBannerError = action.payload;
     },
+    setDecisionModalMinimized(state, action: PayloadAction<boolean>) {
+      state.decisionModalMinimized = action.payload;
+    },
+    setAuctionModalMinimized(state, action: PayloadAction<boolean>) {
+      state.auctionModalMinimized = action.payload;
+    },
     toggleSoundEnabled(state, action: PayloadAction<boolean | undefined>) {
       const next = action.payload !== undefined ? action.payload : !state.soundEnabled;
       state.soundEnabled = next;
@@ -80,6 +90,8 @@ export const {
   toggleNotificationSidebar,
   toggleMobileSidebar,
   setActionBannerError,
+  setDecisionModalMinimized,
+  setAuctionModalMinimized,
   toggleSoundEnabled,
   setTheme,
 } = uiSlice.actions;

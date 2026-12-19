@@ -13,10 +13,18 @@ const QUICK_CHIPS = [10, 50, 100, 200, 500];
 
 export function MoneyTabView() {
   const room = useAppSelector((s) => s.room);
+  const board = useAppSelector((s) => s.board.gameState);
   const currency = room.settings?.currencySymbol || '$';
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
   const otherPlayers = room.players.filter((p) => p.id !== room.currentPlayerId);
   const myBalance = currentPlayer?.balance ?? 0;
+  const reservedAuctionBid =
+    room.boardEnabled &&
+    board?.turnPhase === 'auction_active' &&
+    board.activeAuction?.highestBidderId === currentPlayer?.id
+      ? Math.max(0, Math.round(Number(board.activeAuction?.currentBid ?? 0)))
+      : 0;
+  const spendableBalance = Math.max(0, myBalance - reservedAuctionBid);
 
   const [recipientId, setRecipientId] = useState<string>('BANK');
   const [amountInput, setAmountInput] = useState<string>('50');
@@ -70,7 +78,7 @@ export function MoneyTabView() {
     !sending &&
     !currentPlayer.isBankrupt &&
     parsedAmount > 0 &&
-    parsedAmount <= myBalance;
+    parsedAmount <= spendableBalance;
 
   const handleQuickAdd = (delta: number) => {
     const current = Math.max(0, Math.round(Number(amountInput) || 0));
@@ -375,9 +383,17 @@ export function MoneyTabView() {
                   </motion.button>
                 ))}
               </div>
-              {parsedAmount > myBalance && (
-                <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400 font-semibold font-num">
-                  Exceeds {formatMoney(myBalance, currency)} balance
+              {reservedAuctionBid > 0 && (
+                <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300 font-medium font-num tabular-nums">
+                  {formatMoney(reservedAuctionBid, currency)} held for your leading auction bid ·{' '}
+                  {formatMoney(spendableBalance, currency)} spendable
+                </p>
+              )}
+              {parsedAmount > spendableBalance && (
+                <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400 font-semibold font-num tabular-nums">
+                  {reservedAuctionBid > 0
+                    ? `Exceeds ${formatMoney(spendableBalance, currency)} spendable cash`
+                    : `Exceeds ${formatMoney(myBalance, currency)} balance`}
                 </p>
               )}
             </div>

@@ -2,6 +2,7 @@ import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
 import { Landmark } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
+import { ActionErrorToast } from './components/ActionErrorToast';
 import { AgreementsView } from './components/AgreementsView';
 import { AppShell } from './components/AppShell';
 import { BankerTabView } from './components/BankerTabView';
@@ -15,6 +16,7 @@ import {
   NotificationSidebar,
   NotificationToastStack,
 } from './components/NotificationSidebar';
+import { PropertyAuctionModal } from './components/PropertyAuctionModal';
 import { SettingsView } from './components/SettingsView';
 import { TransactionHistoryView } from './components/TransactionHistoryView';
 import { auth, googleProvider, testConnection } from './firebase/client';
@@ -206,15 +208,6 @@ export default function App() {
                 </p>
               </div>
 
-              {authError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/60 px-4 py-3 text-sm text-rose-800 dark:text-rose-200 text-left"
-                >
-                  {authError}
-                </div>
-              )}
-
               <motion.button
                 whileTap={{ scale: 0.98 }}
                 type="button"
@@ -244,6 +237,7 @@ export default function App() {
               </motion.button>
             </motion.div>
           </main>
+          <ActionErrorToast message={authError} onDismiss={() => setAuthError(null)} />
         </div>
       </MotionConfig>
     );
@@ -307,8 +301,10 @@ export default function App() {
                 </motion.div>
               </AnimatePresence>
             </AppShell>
+            {boardEnabled && <PropertyAuctionModal />}
             <NotificationSidebar />
             <NotificationToastStack />
+            <ActionErrorToast />
           </motion.div>
         )}
       </AnimatePresence>

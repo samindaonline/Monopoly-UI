@@ -13,6 +13,7 @@ import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setRoomError } from '../store/slices/roomSlice';
 import type { RoomSummary } from '../types/monopoly';
+import { ActionErrorToast } from './ActionErrorToast';
 import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -283,21 +284,6 @@ export function LobbyView({ user }: LobbyViewProps) {
             Join Room
           </button>
         </div>
-
-        <AnimatePresence>
-          {activeError && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18 }}
-              role="alert"
-              className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/60 px-4 py-3 text-sm text-rose-800 dark:text-rose-200"
-            >
-              {activeError}
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         <motion.div
           layout
@@ -593,6 +579,13 @@ export function LobbyView({ user }: LobbyViewProps) {
           </motion.section>
         )}
       </main>
+      <ActionErrorToast
+        message={activeError}
+        onDismiss={() => {
+          setLocalError(null);
+          dispatch(setRoomError(null));
+        }}
+      />
     </div>
   );
 }

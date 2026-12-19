@@ -440,7 +440,7 @@ service cloud.firestore {
         allow create: if isVerified()
           && isValidId(transactionId)
           && isValidTransaction(incoming(), transactionId)
-          && isRoomMemberAfter(roomCode)
+          && isRoomMember(roomCode)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time;
 
@@ -566,7 +566,7 @@ service cloud.firestore {
         allow create: if isVerified()
           && isValidId(notificationId)
           && isValidNotification(incoming(), notificationId)
-          && isRoomMemberAfter(roomCode)
+          && (isRoomMember(roomCode) || isRoomMemberAfter(roomCode))
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time;
 
@@ -645,37 +645,38 @@ service cloud.firestore {
       // Configurable Property Space & Deed Overrides subcollection
       match /boardSpaces/{spaceId} {
         function isDirectLandedPurchaseClaim() {
-          return exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+          return incoming().ownershipStatus == 'owned'
+            && ('ownerId' in incoming())
+            && incoming().ownerId == request.auth.uid
+            && (!('houses' in incoming()) || incoming().houses == 0)
+            && (!('hasHotel' in incoming()) || incoming().hasHotel == false)
+            && exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
             && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
             && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.currentTurnPlayerId == request.auth.uid
             && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'awaiting_purchase_decision'
             && ('lastRoll' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
             && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.lastRoll.landedSpaceIndex == incoming().index
             && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'ready_to_end'
-            && incoming().ownershipStatus == 'owned'
-            && ('ownerId' in incoming())
-            && incoming().ownerId == request.auth.uid
-            && (!('houses' in incoming()) || incoming().houses == 0)
-            && (!('hasHotel' in incoming()) || incoming().hasHotel == false)
             && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance
                <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - incoming().purchasePrice;
         }
 
         function isAuctionAwardClaim() {
-          return exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+          return incoming().ownershipStatus == 'owned'
+            && ('ownerId' in incoming())
+            && incoming().ownerId is string
+            && (!('houses' in incoming()) || incoming().houses == 0)
+            && (!('hasHotel' in incoming()) || incoming().hasHotel == false)
+            && exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
             && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
             && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'auction_active'
             && ('activeAuction' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
             && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.spaceIndex == incoming().index
             && ('highestBidderId' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction)
             && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.highestBidderId is string
+            && incoming().ownerId == get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.highestBidderId
             && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'ready_to_end'
             && !('activeAuction' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
-            && incoming().ownershipStatus == 'owned'
-            && ('ownerId' in incoming())
-            && incoming().ownerId == get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.highestBidderId
-            && (!('houses' in incoming()) || incoming().houses == 0)
-            && (!('hasHotel' in incoming()) || incoming().hasHotel == false)
             && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId)).data.balance
                <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId)).data.balance
                   - get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.currentBid;

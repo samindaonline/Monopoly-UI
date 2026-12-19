@@ -135,6 +135,11 @@ export function createBoardRouter() {
   const router = express.Router();
   router.use(verifyFirebaseAuth);
 
+  // Server clock endpoint for synchronized auction countdowns
+  router.get('/time', (_req: AuthenticatedRequest, res: Response) => {
+    res.json({ ok: true, serverNowMs: Date.now() });
+  });
+
   // Sync / initialize server tracker when Banker enables board or room state resets
   router.post('/sync-turn', (req: AuthenticatedRequest, res: Response) => {
     const uid = req.authUid!;
@@ -192,7 +197,7 @@ export function createBoardRouter() {
       existing.updatedAt = Date.now();
     }
 
-    res.json({ ok: true, tracker: roomTrackers.get(roomCode) });
+    res.json({ ok: true, tracker: roomTrackers.get(roomCode), serverNowMs: Date.now() });
   });
 
   // Reconcile server tracker if a Firestore transaction rolled back after an API call
@@ -391,6 +396,7 @@ export function createBoardRouter() {
 
     res.json({
       ok: true,
+      serverNowMs: Date.now(),
       nextPhase,
       roll: {
         rollId,
@@ -514,6 +520,7 @@ export function createBoardRouter() {
       spaceIndex: safeSpaceIndex,
       card: picked,
       drawnAt: Date.now(),
+      serverNowMs: Date.now(),
     });
   });
 
@@ -600,6 +607,7 @@ export function createBoardRouter() {
       nextTurnPlayerId,
       nextTurnSeq,
       nextPhase: 'awaiting_roll',
+      serverNowMs: Date.now(),
     });
   });
 

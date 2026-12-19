@@ -34,7 +34,11 @@ import {
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
-import { setActionBannerError } from '../store/slices/uiSlice';
+import {
+  setActionBannerError,
+  setAuctionModalMinimized,
+  setDecisionModalMinimized,
+} from '../store/slices/uiSlice';
 import type { BoardSpaceConfig, CardDeckType, Player, PropertyDeedData } from '../types/monopoly';
 import { formatMoney, formatTimeShort } from '../utils/format';
 import { playBoardStep, playCardDraw } from '../utils/soundEffects';
@@ -43,7 +47,6 @@ import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { BoardTokenIcon } from './BoardTokens';
 import { DeedCardModal } from './DeedCardModal';
 import { DicePair } from './DicePair';
-import { PropertyAuctionModal } from './PropertyAuctionModal';
 
 export function MonopolyBoardView() {
   const dispatch = useAppDispatch();
@@ -68,9 +71,7 @@ export function MonopolyBoardView() {
   const [propActionBusy, setPropActionBusy] = useState(false);
   const [dismissingCard, setDismissingCard] = useState(false);
   const [endingTurn, setEndingTurn] = useState(false);
-  const [decisionMinimized, setDecisionMinimized] = useState(false);
-  const [auctionMinimized, setAuctionMinimized] = useState(false);
-  const [auctionClockMs, setAuctionClockMs] = useState(() => Date.now());
+  const [auctionClockMs, setAuctionClockMs] = useState(() => roomService.getSyncedNowMs());
   const [jailBusy, setJailBusy] = useState(false);
   const [jailTransferOpen, setJailTransferOpen] = useState(false);
   const [jailTransferTargetId, setJailTransferTargetId] = useState('');
@@ -330,17 +331,9 @@ export function MonopolyBoardView() {
       : null;
 
   useEffect(() => {
-    setDecisionMinimized(false);
-  }, [board?.lastRoll?.rollId, turnPhase]);
-
-  useEffect(() => {
-    setAuctionMinimized(false);
-  }, [activeAuction?.auctionId]);
-
-  useEffect(() => {
     if (!activeAuction) return;
-    setAuctionClockMs(Date.now());
-    const id = window.setInterval(() => setAuctionClockMs(Date.now()), 250);
+    setAuctionClockMs(roomService.getSyncedNowMs());
+    const id = window.setInterval(() => setAuctionClockMs(roomService.getSyncedNowMs()), 250);
     return () => window.clearInterval(id);
   }, [activeAuction?.auctionId]);
 
@@ -1000,7 +993,7 @@ export function MonopolyBoardView() {
                   {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
                     <button
                       type="button"
-                      onClick={() => setDecisionMinimized(false)}
+                      onClick={() => dispatch(setDecisionModalMinimized(false))}
                       className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Gavel size={14} />
@@ -1011,7 +1004,7 @@ export function MonopolyBoardView() {
                   {activeAuction && (
                     <button
                       type="button"
-                      onClick={() => setAuctionMinimized(false)}
+                      onClick={() => dispatch(setAuctionModalMinimized(false))}
                       className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 font-num tabular-nums transition-colors"
                     >
                       <Gavel size={14} />
@@ -1134,7 +1127,7 @@ export function MonopolyBoardView() {
                 {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
                   <button
                     type="button"
-                    onClick={() => setDecisionMinimized(false)}
+                    onClick={() => dispatch(setDecisionModalMinimized(false))}
                     className="flex-1 min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Gavel size={15} />
@@ -1145,7 +1138,7 @@ export function MonopolyBoardView() {
                 {activeAuction && (
                   <button
                     type="button"
-                    onClick={() => setAuctionMinimized(false)}
+                    onClick={() => dispatch(setAuctionModalMinimized(false))}
                     className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-sm font-num tabular-nums inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Gavel size={15} />
@@ -1211,7 +1204,7 @@ export function MonopolyBoardView() {
               {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
                 <button
                   type="button"
-                  onClick={() => setDecisionMinimized(false)}
+                  onClick={() => dispatch(setDecisionModalMinimized(false))}
                   className="w-full min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <Gavel size={15} />
@@ -1222,7 +1215,7 @@ export function MonopolyBoardView() {
               {activeAuction && (
                 <button
                   type="button"
-                  onClick={() => setAuctionMinimized(false)}
+                  onClick={() => dispatch(setAuctionModalMinimized(false))}
                   className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-sm font-num tabular-nums inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <Gavel size={15} />
@@ -1493,13 +1486,6 @@ export function MonopolyBoardView() {
         canDismiss={canDismissActiveCard}
         onDismiss={handleDismissCard}
         dismissing={dismissingCard}
-      />
-
-      <PropertyAuctionModal
-        decisionMinimized={decisionMinimized}
-        onMinimizeDecision={() => setDecisionMinimized(true)}
-        auctionMinimized={auctionMinimized}
-        onMinimizeAuction={() => setAuctionMinimized(true)}
       />
 
       {/* Player Properties Modal (from clicking a player in the Board Players list) */}
