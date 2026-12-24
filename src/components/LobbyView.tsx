@@ -55,22 +55,34 @@ export function LobbyView({ user }: LobbyViewProps) {
 
   useEffect(() => {
     let cancelled = false;
-    roomService
-      .listMyRooms()
-      .then((rooms) => {
-        if (!cancelled) setMyRooms(rooms);
-      })
-      .catch(() => {
+    const loadRooms = async () => {
+      if (!user.emailVerified && auth.currentUser) {
+        try {
+          await auth.currentUser.reload();
+        } catch {
+          // Ignore network reload failure
+        }
+      }
+      if (!auth.currentUser?.emailVerified) {
         if (!cancelled) setMyRooms([]);
-      });
+        return;
+      }
+      try {
+        const rooms = await roomService.listMyRooms();
+        if (!cancelled) setMyRooms(rooms);
+      } catch {
+        if (!cancelled) setMyRooms([]);
+      }
+    };
+    void loadRooms();
     return () => {
       cancelled = true;
     };
-  }, [user.uid]);
+  }, [user.uid, user.emailVerified]);
 
   useEffect(() => {
     const cleaned = joinCode.trim().toUpperCase();
-    if (cleaned.length !== 6) {
+    if (cleaned.length !== 6 || !user.emailVerified) {
       setRoomPreview(null);
       return;
     }
@@ -86,7 +98,7 @@ export function LobbyView({ user }: LobbyViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [joinCode]);
+  }, [joinCode, user.emailVerified]);
 
   const extractLobbyError = (error: unknown, fallback: string): string => {
     if (error instanceof Error) {

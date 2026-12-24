@@ -207,7 +207,7 @@ export function PropertyAuctionModal() {
     const timer = window.setTimeout(() => {
       if (autoSettledAuctionRef.current === activeAuction.auctionId) return;
       autoSettledAuctionRef.current = activeAuction.auctionId;
-      void roomService.finalizePropertyAuction(activeAuction.auctionId, false);
+      void roomService.finalizePropertyAuction(activeAuction.auctionId, false).catch(() => {});
     }, delayMs);
 
     return () => window.clearTimeout(timer);

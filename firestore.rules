@@ -635,6 +635,15 @@ service cloud.firestore {
               && incoming().turnOrder.size() == existing().turnOrder.size() + 1
               && incoming().diff(existing()).affectedKeys().hasOnly(['turnOrder', 'updatedAt'])
             )
+            || (
+              isRoomMember(roomCode)
+              && !isRoomMemberAfter(roomCode)
+              && request.auth.uid in existing().turnOrder
+              && !(request.auth.uid in incoming().turnOrder)
+              && existing().turnOrder.hasAll(incoming().turnOrder)
+              && incoming().turnOrder.size() == existing().turnOrder.size() - 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['turnOrder', 'updatedAt'])
+            )
           );
 
         allow delete: if isVerified()

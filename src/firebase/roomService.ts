@@ -81,7 +81,7 @@ import {
 } from '../types/monopoly';
 import { calculateTableGdp, evaluateGdpNewsAlert } from '../utils/gdpCalculator';
 import { playNotificationTone } from '../utils/soundEffects';
-import { auth, db, handleFirestoreError, OperationType } from './client';
+import { auth, db, handleFirestoreError, logFirestoreError, OperationType } from './client';
 
 const SESSION_KEY = 'monovault_session_v2';
 const READ_KEY_PREFIX = 'monovault_read_';
@@ -198,6 +198,12 @@ class FirebaseRoomService {
   private unsubscribers: Unsubscribe[] = [];
   private serverClockOffsetMs = 0;
   private lastServerClockSyncAt = 0;
+  private permRetryTimer: number | null = null;
+  private permRetryState: { code: string; count: number; lastAt: number } = {
+    code: '',
+    count: 0,
+    lastAt: 0,
+  };
 
   public getSyncedNowMs(): number {
     return Date.now() + this.serverClockOffsetMs;
@@ -353,6 +359,10 @@ class FirebaseRoomService {
   }
 
   private detachListeners(): void {
+    if (this.permRetryTimer !== null) {
+      window.clearTimeout(this.permRetryTimer);
+      this.permRetryTimer = null;
+    }
     for (const unsub of this.unsubscribers) {
       try {
         unsub();
@@ -432,6 +442,7 @@ class FirebaseRoomService {
         }
       }
 
+      let membershipVerified = false;
       try {
         const roomSnap = await getDocFromServer(doc(db, 'rooms', cleanedCode));
         if (this.activeRoomCode !== cleanedCode || fatalSyncHandled) return;
@@ -457,24 +468,50 @@ class FirebaseRoomService {
           );
           return;
         }
+        membershipVerified = true;
       } catch {
         // Fall through to structured error logging + UI notification
       }
       if (this.activeRoomCode !== cleanedCode || fatalSyncHandled) return;
+
+      if (membershipVerified && isPermError) {
+        const now = Date.now();
+        const isSameWindow =
+          this.permRetryState.code === cleanedCode && now - this.permRetryState.lastAt < 15000;
+        const nextCount = isSameWindow ? this.permRetryState.count + 1 : 1;
+        if (nextCount <= 2) {
+          this.permRetryState = { code: cleanedCode, count: nextCount, lastAt: now };
+          fatalSyncHandled = true;
+          store.dispatch(setConnectionStatus('connecting'));
+          const retryDelayMs = nextCount === 1 ? 350 : 900;
+          if (this.permRetryTimer !== null) {
+            window.clearTimeout(this.permRetryTimer);
+          }
+          this.permRetryTimer = window.setTimeout(() => {
+            this.permRetryTimer = null;
+            if (this.activeRoomCode === cleanedCode) {
+              try {
+                this.subscribeToRoom(cleanedCode);
+              } catch {
+                // Handled by subscribe error path
+              }
+            }
+          }, retryDelayMs);
+          return;
+        }
+      }
+
       const friendly = this.extractFriendlyErrorMessage(
         err,
         'Live room sync encountered an error. Try reopening the table.'
       );
       store.dispatch(setConnectionStatus('error'));
-      try {
-        handleFirestoreError(err, op, path);
-      } catch {
-        if (path === `rooms/${cleanedCode}`) {
-          fatalSyncHandled = true;
-          this.disconnectLocal(friendly);
-        } else {
-          store.dispatch(setActionBannerError(friendly));
-        }
+      logFirestoreError(err, op, path);
+      if (path === `rooms/${cleanedCode}`) {
+        fatalSyncHandled = true;
+        this.disconnectLocal(friendly);
+      } else {
+        store.dispatch(setActionBannerError(friendly));
       }
     };
 
@@ -602,6 +639,9 @@ class FirebaseRoomService {
         const boardEnabled = Boolean(data.boardEnabled);
         currentBoardEnabled = boardEnabled;
         if (!snap.metadata.fromCache) {
+          if (this.permRetryState.code === cleanedCode && this.permRetryState.count > 0) {
+            this.permRetryState = { code: '', count: 0, lastAt: 0 };
+          }
           const existingBanner = store.getState().ui.actionBannerError;
           if (existingBanner && existingBanner.includes('Permission denied while syncing')) {
             store.dispatch(setActionBannerError(null));
@@ -1196,20 +1236,50 @@ class FirebaseRoomService {
 
       // Now that uid is committed in room.memberUids, sync turnOrder if the board is already initialized
       try {
+        const roomRefSnap = await getDoc(roomRef);
         const boardStateRef = doc(db, 'rooms', cleaned, 'boardState', 'current');
+        let syncedTurnOrder: string[] | null = null;
+        let syncedTurnMeta: {
+          currentTurnPlayerId: string;
+          turnSeq: number;
+          turnPhase: TurnPhase;
+        } | null = null;
         await runTransaction(db, async (tx) => {
           const boardSnap = await tx.get(boardStateRef);
           if (!boardSnap.exists()) return;
-          const existingOrder: string[] = Array.isArray(boardSnap.data().turnOrder)
-            ? boardSnap.data().turnOrder.map((v: unknown) => String(v))
+          const bs = boardSnap.data();
+          const existingOrder: string[] = Array.isArray(bs.turnOrder)
+            ? bs.turnOrder.map((v: unknown) => String(v))
             : [];
           if (!existingOrder.includes(uid) && existingOrder.length < 16) {
+            const nextOrder = [...existingOrder, uid];
             tx.update(boardStateRef, {
-              turnOrder: [...existingOrder, uid],
+              turnOrder: nextOrder,
               updatedAt: serverTimestamp(),
             });
+            syncedTurnOrder = nextOrder;
+            syncedTurnMeta = {
+              currentTurnPlayerId: String(bs.currentTurnPlayerId || nextOrder[0]),
+              turnSeq: Number(bs.turnSeq ?? 1),
+              turnPhase: (bs.turnPhase as TurnPhase) || 'awaiting_roll',
+            };
           }
         });
+        if (syncedTurnOrder && syncedTurnMeta && roomRefSnap.exists() && roomRefSnap.data().boardEnabled) {
+          const rd = roomRefSnap.data();
+          void this.callBoardApi('/api/board/sync-turn', {
+            roomCode: cleaned,
+            boardEnabled: true,
+            currentTurnPlayerId: (syncedTurnMeta as { currentTurnPlayerId: string }).currentTurnPlayerId,
+            turnOrder: syncedTurnOrder,
+            turnSeq: (syncedTurnMeta as { turnSeq: number }).turnSeq,
+            turnPhase: (syncedTurnMeta as { turnPhase: TurnPhase }).turnPhase,
+            bankerId: String(rd.bankerId || rd.ownerUid || ''),
+            ownerUid: String(rd.ownerUid || rd.bankerId || ''),
+          }).catch(() => {
+            // Non-fatal: end-turn also reconciles turnOrder
+          });
+        }
       } catch {
         // Non-critical: Banker's board toggle / turn sync also reconciles missing players
       }
@@ -1241,7 +1311,8 @@ class FirebaseRoomService {
         return false;
       }
       store.dispatch(setActionBannerError(this.extractFriendlyErrorMessage(error)));
-      handleFirestoreError(error, OperationType.WRITE, `rooms/${code}/${pathLabel}`);
+      logFirestoreError(error, OperationType.WRITE, `rooms/${code}/${pathLabel}`);
+      return false;
     }
   }
 
@@ -2123,7 +2194,11 @@ class FirebaseRoomService {
         }
 
         const borrowerRef = doc(db, 'rooms', code, 'players', String(loanData.borrowerId));
-        const borrowerSnap = await tx.get(borrowerRef);
+        const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+        const [borrowerSnap, bsSnap] = await Promise.all([
+          tx.get(borrowerRef),
+          roomData.boardEnabled ? tx.get(boardStateRef) : Promise.resolve(null),
+        ]);
         if (!borrowerSnap.exists()) throw new GameRuleError('Borrower not found.');
         const borrowerData = borrowerSnap.data();
         const principal = Number(loanData.principal);
@@ -2148,6 +2223,13 @@ class FirebaseRoomService {
           if (lenderBal < principal) {
             throw new GameRuleError('Lender does not have enough funds for this loan.');
           }
+          this.assertAvailableCashAfterCommittedBid(
+            bsSnap && bsSnap.exists() ? (bsSnap.data() as Record<string, unknown>) : null,
+            String(loanData.lenderId),
+            lenderBal,
+            principal,
+            curr
+          );
           tx.update(lenderRef, {
             balance: lenderBal - principal,
             updatedAt: serverTimestamp(),
@@ -2797,8 +2879,12 @@ class FirebaseRoomService {
             agr.cashDirection === 'proposer_pays' ? String(agr.counterpartyId) : String(agr.proposerId);
           const payerRef = doc(db, 'rooms', code, 'players', payerId);
           const receiverRef = doc(db, 'rooms', code, 'players', receiverId);
-          const payerSnap = await tx.get(payerRef);
-          const receiverSnap = await tx.get(receiverRef);
+          const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+          const [payerSnap, receiverSnap, bsSnap] = await Promise.all([
+            tx.get(payerRef),
+            tx.get(receiverRef),
+            roomData.boardEnabled ? tx.get(boardStateRef) : Promise.resolve(null),
+          ]);
           if (!payerSnap.exists() || !receiverSnap.exists()) {
             throw new GameRuleError('Agreement player not found.');
           }
@@ -2808,6 +2894,13 @@ class FirebaseRoomService {
           if (payerBal < amount) {
             throw new GameRuleError(`${payerData.name} does not have enough funds to settle this deal.`);
           }
+          this.assertAvailableCashAfterCommittedBid(
+            bsSnap && bsSnap.exists() ? (bsSnap.data() as Record<string, unknown>) : null,
+            payerId,
+            payerBal,
+            amount,
+            curr
+          );
           tx.update(payerRef, {
             balance: payerBal - amount,
             updatedAt: serverTimestamp(),
@@ -3368,7 +3461,8 @@ class FirebaseRoomService {
         return null;
       }
       store.dispatch(setActionBannerError(this.extractFriendlyErrorMessage(error)));
-      handleFirestoreError(error, OperationType.WRITE, `rooms/${code}/rollBoardDice`);
+      logFirestoreError(error, OperationType.WRITE, `rooms/${code}/rollBoardDice`);
+      return null;
     } finally {
       store.dispatch(setBoardRolling(false));
     }
@@ -3575,7 +3669,8 @@ class FirebaseRoomService {
         return null;
       }
       store.dispatch(setActionBannerError(this.extractFriendlyErrorMessage(error)));
-      handleFirestoreError(error, OperationType.WRITE, `rooms/${code}/drawBoardCard`);
+      logFirestoreError(error, OperationType.WRITE, `rooms/${code}/drawBoardCard`);
+      return null;
     } finally {
       store.dispatch(setBoardDrawingCard(false));
     }
@@ -4132,9 +4227,17 @@ class FirebaseRoomService {
           ? prevPassed
           : [...prevPassed, uid].slice(0, 16);
 
-        const eligibleIds = activePlayers.length > 0
+        const roomData = roomSnap.data();
+        const freshMembers: string[] = Array.isArray(roomData.memberUids)
+          ? roomData.memberUids.map((v: unknown) => String(v))
+          : [];
+        const baseEligibleIds = activePlayers.length > 0
           ? activePlayers
           : (Array.isArray(bsData.turnOrder) ? bsData.turnOrder.map((v: unknown) => String(v)) : []);
+        const eligibleIds =
+          freshMembers.length > 0
+            ? baseEligibleIds.filter((pid) => freshMembers.includes(pid))
+            : baseEligibleIds;
 
         const remainingActiveOtherBidders = eligibleIds.filter(
           (pid) => pid !== auction.highestBidderId && !nextPassed.includes(pid)
@@ -4168,7 +4271,6 @@ class FirebaseRoomService {
         }
 
         // All competing players passed — settle immediately!
-        const roomData = roomSnap.data();
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
         const winnerId = auction.highestBidderId;
@@ -4324,7 +4426,8 @@ class FirebaseRoomService {
         ? doc(db, 'rooms', code, 'boardSpaces', hintBaseSpace.id)
         : null;
 
-      await runTransaction(db, async (tx) => {
+      try {
+        await runTransaction(db, async (tx) => {
         const [roomSnap, bsSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(boardStateRef),
@@ -4513,6 +4616,19 @@ class FirebaseRoomService {
           updatedAt: serverTimestamp(),
         });
       });
+      } catch (err) {
+        if (!forceByBanker) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const isContentionOrSettled =
+            msg.includes('aborted') ||
+            msg.includes('failed-precondition') ||
+            store.getState().board.gameState?.turnPhase !== 'auction_active';
+          if (isContentionOrSettled) {
+            return;
+          }
+        }
+        throw err;
+      }
     }, 'finalizePropertyAuction');
   }
 
@@ -6285,11 +6401,11 @@ class FirebaseRoomService {
             tx.delete(playerRef);
             if (boardSnap.exists()) {
               const bs = boardSnap.data();
+              const existingOrder: string[] = Array.isArray(bs.turnOrder)
+                ? bs.turnOrder.map((v: unknown) => String(v))
+                : [];
+              const filteredOrder = existingOrder.filter((id) => id !== uid);
               if (String(bs.currentTurnPlayerId || '') === uid) {
-                const existingOrder: string[] = Array.isArray(bs.turnOrder)
-                  ? bs.turnOrder.map((v: unknown) => String(v))
-                  : [];
-                const filteredOrder = existingOrder.filter((id) => id !== uid);
                 const fallbackOrder =
                   filteredOrder.length > 0
                     ? filteredOrder
@@ -6309,6 +6425,11 @@ class FirebaseRoomService {
                     updatedAt: serverTimestamp(),
                   });
                 }
+              } else if (existingOrder.includes(uid) && filteredOrder.length > 0) {
+                tx.update(boardStateRef, {
+                  turnOrder: filteredOrder,
+                  updatedAt: serverTimestamp(),
+                });
               }
             }
           });

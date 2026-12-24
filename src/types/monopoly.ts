@@ -180,6 +180,7 @@ export type SidebarView =
   | 'loans'
   | 'economy'
   | 'newspaper'
+  | 'rules'
   | 'settings';
 export type BankerTab = 'banker' | 'money';
 

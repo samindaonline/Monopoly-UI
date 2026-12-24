@@ -367,7 +367,9 @@ export function LoansView() {
                     value={lenderId}
                     onChange={(nextLender) => {
                       setLenderId(nextLender);
-                      if (nextLender === borrowerId) {
+                      if (!isBanker && nextLender !== currentPlayerId) {
+                        setBorrowerId(currentPlayerId || '');
+                      } else if (nextLender === borrowerId) {
                         const fallback = room.players.find((p) => p.id !== nextLender);
                         if (fallback) setBorrowerId(fallback.id);
                       }

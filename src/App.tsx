@@ -17,6 +17,7 @@ import {
   NotificationToastStack,
 } from './components/NotificationSidebar';
 import { PropertyAuctionModal } from './components/PropertyAuctionModal';
+import { RulesGuideView } from './components/RulesGuideView';
 import { SettingsView } from './components/SettingsView';
 import { TransactionHistoryView } from './components/TransactionHistoryView';
 import { auth, googleProvider, testConnection } from './firebase/client';
@@ -261,6 +262,8 @@ export default function App() {
         return <EconomicStatsView />;
       case 'newspaper':
         return <NewspaperView />;
+      case 'rules':
+        return <RulesGuideView />;
       case 'workspace':
       default:
         return <MoneyTabView />;

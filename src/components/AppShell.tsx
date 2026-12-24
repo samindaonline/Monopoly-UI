@@ -1,5 +1,6 @@
 import {
   Bell,
+  BookOpen,
   Check,
   Copy,
   FileText,
@@ -45,6 +46,7 @@ const NAV_ACCENTS: Record<SidebarView, string> = {
   loans: 'bg-amber-500',
   economy: 'bg-teal-600',
   newspaper: 'bg-stone-800 dark:bg-stone-700',
+  rules: 'bg-sky-600',
   settings: 'bg-slate-800 dark:bg-slate-700',
 };
 
@@ -57,6 +59,7 @@ const MOBILE_ACTIVE_TEXT: Record<SidebarView, string> = {
   loans: 'text-amber-600 dark:text-amber-400',
   economy: 'text-teal-600 dark:text-teal-400',
   newspaper: 'text-stone-900 dark:text-stone-100',
+  rules: 'text-sky-600 dark:text-sky-400',
   settings: 'text-slate-900 dark:text-slate-100',
 };
 
@@ -171,6 +174,12 @@ export function AppShell({ children }: AppShellProps) {
       label: 'Newspaper',
       mobileLabel: 'News',
       icon: Newspaper,
+    },
+    {
+      id: 'rules',
+      label: 'Rules Guide',
+      mobileLabel: 'Rules',
+      icon: BookOpen,
     },
     {
       id: 'settings',

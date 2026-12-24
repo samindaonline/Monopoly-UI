@@ -7,6 +7,7 @@
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
   --font-editorial-display: "Playfair Display", Georgia, "Times New Roman", serif;
   --font-editorial-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-sinhala: "Noto Sans Sinhala", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -27,6 +28,11 @@
 
 .font-editorial-serif {
   font-family: var(--font-editorial-serif);
+}
+
+.font-sinhala {
+  font-family: var(--font-sinhala);
+  line-height: 1.72;
 }
 
 .font-num {
