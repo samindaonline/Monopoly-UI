@@ -75,6 +75,10 @@ export interface Loan {
   collateralNames?: string[];
   seizedPropertyNames?: string[];
   seizedValue?: number;
+  liquidatedBuildingNames?: string[];
+  buildingRefundTotal?: number;
+  refundAppliedToDebt?: number;
+  refundPaidToBorrower?: number;
   defaultedAt?: number;
   customTerms?: string;
   termsAcceptedByLender?: boolean;

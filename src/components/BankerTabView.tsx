@@ -35,8 +35,8 @@ export function BankerTabView() {
   const jailBailFine = getJailBailFine(room.settings);
 
   const [direction, setDirection] = useState<'pay' | 'collect'>('pay');
-  const [targetPlayerId, setTargetPlayerId] = useState<string>(room.players[0]?.id || '');
-  const [amountInput, setAmountInput] = useState<string>('2000');
+  const [targetPlayerId, setTargetPlayerId] = useState<string>('');
+  const [amountInput, setAmountInput] = useState<string>('');
   const [noteInput, setNoteInput] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -48,8 +48,8 @@ export function BankerTabView() {
     : null;
 
   useEffect(() => {
-    if (!room.players.some((p) => p.id === targetPlayerId) && room.players[0]) {
-      setTargetPlayerId(room.players[0].id);
+    if (targetPlayerId !== '' && !room.players.some((p) => p.id === targetPlayerId)) {
+      setTargetPlayerId('');
     }
   }, [room.players, targetPlayerId]);
 
@@ -84,6 +84,8 @@ export function BankerTabView() {
               note: noteInput.trim() || 'Collected by Bank',
             });
       if (ok) {
+        setTargetPlayerId('');
+        setAmountInput('');
         setNoteInput('');
       }
     } finally {
@@ -344,9 +346,13 @@ export function BankerTabView() {
             >
               {submitting
                 ? 'Processing...'
-                : direction === 'pay'
-                  ? `Pay ${formatMoney(parsedAmount, currency)} to ${selectedPlayer?.name || 'Player'}`
-                  : `Collect ${formatMoney(parsedAmount, currency)} from ${selectedPlayer?.name || 'Player'}`}
+                : !selectedPlayer
+                  ? direction === 'pay'
+                    ? 'Select a player to pay'
+                    : 'Select a player to collect'
+                  : direction === 'pay'
+                    ? `Pay ${formatMoney(parsedAmount, currency)} to ${selectedPlayer.name}`
+                    : `Collect ${formatMoney(parsedAmount, currency)} from ${selectedPlayer.name}`}
             </motion.button>
           </form>
         </section>

@@ -56,6 +56,29 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const board = useAppSelector((s) => s.board.gameState);
+  const loans = useAppSelector((s) => s.loans.items);
+
+  const pledgedBySpace = useMemo(() => {
+    const map = new Map<
+      number,
+      { loanId: string; lenderName: string; isBank: boolean; status: 'pending' | 'active' }
+    >();
+    for (const loan of loans) {
+      if (loan.status !== 'active' && loan.status !== 'pending') continue;
+      if (!Array.isArray(loan.collateralSpaceIndexes)) continue;
+      for (const idx of loan.collateralSpaceIndexes) {
+        if (Number.isInteger(idx) && idx >= 0 && idx < 40 && !map.has(idx)) {
+          map.set(idx, {
+            loanId: loan.id,
+            lenderName: loan.lenderId === 'BANK' ? 'Bank' : loan.lenderName,
+            isBank: loan.lenderId === 'BANK',
+            status: loan.status,
+          });
+        }
+      }
+    }
+    return map;
+  }, [loans]);
 
   const currency = room.settings?.currencySymbol || 'LKR';
   const boardEnabled = room.boardEnabled;
@@ -779,6 +802,8 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                   const isSelf = deed.ownerId === currentPlayer.id;
                   const isMortgaged = deed.ownershipStatus === 'mortgaged';
                   const hasBuildings = deed.hasHotel || deed.houses > 0;
+                  const pledgedInfo = pledgedBySpace.get(space.index) || null;
+                  const isPledged = Boolean(pledgedInfo);
                   const isUtility = deed.colorGroup === 'utility';
                   const ownerPlayer = deed.ownerId
                     ? room.players.find((p) => p.id === deed.ownerId) || null
@@ -960,6 +985,22 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                           </div>
                         </div>
 
+                        {isSelf && isPledged && pledgedInfo && (
+                          <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium inline-flex items-start gap-1.5">
+                            <Lock size={12} className="shrink-0 mt-0.5" />
+                            <span>
+                              Pledged to {pledgedInfo.lenderName} loan ({pledgedInfo.status}). Locked from sell/transfer — you still earn full rent until default.
+                            </span>
+                          </p>
+                        )}
+                        {!isSelf && isPledged && pledgedInfo && (
+                          <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium inline-flex items-start gap-1.5">
+                            <Lock size={12} className="shrink-0 mt-0.5" />
+                            <span>
+                              Pledged to {pledgedInfo.lenderName} loan · Rent still goes to owner.
+                            </span>
+                          </p>
+                        )}
                         {isSelf && hasBuildings && (
                           <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium">
                             Clear houses or hotels before mortgaging, selling, or transferring.
@@ -1022,7 +1063,10 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               whileTap={{ scale: 0.97 }}
                               type="button"
                               disabled={
-                                propBusy || hasBuildings || otherTransferPlayers.length === 0
+                                propBusy ||
+                                hasBuildings ||
+                                isPledged ||
+                                otherTransferPlayers.length === 0
                               }
                               onClick={() => {
                                 setTransferTargetId(otherTransferPlayers[0]?.id || '');
@@ -1066,7 +1110,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                             <motion.button
                               whileTap={{ scale: 0.97 }}
                               type="button"
-                              disabled={propBusy || hasBuildings}
+                              disabled={propBusy || hasBuildings || isPledged}
                               onClick={() =>
                                 setPropAction((prev) =>
                                   prev?.spaceIndex === space.index && prev.mode === 'sell_bank'

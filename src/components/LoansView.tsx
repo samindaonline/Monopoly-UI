@@ -23,7 +23,7 @@ import {
   calculateDynamicBankLoanQuote,
   calculatePlayerCreditProfile,
   getRiskTierLabel,
-  planCollateralSeizure,
+  planLoanDefaultSettlement,
 } from '../utils/bankLoanCalculator';
 import { formatMoney, formatTimeShort } from '../utils/format';
 import { ModernSelect, type ModernSelectOption } from './ModernSelect';
@@ -85,12 +85,22 @@ export function LoansView() {
     [currentPlayer?.balance, currentPlayerId, items, spaceOverrides]
   );
 
+  const freeOwnedDeeds = useMemo(
+    () => myCreditProfile.ownedDeeds.filter((d) => !d.isPledgedOnActiveLoan),
+    [myCreditProfile.ownedDeeds]
+  );
+
+  const selectedValidCollateral = useMemo(() => {
+    const freeSet = new Set(freeOwnedDeeds.map((d) => d.spaceIndex));
+    return selectedCollateral.filter((idx) => freeSet.has(idx));
+  }, [freeOwnedDeeds, selectedCollateral]);
+
   const selectedCollateralValue = useMemo(() => {
-    const selectedSet = new Set(selectedCollateral);
-    return myCreditProfile.ownedDeeds
-      .filter((d) => selectedSet.has(d.spaceIndex) && !d.isPledgedOnActiveLoan)
+    const selectedSet = new Set(selectedValidCollateral);
+    return freeOwnedDeeds
+      .filter((d) => selectedSet.has(d.spaceIndex))
       .reduce((sum, d) => sum + d.totalValue, 0);
-  }, [myCreditProfile.ownedDeeds, selectedCollateral]);
+  }, [freeOwnedDeeds, selectedValidCollateral]);
 
   const parsedPrincipal = Math.max(0, Math.round(Number(principalInput) || 0));
 
@@ -160,6 +170,7 @@ export function LoansView() {
     e.preventDefault();
     if (submittingApply || !currentPlayerId) return;
     if (parsedPrincipal <= 0) return;
+    if (selectedValidCollateral.length < 1) return;
     if (isBankApplication && parsedPrincipal > myCreditProfile.availableCredit) return;
     if (!isBankApplication && !customTermsInput.trim()) return;
 
@@ -168,15 +179,14 @@ export function LoansView() {
       const ok = await roomService.createLoan({
         lenderId,
         principal: parsedPrincipal,
-        ...(isBankApplication
+        termRounds,
+        collateralSpaceIndexes: selectedValidCollateral,
+        ...(!isBankApplication
           ? {
-              termRounds,
-              collateralSpaceIndexes: selectedCollateral,
-            }
-          : {
               interestPercent: playerInterestPreview,
               customTerms: customTermsInput.trim(),
-            }),
+            }
+          : {}),
         note: noteInput.trim(),
       });
       if (ok) {
@@ -211,7 +221,7 @@ export function LoansView() {
     if (advancingLoanId) return;
     setAdvancingLoanId(loan.id);
     try {
-      await roomService.advanceBankLoanRound(loan.id);
+      await roomService.advanceLoanRound(loan.id);
     } finally {
       setAdvancingLoanId(null);
       setConfirmSeizeLoanId(null);
@@ -236,6 +246,7 @@ export function LoansView() {
   const otherPlayers = room.players.filter((p) => p.id !== currentPlayerId);
   const canSubmitApply =
     parsedPrincipal > 0 &&
+    selectedValidCollateral.length >= 1 &&
     (isBankApplication
       ? myCreditProfile.availableCredit > 0 &&
         parsedPrincipal <= myCreditProfile.availableCredit
@@ -331,7 +342,6 @@ export function LoansView() {
                 (currentPlayerId === loan.borrowerId || isBanker);
               const canAdvanceRound =
                 loan.status === 'active' &&
-                isBankLoan &&
                 isBanker &&
                 typeof loan.roundsRemaining === 'number' &&
                 loan.roundsRemaining > 0;
@@ -340,24 +350,26 @@ export function LoansView() {
               const isFinalRound = loan.roundsRemaining === 1;
               const isConfirmingSeize = confirmSeizeLoanId === loan.id;
 
-              const previewSeizure =
-                isConfirmingSeize && isBankLoan
-                  ? planCollateralSeizure({
-                      remainingDue: remaining,
-                      collateralSpaceIndexes: loan.collateralSpaceIndexes,
-                      ownedDeeds: calculatePlayerCreditProfile({
-                        playerId: loan.borrowerId,
-                        playerBalance: 0,
-                        spaceOverrides,
-                        loans: items,
-                      }).ownedDeeds,
-                    })
-                  : null;
+              const previewSettlement = isConfirmingSeize
+                ? planLoanDefaultSettlement({
+                    remainingDue: remaining,
+                    collateralSpaceIndexes: loan.collateralSpaceIndexes,
+                    ownedDeeds: calculatePlayerCreditProfile({
+                      playerId: loan.borrowerId,
+                      playerBalance: 0,
+                      spaceOverrides,
+                      loans: items,
+                    }).ownedDeeds,
+                  })
+                : null;
 
               const shortfallOnDefault =
                 loan.status === 'defaulted'
                   ? Math.max(0, remaining - (loan.seizedValue ?? 0))
                   : 0;
+              const hasBuildingLiquidation =
+                (loan.buildingRefundTotal ?? 0) > 0 ||
+                (loan.liquidatedBuildingNames?.length ?? 0) > 0;
 
               return (
                 <motion.article
@@ -421,8 +433,8 @@ export function LoansView() {
                       </div>
                     </div>
 
-                    {/* Bank Loan Round Countdown */}
-                    {isBankLoan && typeof loan.termRounds === 'number' && (
+                    {/* Unified Loan Round Countdown (Bank & Player Loans) */}
+                    {typeof loan.termRounds === 'number' && (
                       <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
                         <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
                           <Clock size={13} />
@@ -446,9 +458,8 @@ export function LoansView() {
                       </div>
                     )}
 
-                    {/* Bank Pledged Collateral List */}
-                    {isBankLoan &&
-                      Array.isArray(loan.collateralNames) &&
+                    {/* Pledged Collateral List (Bank & Player Loans) */}
+                    {Array.isArray(loan.collateralNames) &&
                       loan.collateralNames.length > 0 && (
                         <div className="text-xs text-slate-600 dark:text-slate-300">
                           <span className="font-semibold text-slate-500 dark:text-slate-400">
@@ -458,18 +469,64 @@ export function LoansView() {
                         </div>
                       )}
 
-                    {/* Defaulted Seizure Summary */}
-                    {loan.status === 'defaulted' && (
-                      <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-900/70 p-3 text-xs space-y-1">
-                        <p className="font-semibold text-rose-800 dark:text-rose-300">
-                          Returned to Bank on default
+                    {/* Default / Building Liquidation Settlement Summary */}
+                    {(loan.status === 'defaulted' ||
+                      (loan.status === 'repaid' && hasBuildingLiquidation)) && (
+                      <div
+                        className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                          loan.status === 'defaulted'
+                            ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/80 dark:border-rose-900/70'
+                            : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-900/70'
+                        }`}
+                      >
+                        <p
+                          className={`font-semibold ${
+                            loan.status === 'defaulted'
+                              ? 'text-rose-800 dark:text-rose-300'
+                              : 'text-emerald-800 dark:text-emerald-300'
+                          }`}
+                        >
+                          {loan.status === 'repaid'
+                            ? 'Cleared by 50% building refund'
+                            : isBankLoan
+                              ? 'Returned to Bank on default'
+                              : `Transferred to ${loan.lenderName} on default`}
                         </p>
-                        <p className="text-rose-700 dark:text-rose-300/90">
-                          {loan.seizedPropertyNames && loan.seizedPropertyNames.length > 0
-                            ? `${loan.seizedPropertyNames.join(', ')} · Value ${formatMoney(loan.seizedValue ?? 0, currency)}`
-                            : 'Borrower held no properties to seize.'}
-                        </p>
-                        {shortfallOnDefault > 0 && (
+
+                        {hasBuildingLiquidation && (
+                          <p
+                            className={`font-num tabular-nums ${
+                              loan.status === 'defaulted'
+                                ? 'text-rose-700 dark:text-rose-300/90'
+                                : 'text-emerald-700 dark:text-emerald-300/90'
+                            }`}
+                          >
+                            Sold buildings (50%):{' '}
+                            {loan.liquidatedBuildingNames && loan.liquidatedBuildingNames.length > 0
+                              ? `${loan.liquidatedBuildingNames.join(', ')} · `
+                              : ''}
+                            {formatMoney(loan.buildingRefundTotal ?? 0, currency)} (
+                            {formatMoney(loan.refundAppliedToDebt ?? 0, currency)} to debt
+                            {(loan.refundPaidToBorrower ?? 0) > 0
+                              ? `, ${formatMoney(loan.refundPaidToBorrower ?? 0, currency)} to borrower`
+                              : ''}
+                            )
+                          </p>
+                        )}
+
+                        {loan.status === 'defaulted' ? (
+                          <p className="text-rose-700 dark:text-rose-300/90 font-num tabular-nums">
+                            {loan.seizedPropertyNames && loan.seizedPropertyNames.length > 0
+                              ? `${loan.seizedPropertyNames.join(', ')} · Equity ${formatMoney(loan.seizedValue ?? 0, currency)}`
+                              : 'Borrower held no deeds to transfer.'}
+                          </p>
+                        ) : (
+                          <p className="text-emerald-700 dark:text-emerald-300/90">
+                            Borrower kept unimproved deeds after the building refund covered the balance.
+                          </p>
+                        )}
+
+                        {loan.status === 'defaulted' && shortfallOnDefault > 0 && (
                           <p className="font-num tabular-nums text-rose-700 dark:text-rose-400 font-medium">
                             Unpaid shortfall: {formatMoney(shortfallOnDefault, currency)}
                           </p>
@@ -607,18 +664,37 @@ export function LoansView() {
                         </div>
                       )}
 
-                      {/* Inline final-round seizure warning before Banker confirms */}
-                      {isConfirmingSeize && previewSeizure && (
+                      {/* Inline final-round liquidation & transfer preview before Banker confirms */}
+                      {isConfirmingSeize && previewSettlement && (
                         <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/70 p-3 space-y-2 text-xs">
-                          <div className="flex items-start gap-2 text-rose-800 dark:text-rose-200 font-medium">
+                          <div className="flex items-start gap-2 text-rose-900 dark:text-rose-200 font-medium">
                             <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-                            <span>
-                              Advancing to 0 rounds will default this loan and seize:{' '}
-                              {previewSeizure.seizedDeeds.length > 0
-                                ? `${previewSeizure.seizedDeeds.map((d) => d.propertyName).join(', ')} (${formatMoney(previewSeizure.seizedTotal, currency)})`
-                                : 'no properties (borrower owns none)'}
-                              .
-                            </span>
+                            <div className="space-y-1">
+                              {previewSettlement.buildingRefundTotal > 0 && (
+                                <p className="font-num tabular-nums">
+                                  Color-group buildings sold to Bank at 50%:{' '}
+                                  <strong>
+                                    {previewSettlement.liquidatedBuildingDeeds
+                                      .map((d) => d.propertyName)
+                                      .join(', ')}
+                                  </strong>{' '}
+                                  ({formatMoney(previewSettlement.buildingRefundTotal, currency)}
+                                  {' — '}
+                                  {formatMoney(previewSettlement.refundAppliedToDebt, currency)} to debt
+                                  {previewSettlement.refundPaidToBorrower > 0
+                                    ? `, ${formatMoney(previewSettlement.refundPaidToBorrower, currency)} to ${loan.borrowerName}`
+                                    : ''}
+                                  ).
+                                </p>
+                              )}
+                              <p className="font-num tabular-nums">
+                                {previewSettlement.settledByBuildingRefund
+                                  ? `Building refund covers 100% of remaining debt — loan marks Repaid and ${loan.borrowerName} keeps the unimproved deeds.`
+                                  : previewSettlement.seizedDeeds.length > 0
+                                    ? `Will ${isBankLoan ? 'return to Bank Stack' : `transfer to ${loan.lenderName}`}: ${previewSettlement.seizedDeeds.map((d) => d.propertyName).join(', ')} (${formatMoney(previewSettlement.seizedTotal, currency)} equity).`
+                                    : 'No owned deeds available to transfer.'}
+                              </p>
+                            </div>
                           </div>
                           <div className="flex items-center gap-2">
                             <button
@@ -628,8 +704,12 @@ export function LoansView() {
                               className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-60 transition-colors"
                             >
                               {advancingLoanId === loan.id
-                                ? 'Seizing...'
-                                : 'Confirm Default & Seize'}
+                                ? 'Settling...'
+                                : previewSettlement.settledByBuildingRefund
+                                  ? 'Confirm Liquidation & Settle'
+                                  : isBankLoan
+                                    ? 'Confirm Default & Seize'
+                                    : 'Confirm Default & Transfer'}
                             </button>
                             <button
                               type="button"
@@ -904,91 +984,6 @@ export function LoansView() {
                         )}
                       </div>
 
-                      {/* Round Term Selector (1 - 6 rounds) */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-slate-500 dark:text-slate-400">
-                            Repayment Term (Rounds)
-                          </span>
-                          <span className="font-num tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
-                            {termRounds} {termRounds === 1 ? 'round' : 'rounds'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-6 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-                          {TERM_ROUNDS_OPTIONS.map((r) => (
-                            <button
-                              key={r}
-                              type="button"
-                              onClick={() => setTermRounds(r)}
-                              className={`min-h-[40px] rounded-lg font-num tabular-nums text-sm font-bold transition-colors ${
-                                termRounds === r
-                                  ? 'bg-amber-500 text-white shadow-xs'
-                                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                              }`}
-                            >
-                              {r}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Optional Pledged Collateral */}
-                      {myCreditProfile.ownedDeeds.length > 0 && (
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold text-slate-500 dark:text-slate-400">
-                              Pledged Collateral (Optional)
-                            </span>
-                            <span
-                              className={`font-num tabular-nums font-medium ${
-                                bankQuote.collateralDiscount > 0
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-slate-400 dark:text-slate-500'
-                              }`}
-                            >
-                              {bankQuote.coveragePercent}% covered
-                              {bankQuote.collateralDiscount > 0 ? ' · -2% rate' : ''}
-                            </span>
-                          </div>
-                          <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40">
-                            {myCreditProfile.ownedDeeds.map((deed) => {
-                              const checked = selectedCollateral.includes(deed.spaceIndex);
-                              return (
-                                <label
-                                  key={deed.spaceIndex}
-                                  className={`flex items-center justify-between gap-3 px-3 min-h-[44px] text-xs ${
-                                    deed.isPledgedOnActiveLoan
-                                      ? 'opacity-50 cursor-not-allowed'
-                                      : 'cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/80'
-                                  }`}
-                                >
-                                  <span className="flex items-center gap-2.5 min-w-0">
-                                    <input
-                                      type="checkbox"
-                                      disabled={deed.isPledgedOnActiveLoan}
-                                      checked={checked}
-                                      onChange={() => toggleCollateralDeed(deed.spaceIndex)}
-                                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-amber-500 focus:ring-amber-500"
-                                    />
-                                    <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                                      {deed.propertyName}
-                                      {deed.isMortgaged ? ' (Mortgaged)' : ''}
-                                      {deed.isPledgedOnActiveLoan ? ' · Pledged' : ''}
-                                    </span>
-                                  </span>
-                                  <span className="font-num tabular-nums font-semibold text-slate-600 dark:text-slate-300 shrink-0">
-                                    {formatMoney(deed.totalValue, currency)}
-                                  </span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                            If unpaid when rounds reach 0, pledged deeds return to the Bank first, then highest-value deeds.
-                          </p>
-                        </div>
-                      )}
-
                       {/* Live Dynamic Quote Summary */}
                       <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 p-3.5 space-y-1.5">
                         <div className="flex items-center justify-between text-xs text-amber-900 dark:text-amber-200">
@@ -1095,6 +1090,102 @@ export function LoansView() {
                   </div>
                 </div>
               )}
+
+              {/* Shared Repayment Term Selector (1 - 6 Rounds for Bank & Player Loans) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-500 dark:text-slate-400">
+                    Repayment Term (Rounds)
+                  </span>
+                  <span className="font-num tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
+                    {termRounds} {termRounds === 1 ? 'round' : 'rounds'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                  {TERM_ROUNDS_OPTIONS.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setTermRounds(r)}
+                      className={`min-h-[40px] rounded-lg font-num tabular-nums text-sm font-bold transition-colors ${
+                        termRounds === r
+                          ? 'bg-amber-500 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Shared Mandatory Pledged Collateral Picker (>= 1 Deed Required) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-500 dark:text-slate-400">
+                    Pledged Collateral (Required · min 1 deed)
+                  </span>
+                  <span
+                    className={`font-num tabular-nums font-medium ${
+                      isBankApplication && bankQuote.collateralDiscount > 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : selectedValidCollateral.length < 1
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {isBankApplication
+                      ? `${bankQuote.coveragePercent}% covered${bankQuote.collateralDiscount > 0 ? ' · -2% rate' : ''}`
+                      : `${selectedValidCollateral.length} selected`}
+                  </span>
+                </div>
+
+                {freeOwnedDeeds.length === 0 ? (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 p-3 text-xs text-rose-700 dark:text-rose-300">
+                    {myCreditProfile.ownedDeeds.length === 0
+                      ? 'You must own at least 1 property deed to pledge as collateral before applying for a loan.'
+                      : 'All of your owned deeds are already pledged to other pending or active loans.'}
+                  </div>
+                ) : (
+                  <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40">
+                    {myCreditProfile.ownedDeeds.map((deed) => {
+                      const checked = selectedCollateral.includes(deed.spaceIndex);
+                      return (
+                        <label
+                          key={deed.spaceIndex}
+                          className={`flex items-center justify-between gap-3 px-3 min-h-[44px] text-xs ${
+                            deed.isPledgedOnActiveLoan
+                              ? 'opacity-50 cursor-not-allowed'
+                              : 'cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/80'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              disabled={deed.isPledgedOnActiveLoan}
+                              checked={checked}
+                              onChange={() => toggleCollateralDeed(deed.spaceIndex)}
+                              className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-amber-500 focus:ring-amber-500"
+                            />
+                            <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                              {deed.propertyName}
+                              {deed.isMortgaged ? ' (Mortgaged)' : ''}
+                              {deed.isPledgedOnActiveLoan ? ' · Pledged' : ''}
+                            </span>
+                          </span>
+                          <span className="font-num tabular-nums font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                            {formatMoney(deed.totalValue, currency)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                  You keep earning full rent while pledged. If unpaid at 0 rounds, houses/hotels across any affected color group sell back to the Bank at 50% (to debt first, surplus to you), and deeds {isBankApplication ? 'return to the Bank' : 'transfer to the lender'}.
+                </p>
+              </div>
 
               <input
                 id="loan-note"

@@ -117,7 +117,7 @@ service cloud.firestore {
 
     function isValidLoan(data, loanId) {
       return data.keys().hasAll(['id', 'lenderId', 'lenderName', 'borrowerId', 'borrowerName', 'principal', 'interestPercent', 'totalDue', 'amountRepaid', 'status', 'note', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'lenderId', 'lenderName', 'borrowerId', 'borrowerName', 'principal', 'interestPercent', 'totalDue', 'amountRepaid', 'status', 'note', 'isDynamicBankLoan', 'termRounds', 'roundsRemaining', 'riskTier', 'collateralSpaceIndexes', 'collateralNames', 'seizedPropertyNames', 'seizedValue', 'defaultedAt', 'customTerms', 'termsAcceptedByLender', 'termsAcceptedAt', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'lenderId', 'lenderName', 'borrowerId', 'borrowerName', 'principal', 'interestPercent', 'totalDue', 'amountRepaid', 'status', 'note', 'isDynamicBankLoan', 'termRounds', 'roundsRemaining', 'riskTier', 'collateralSpaceIndexes', 'collateralNames', 'seizedPropertyNames', 'seizedValue', 'liquidatedBuildingNames', 'buildingRefundTotal', 'refundAppliedToDebt', 'refundPaidToBorrower', 'defaultedAt', 'customTerms', 'termsAcceptedByLender', 'termsAcceptedAt', 'createdBy', 'createdAt', 'updatedAt'])
         && data.id == loanId
         && isValidId(data.id) && data.id.size() <= 64
         && data.lenderId is string && data.lenderId.size() >= 1 && data.lenderId.size() <= 128
@@ -134,10 +134,14 @@ service cloud.firestore {
         && (!('termRounds' in data) || (data.termRounds is number && data.termRounds >= 1 && data.termRounds <= 6))
         && (!('roundsRemaining' in data) || (data.roundsRemaining is number && data.roundsRemaining >= 0 && data.roundsRemaining <= 6))
         && (!('riskTier' in data) || data.riskTier in ['low', 'moderate', 'elevated', 'high'])
-        && (!('collateralSpaceIndexes' in data) || (data.collateralSpaceIndexes is list && data.collateralSpaceIndexes.size() <= 28))
+        && (!('collateralSpaceIndexes' in data) || (data.collateralSpaceIndexes is list && data.collateralSpaceIndexes.size() <= 28 && (data.collateralSpaceIndexes.size() == 0 || (data.collateralSpaceIndexes[0] is number && data.collateralSpaceIndexes[0] >= 0 && data.collateralSpaceIndexes[0] <= 39))))
         && (!('collateralNames' in data) || (data.collateralNames is list && data.collateralNames.size() <= 28))
         && (!('seizedPropertyNames' in data) || (data.seizedPropertyNames is list && data.seizedPropertyNames.size() <= 28))
         && (!('seizedValue' in data) || (data.seizedValue is number && data.seizedValue >= 0 && data.seizedValue <= 100000000))
+        && (!('liquidatedBuildingNames' in data) || (data.liquidatedBuildingNames is list && data.liquidatedBuildingNames.size() <= 28))
+        && (!('buildingRefundTotal' in data) || (data.buildingRefundTotal is number && data.buildingRefundTotal >= 0 && data.buildingRefundTotal <= 100000000))
+        && (!('refundAppliedToDebt' in data) || (data.refundAppliedToDebt is number && data.refundAppliedToDebt >= 0 && data.refundAppliedToDebt <= 100000000))
+        && (!('refundPaidToBorrower' in data) || (data.refundPaidToBorrower is number && data.refundPaidToBorrower >= 0 && data.refundPaidToBorrower <= 100000000))
         && (!('defaultedAt' in data) || data.defaultedAt is timestamp)
         && (!('customTerms' in data) || (data.customTerms is string && data.customTerms.size() <= 400))
         && (!('termsAcceptedByLender' in data) || data.termsAcceptedByLender is bool)
@@ -488,12 +492,15 @@ service cloud.firestore {
           && incoming().status == 'pending'
           && incoming().amountRepaid == 0
           && (!('termsAcceptedByLender' in incoming()) || incoming().termsAcceptedByLender == false)
+          && ('collateralSpaceIndexes' in incoming())
+          && incoming().collateralSpaceIndexes is list
+          && incoming().collateralSpaceIndexes.size() >= 1
+          && ('termRounds' in incoming()) && ('roundsRemaining' in incoming())
+          && incoming().roundsRemaining == incoming().termRounds
           && (
             (
               incoming().lenderId == 'BANK'
               && ('isDynamicBankLoan' in incoming()) && incoming().isDynamicBankLoan == true
-              && ('termRounds' in incoming()) && ('roundsRemaining' in incoming())
-              && incoming().roundsRemaining == incoming().termRounds
               && incoming().interestPercent >= 10 && incoming().interestPercent <= 35
             )
             || (
@@ -551,13 +558,14 @@ service cloud.firestore {
               && (existing().borrowerId == request.auth.uid || isRoomBankerOrOwner(roomCode))
               && incoming().diff(existing()).affectedKeys().hasOnly(['amountRepaid', 'status', 'updatedAt'])
             )
-            // Banker advances round countdown or marks overdue Bank loan defaulted with seizure summary
+            // Banker advances round countdown or settles overdue Bank/player loan (default or refund-paid)
             || (
               existing().status == 'active'
-              && existing().lenderId == 'BANK'
               && isRoomBankerOrOwner(roomCode)
-              && incoming().status in ['active', 'defaulted']
-              && incoming().diff(existing()).affectedKeys().hasOnly(['roundsRemaining', 'status', 'seizedPropertyNames', 'seizedValue', 'defaultedAt', 'updatedAt'])
+              && incoming().status in ['active', 'defaulted', 'repaid']
+              && (!('roundsRemaining' in existing()) || ('roundsRemaining' in incoming() && incoming().roundsRemaining <= existing().roundsRemaining))
+              && incoming().amountRepaid >= existing().amountRepaid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['roundsRemaining', 'amountRepaid', 'status', 'seizedPropertyNames', 'seizedValue', 'liquidatedBuildingNames', 'buildingRefundTotal', 'refundAppliedToDebt', 'refundPaidToBorrower', 'defaultedAt', 'updatedAt'])
             )
           );
 

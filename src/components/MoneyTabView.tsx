@@ -192,6 +192,8 @@ export function MoneyTabView() {
         note: noteInput.trim() || (recipientId === 'BANK' ? 'Payment to Bank' : 'Transfer'),
       });
       if (ok) {
+        setRecipientId('');
+        setAmountInput('');
         setNoteInput('');
       }
     } finally {
