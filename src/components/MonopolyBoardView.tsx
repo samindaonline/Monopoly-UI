@@ -6,12 +6,10 @@ import {
   Crown,
   Eye,
   Gavel,
-  HelpCircle,
   Home,
   KeyRound,
   Landmark,
   Lock,
-  Package,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -19,6 +17,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import walnutFrameTex from '../assets/images/walnut_table_frame_1798290237107.jpg';
+import linenPaperTex from '../assets/images/linen_board_paper_1798290235882.jpg';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -43,6 +43,12 @@ import type { BoardSpaceConfig, CardDeckType, Player, PropertyDeedData } from '.
 import { formatMoney, formatTimeShort, getJailBailFine } from '../utils/format';
 import { playBoardStep, playCardDraw } from '../utils/soundEffects';
 import { DrawnCardModal } from './BoardCardModal';
+import {
+  BoardCornerArtwork,
+  CardDeckStack,
+  MiniHotel,
+  MiniHouse,
+} from './BoardMiniatures';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { BoardTokenIcon } from './BoardTokens';
 import { DeedCardModal } from './DeedCardModal';
@@ -56,6 +62,7 @@ export function MonopolyBoardView() {
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const rolling = useAppSelector((s) => s.board.rolling);
   const drawingCard = useAppSelector((s) => s.board.drawingCard);
+  const loans = useAppSelector((s) => s.loans.items);
 
   const currency = room.settings?.currencySymbol || '$';
   const currentPlayer =
@@ -85,8 +92,20 @@ export function MonopolyBoardView() {
   const boardViewportRef = useRef<HTMLDivElement | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(BASE_BOARD_SIZE);
   const [zoom, setZoom] = useState<number>(1);
+  const [isPinching, setIsPinching] = useState(false);
+  const [isDraggingPan, setIsDraggingPan] = useState(false);
   const pinchStartDistRef = useRef<number | null>(null);
   const pinchStartZoomRef = useRef<number>(1);
+  const dragStateRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  }>({ active: false, moved: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
+  const suppressClickRef = useRef(false);
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
 
   // Step-by-step animated token positions keyed by playerId
   const [visualPositions, setVisualPositions] = useState<Record<string, number>>({});
@@ -133,8 +152,22 @@ export function MonopolyBoardView() {
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 2) {
+      setIsPinching(true);
       pinchStartDistRef.current = getTouchDistance(e.touches);
       pinchStartZoomRef.current = zoom;
+      return;
+    }
+    if (e.touches.length === 1) {
+      const now = Date.now();
+      const touch = e.touches[0];
+      const dt = now - lastTapRef.current.time;
+      const dist = Math.hypot(touch.clientX - lastTapRef.current.x, touch.clientY - lastTapRef.current.y);
+      if (dt > 0 && dt < 280 && dist < 34) {
+        toggleZoomAtPoint(touch.clientX, touch.clientY);
+        lastTapRef.current = { time: 0, x: 0, y: 0 };
+      } else {
+        lastTapRef.current = { time: now, x: touch.clientX, y: touch.clientY };
+      }
     }
   };
 
@@ -149,7 +182,74 @@ export function MonopolyBoardView() {
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length < 2) {
       pinchStartDistRef.current = null;
+      setIsPinching(false);
     }
+  };
+
+  const toggleZoomAtPoint = (clientX: number, clientY: number) => {
+    const vp = boardViewportRef.current;
+    if (!vp) return;
+    if (zoom > 1.15) {
+      setZoom(1);
+      vp.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+      return;
+    }
+    const rect = vp.getBoundingClientRect();
+    const relX = (clientX - rect.left + vp.scrollLeft) / Math.max(1, renderedBoardPx);
+    const relY = (clientY - rect.top + vp.scrollTop) / Math.max(1, renderedBoardPx);
+    const targetZoom = 1.9;
+    const nextRendered = BASE_BOARD_SIZE * fitScale * targetZoom;
+    setZoom(targetZoom);
+    requestAnimationFrame(() => {
+      vp.scrollTo({
+        left: Math.max(0, relX * nextRendered - rect.width / 2),
+        top: Math.max(0, relY * nextRendered - rect.height / 2),
+        behavior: 'smooth',
+      });
+    });
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || zoom <= 1.02) return;
+    const vp = boardViewportRef.current;
+    if (!vp) return;
+    dragStateRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: vp.scrollLeft,
+      scrollTop: vp.scrollTop,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    if (!st.active) return;
+    const vp = boardViewportRef.current;
+    if (!vp) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    if (!st.moved && Math.hypot(dx, dy) > 6) {
+      st.moved = true;
+      setIsDraggingPan(true);
+    }
+    if (st.moved) {
+      vp.scrollLeft = st.scrollLeft - dx;
+      vp.scrollTop = st.scrollTop - dy;
+    }
+  };
+
+  const handlePointerUp = () => {
+    if (dragStateRef.current.moved) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 60);
+    }
+    dragStateRef.current.active = false;
+    dragStateRef.current.moved = false;
+    setIsDraggingPan(false);
   };
 
   useEffect(() => {
@@ -162,8 +262,29 @@ export function MonopolyBoardView() {
         setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((z + delta).toFixed(2)))));
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === '+' || e.key === '=') {
+        setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.25).toFixed(2))));
+      } else if (e.key === '-' || e.key === '_') {
+        setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.25).toFixed(2))));
+      } else if (e.key === '0') {
+        setZoom(1);
+        el.scrollTo({ top: 0, left: 0 });
+      }
+    };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   // Sync visual positions immediately for players not actively animating
@@ -349,6 +470,24 @@ export function MonopolyBoardView() {
     [spaceOverrides]
   );
 
+  const pledgedSpaces = useMemo(() => {
+    const set = new Set<number>();
+    for (const loan of loans) {
+      if (loan.status !== 'active' && loan.status !== 'pending') continue;
+      if (!Array.isArray(loan.collateralSpaceIndexes)) continue;
+      for (const idx of loan.collateralSpaceIndexes) {
+        if (Number.isInteger(idx) && idx >= 0 && idx < 40) set.add(idx);
+      }
+    }
+    return set;
+  }, [loans]);
+
+  const playerColorById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of room.players) map.set(p.id, p.color);
+    return map;
+  }, [room.players]);
+
   const ownedPropertiesByPlayer = useMemo(() => {
     const raw: Array<{ space: BoardSpaceConfig; deed: PropertyDeedData }> = [];
     const groupCounts = new Map<string, number>();
@@ -506,6 +645,7 @@ export function MonopolyBoardView() {
   };
 
   const handleSpaceClick = (space: BoardSpaceConfig) => {
+    if (suppressClickRef.current) return;
     if (
       isMyTurn &&
       turnPhase === 'awaiting_card' &&
@@ -540,6 +680,8 @@ export function MonopolyBoardView() {
         <div className="flex items-center gap-3 min-w-0">
           {activeTurnPlayer && (
             <BoardTokenIcon
+              variant="board"
+              tokenId={activeTurnPlayer.tokenId}
               color={activeTurnPlayer.color}
               photoUrl={activeTurnPlayer.photoUrl}
               name={activeTurnPlayer.name}
@@ -547,19 +689,22 @@ export function MonopolyBoardView() {
             />
           )}
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-emerald-700 dark:text-emerald-400">
                 {isMyTurn ? 'Your Turn' : 'Active Turn'}
               </span>
               {board && (
-                <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
-                  Turn #{board.turnSeq}
-                </span>
+                <>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    Turn {board.turnSeq}
+                  </span>
+                </>
               )}
             </div>
             <p className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate">
               {activeTurnPlayer ? activeTurnPlayer.name : 'Initializing board...'}
-              {activeTurnPlayer?.inJail ? ' (In Jail)' : ''}
+              {activeTurnPlayer?.inJail ? ' · In Jail' : ''}
             </p>
           </div>
         </div>
@@ -626,541 +771,547 @@ export function MonopolyBoardView() {
         </div>
       </div>
 
-      {/* Main Board + HUD Split */}
+      {/* Main Board + Responsive Control Dock Split */}
       <div className="flex flex-col xl:flex-row gap-4 items-start">
         {/* Physical Monopoly Global Edition 11x11 Square Board */}
         <div className="w-full xl:flex-1 min-w-0 space-y-3">
-          <div className="rounded-2xl border-2 border-emerald-950/25 dark:border-emerald-700/40 bg-[#DDECE0] dark:bg-[#0B1714] p-2 sm:p-3 shadow-lg">
-            <div ref={boardMeasureRef} className="w-full h-0 overflow-hidden" aria-hidden="true" />
+          {/* Beveled Walnut Hardwood Tabletop Frame */}
+          <div
+            style={{
+              backgroundImage: `linear-gradient(155deg, rgba(44,26,14,0.22), rgba(22,12,6,0.42)), url(${walnutFrameTex})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+            className="relative rounded-2xl p-2.5 sm:p-3.5 shadow-[0_18px_40px_-14px_rgba(15,23,42,0.45),inset_0_1px_1px_rgba(255,232,200,0.3)] border border-[#4a301e] dark:border-[#2a1a10]"
+          >
+            {/* Dark-mode mahogany tint veil */}
             <div
-              ref={boardViewportRef}
-              onTouchStart={handleTouchStart}
-              onTouchMove={handleTouchMove}
-              onTouchEnd={handleTouchEnd}
-              style={zoom > 1.02 ? { maxHeight: '70vh' } : undefined}
-              className={`w-full overflow-auto rounded-xl ${
-                zoom > 1.02 ? 'touch-pan-x touch-pan-y' : 'touch-pan-y'
-              }`}
-            >
+              aria-hidden="true"
+              className="hidden dark:block pointer-events-none absolute inset-0 rounded-2xl bg-[#160f0a]/55"
+            />
+            {/* Brass/dark inner beveled frame lip */}
+            <div className="relative rounded-[11px] p-[2px] bg-gradient-to-br from-[#c9a86a]/65 via-[#4e3422] to-[#1e130c] shadow-[inset_0_2px_6px_rgba(0,0,0,0.5)]">
+              <div ref={boardMeasureRef} className="w-full h-0 overflow-hidden" aria-hidden="true" />
               <div
-                style={{
-                  width: renderedBoardPx,
-                  height: renderedBoardPx,
+                ref={boardViewportRef}
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerLeave={handlePointerUp}
+                onDoubleClick={(e) => {
+                  const target = e.target as HTMLElement | null;
+                  if (target?.closest('button')) return;
+                  toggleZoomAtPoint(e.clientX, e.clientY);
                 }}
-                className="relative mx-auto overflow-hidden rounded-xl"
+                style={zoom > 1.02 ? { maxHeight: '72vh' } : undefined}
+                className={`w-full overflow-auto rounded-[9px] scrollbar-thin-clean ${
+                  zoom > 1.02
+                    ? `touch-pan-x touch-pan-y ${isDraggingPan ? 'cursor-grabbing' : 'cursor-grab'}`
+                    : 'touch-pan-y'
+                }`}
               >
                 <div
-                  className="absolute top-0 left-0 bg-[#E5F2E6] dark:bg-[#10201C] border-2 border-emerald-950/40 dark:border-emerald-700/50 rounded-xl shadow-inner grid"
                   style={{
-                    width: BASE_BOARD_SIZE,
-                    height: BASE_BOARD_SIZE,
-                    transform: `scale(${effectiveScale})`,
-                    transformOrigin: 'top left',
-                    gridTemplateColumns: '1.45fr repeat(9, minmax(0, 1fr)) 1.45fr',
-                    gridTemplateRows: '1.45fr repeat(9, minmax(0, 1fr)) 1.45fr',
+                    width: renderedBoardPx,
+                    height: renderedBoardPx,
                   }}
+                  className="relative mx-auto overflow-hidden rounded-[9px]"
                 >
-              {MONOPOLY_GLOBAL_SPACES.map((space) => {
-                const pos = getGridPositionForSpace(space.index);
-                const override = spaceOverrides[space.index];
-                const deed = resolveSpaceDeed(space, override);
-                const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
-                const playersHere = tokensBySpace[space.index] || [];
-                const isActiveSpot = activeTurnPosition === space.index;
-                const spaceName = getSpaceName(space);
-
-                const isCorner = pos.side === 'corner';
-                const shouldPromptDraw =
-                  isMyTurn &&
-                  turnPhase === 'awaiting_card' &&
-                  board?.lastRoll?.landedSpaceIndex === space.index &&
-                  (space.type === 'chance' || space.type === 'community_chest');
-
-                return (
-                  <button
-                    key={space.id}
-                    type="button"
-                    onClick={() => handleSpaceClick(space)}
+                  {/* Archival Linen Cardstock 11x11 Printed Board */}
+                  <div
+                    className={`absolute top-0 left-0 border-[2px] border-[#1f2e24] dark:border-[#3c5648] rounded-[9px] shadow-inner grid ${
+                      isPinching ? '' : 'transition-transform duration-150 ease-out'
+                    }`}
                     style={{
-                      gridRowStart: pos.row,
-                      gridColumnStart: pos.col,
+                      width: BASE_BOARD_SIZE,
+                      height: BASE_BOARD_SIZE,
+                      transform: `scale(${effectiveScale})`,
+                      transformOrigin: 'top left',
+                      gridTemplateColumns: '1.46fr repeat(9, minmax(0, 1fr)) 1.46fr',
+                      gridTemplateRows: '1.46fr repeat(9, minmax(0, 1fr)) 1.46fr',
+                      backgroundColor: '#e7eee2',
+                      backgroundImage: `url(${linenPaperTex})`,
+                      backgroundSize: '360px 360px',
                     }}
-                    title={`${space.index}. ${spaceName}`}
-                    className={`relative border border-emerald-950/25 dark:border-emerald-700/35 bg-[#F1F8F2] dark:bg-slate-900/95 hover:bg-white dark:hover:bg-slate-800/95 transition-colors flex flex-col justify-between overflow-hidden text-left select-none focus:outline-none focus:z-20 focus:ring-2 focus:ring-emerald-500 ${
-                      isActiveSpot
-                        ? 'ring-2 ring-inset ring-emerald-600 dark:ring-emerald-400 bg-emerald-50/90 dark:bg-emerald-950/40 z-10'
-                        : ''
-                    } ${shouldPromptDraw ? 'animate-pulse ring-2 ring-amber-500 z-20' : ''}`}
                   >
-                    {/* Color Bar oriented toward center of board */}
-                    {groupMeta && space.type === 'property' && (
-                      <div
-                        style={{ backgroundColor: groupMeta.hex }}
-                        className={`flex items-center justify-center gap-0.5 ${
-                          pos.side === 'bottom'
-                            ? 'w-full h-[22%] border-b border-emerald-950/20 shrink-0'
-                            : pos.side === 'top'
-                              ? 'w-full h-[22%] border-t border-emerald-950/20 order-last shrink-0'
-                              : pos.side === 'left'
-                                ? 'absolute top-0 right-0 bottom-0 w-[20%] border-l border-emerald-950/20 flex-col'
-                                : 'absolute top-0 left-0 bottom-0 w-[20%] border-r border-emerald-950/20 flex-col'
-                        }`}
-                      >
-                        {deed && deed.ownershipStatus === 'owned' && deed.hasHotel && (
-                          <span
-                            className="w-3.5 h-2.5 rounded-[2px] bg-rose-600 border border-white shadow-xs"
-                            title="Hotel"
-                          />
-                        )}
-                        {deed &&
-                          deed.ownershipStatus === 'owned' &&
-                          !deed.hasHotel &&
-                          deed.houses > 0 &&
-                          Array.from({ length: deed.houses }).map((_, idx) => (
-                            <span
-                              key={idx}
-                              className="w-2 h-2 rounded-[2px] bg-emerald-400 border border-emerald-950/70 shadow-xs"
-                              title={`${deed.houses} ${deed.houses === 1 ? 'House' : 'Houses'}`}
-                            />
-                          ))}
-                      </div>
-                    )}
+                    {/* Dark-mode forest-felt overlay tint preserving subtle paper fiber weave */}
+                    <div
+                      aria-hidden="true"
+                      className="hidden dark:block pointer-events-none absolute inset-0 bg-[#10201a]/88 mix-blend-multiply z-0"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="hidden dark:block pointer-events-none absolute inset-0 bg-[#0d1c17]/80 z-0"
+                    />
 
-                    {/* Corner Content */}
-                    {isCorner ? (
-                      <div className="p-1 sm:p-1.5 h-full w-full flex flex-col items-center justify-between text-center">
-                        {space.type === 'corner_go' && (
-                          <>
-                            <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                              Pass & Collect
-                            </span>
-                            <span className="font-display font-black text-base sm:text-xl text-rose-600 dark:text-rose-400 tracking-tight leading-none">
-                              GO
-                            </span>
-                            <BoardSpaceIllustration space={space} size={28} />
-                          </>
-                        )}
-                        {space.type === 'corner_jail' && (
-                          <>
-                            <span className="text-[7px] sm:text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                              Just Visiting
-                            </span>
-                            <BoardSpaceIllustration space={space} size={30} />
-                            <span className="text-[8px] sm:text-[9px] font-extrabold text-amber-900 dark:text-amber-200 leading-tight uppercase">
-                              JAIL
-                            </span>
-                          </>
-                        )}
-                        {space.type === 'corner_free_parking' && (
-                          <>
-                            <span className="text-[7px] sm:text-[9px] font-bold uppercase text-rose-600 dark:text-rose-400">
-                              Free
-                            </span>
-                            <BoardSpaceIllustration space={space} size={30} />
-                            <span className="text-[7px] sm:text-[9px] font-extrabold uppercase text-slate-800 dark:text-slate-200 leading-tight">
-                              Parking
-                            </span>
-                          </>
-                        )}
-                        {space.type === 'corner_go_to_jail' && (
-                          <>
-                            <span className="text-[7px] sm:text-[9px] font-bold uppercase text-indigo-700 dark:text-indigo-300">
-                              Go To
-                            </span>
-                            <BoardSpaceIllustration space={space} size={30} />
-                            <span className="text-[7px] sm:text-[9px] font-extrabold uppercase text-slate-800 dark:text-slate-200 leading-tight">
-                              Jail
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    ) : (
-                      /* Standard Perimeter Tile Content */
-                      <div
-                        className={`flex-1 flex flex-col items-center justify-between text-center p-0.5 sm:p-1 min-w-0 ${
-                          space.type === 'property' && pos.side === 'left'
-                            ? 'pr-[22%]'
-                            : space.type === 'property' && pos.side === 'right'
-                              ? 'pl-[22%]'
+                    {MONOPOLY_GLOBAL_SPACES.map((space) => {
+                      const pos = getGridPositionForSpace(space.index);
+                      const override = spaceOverrides[space.index];
+                      const deed = resolveSpaceDeed(space, override);
+                      const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
+                      const playersHere = tokensBySpace[space.index] || [];
+                      const isActiveSpot = activeTurnPosition === space.index;
+                      const isMortgaged = deed?.ownershipStatus === 'mortgaged';
+                      const isOwned = Boolean(deed && deed.ownershipStatus !== 'unowned' && deed.ownerId);
+                      const ownerColor = deed?.ownerId ? playerColorById.get(deed.ownerId) : undefined;
+                      const isPledged = pledgedSpaces.has(space.index);
+                      const spaceName = getSpaceName(space);
+
+                      const isCorner = pos.side === 'corner';
+                      const shouldPromptDraw =
+                        isMyTurn &&
+                        turnPhase === 'awaiting_card' &&
+                        board?.lastRoll?.landedSpaceIndex === space.index &&
+                        (space.type === 'chance' || space.type === 'community_chest');
+
+                      return (
+                        <button
+                          key={space.id}
+                          type="button"
+                          onClick={() => handleSpaceClick(space)}
+                          style={{
+                            gridRowStart: pos.row,
+                            gridColumnStart: pos.col,
+                          }}
+                          title={`${space.index}. ${spaceName}${
+                            deed && deed.ownershipStatus !== 'unowned'
+                              ? ` · Owned by ${deed.ownerName || 'Player'}${isMortgaged ? ' (Mortgaged)' : ''}`
                               : ''
-                        }`}
-                      >
-                        <span className="text-[7.5px] sm:text-[9px] font-bold leading-[1.06] text-slate-900 dark:text-slate-100 line-clamp-2 break-words w-full">
-                          {spaceName}
-                        </span>
+                          }${isPledged ? ' · Loan Collateral' : ''}`}
+                          className={`relative z-[1] border border-[#1f2e24]/55 dark:border-[#4b6b59]/55 bg-[#f7f4ea]/72 dark:bg-[#172922]/90 hover:bg-white/95 dark:hover:bg-[#1f372e] transition-colors flex flex-col justify-between overflow-hidden text-left select-none focus:outline-none focus:z-20 focus:ring-2 focus:ring-emerald-500 ${
+                            isActiveSpot
+                              ? 'ring-2 ring-inset ring-emerald-600 dark:ring-emerald-400 bg-emerald-50/90 dark:bg-emerald-950/60 z-10'
+                              : ''
+                          } ${shouldPromptDraw ? 'animate-pulse ring-2 ring-amber-500 z-20' : ''}`}
+                        >
+                          {/* Subtle outer-edge Owner Color Trim Bar */}
+                          {!isCorner && isOwned && ownerColor && (
+                            <span
+                              aria-hidden="true"
+                              style={{ backgroundColor: ownerColor }}
+                              className={`pointer-events-none absolute z-10 ${
+                                pos.side === 'bottom'
+                                  ? 'inset-x-0 bottom-0 h-[3.5px]'
+                                  : pos.side === 'top'
+                                    ? 'inset-x-0 top-0 h-[3.5px]'
+                                    : pos.side === 'left'
+                                      ? 'inset-y-0 left-0 w-[3.5px]'
+                                      : 'inset-y-0 right-0 w-[3.5px]'
+                              }`}
+                            />
+                          )}
 
-                        <BoardSpaceIllustration
-                          space={space}
-                          size={pos.side === 'left' || pos.side === 'right' ? 20 : 23}
-                          className="shrink-0"
-                        />
-
-                        {deed ? (
-                          <div className="flex items-center justify-center gap-0.5">
-                            {deed.ownershipStatus !== 'unowned' && (
-                              <span
-                                className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0"
-                                title={`Owned by ${deed.ownerName || 'Player'}`}
-                              />
-                            )}
-                            <span className="font-mono text-[7px] sm:text-[8px] text-slate-500 dark:text-slate-400 truncate">
-                              {deed.purchasePrice > 0
-                                ? formatMoney(deed.purchasePrice, currency)
-                                : 'Deed'}
-                            </span>
-                          </div>
-                        ) : space.type === 'tax' ? (
-                          <span className="font-mono text-[7px] sm:text-[8px] font-bold text-rose-600 dark:text-rose-400">
-                            {formatMoney(space.index === 4 ? 2000 : 1000, currency)}
-                          </span>
-                        ) : (
-                          <span className="font-mono text-[7px] text-slate-400 dark:text-slate-500">
-                            #{space.index}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Multi-Token Cluster Overlay (Non-Overlapping) */}
-                    {playersHere.length > 0 && (
-                      <div className="absolute inset-x-0.5 bottom-0.5 z-20 flex flex-wrap items-center justify-center gap-0.5 pointer-events-none">
-                        {playersHere.map((p) => {
-                          const isTurnOwner = board?.currentTurnPlayerId === p.id;
-                          return (
-                            <motion.div
-                              key={p.id}
-                              layout
-                              transition={{ type: 'spring', stiffness: 450, damping: 28 }}
-                              title={p.name}
-                              className={`rounded-full ${
-                                isTurnOwner
-                                  ? 'ring-2 ring-amber-400 shadow-md scale-110'
-                                  : ''
+                          {/* Color Bar oriented toward center of board with sculpted miniature buildings */}
+                          {groupMeta && space.type === 'property' && (
+                            <div
+                              style={{
+                                backgroundColor: groupMeta.hex,
+                                backgroundImage:
+                                  'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 50%, rgba(0,0,0,0.12) 100%)',
+                              }}
+                              className={`relative flex items-center justify-center gap-[1px] ${
+                                pos.side === 'bottom'
+                                  ? 'w-full h-[23%] border-b border-[#1f2e24]/50 shrink-0'
+                                  : pos.side === 'top'
+                                    ? 'w-full h-[23%] border-t border-[#1f2e24]/50 order-last shrink-0'
+                                    : pos.side === 'left'
+                                      ? 'absolute top-0 right-0 bottom-0 w-[22%] border-l border-[#1f2e24]/50 flex-col'
+                                      : 'absolute top-0 left-0 bottom-0 w-[22%] border-r border-[#1f2e24]/50 flex-col'
                               }`}
                             >
-                              <BoardTokenIcon
-                                color={p.color}
-                                photoUrl={p.photoUrl}
-                                name={p.name}
-                                size={isCorner ? 24 : 20}
+                              {deed && deed.ownershipStatus === 'owned' && deed.hasHotel && (
+                                <MiniHotel
+                                  size={pos.side === 'left' || pos.side === 'right' ? 14 : 18}
+                                  title="Hotel"
+                                />
+                              )}
+                              {deed &&
+                                deed.ownershipStatus === 'owned' &&
+                                !deed.hasHotel &&
+                                deed.houses > 0 &&
+                                Array.from({ length: deed.houses }).map((_, idx) => (
+                                  <MiniHouse
+                                    key={idx}
+                                    size={pos.side === 'left' || pos.side === 'right' ? 10 : 12}
+                                    title={`${deed.houses} ${deed.houses === 1 ? 'House' : 'Houses'}`}
+                                  />
+                                ))}
+                            </div>
+                          )}
+
+                          {/* Subtle diagonal MORTGAGED rubber-stamp overlay */}
+                          {!isCorner && isMortgaged && (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-slate-900/10 dark:bg-black/35"
+                            >
+                              <span className="-rotate-12 px-1 py-[1px] border border-rose-700/80 dark:border-rose-400/80 bg-[#fff8f6]/90 dark:bg-slate-950/90 text-[6px] sm:text-[7px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-400 leading-none">
+                                Mortg.
+                              </span>
+                            </span>
+                          )}
+
+                          {/* Corner Content */}
+                          {isCorner ? (
+                            <BoardCornerArtwork space={space} />
+                          ) : (
+                            /* Standard Perimeter Tile Content (kept upright for mobile/tablet legibility) */
+                            <div
+                              className={`flex-1 flex flex-col items-center justify-between text-center px-0.5 py-1 min-w-0 ${
+                                space.type === 'property' && pos.side === 'left'
+                                  ? 'pr-[24%]'
+                                  : space.type === 'property' && pos.side === 'right'
+                                    ? 'pl-[24%]'
+                                    : ''
+                              }`}
+                            >
+                              <span className="text-[7px] sm:text-[8.5px] font-bold leading-[1.08] tracking-[-0.01em] text-[#17221b] dark:text-[#eef5ef] line-clamp-2 break-words w-full">
+                                {spaceName}
+                              </span>
+
+                              <BoardSpaceIllustration
+                                space={space}
+                                size={pos.side === 'left' || pos.side === 'right' ? 19 : 22}
+                                className="shrink-0"
                               />
-                            </motion.div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
 
-              {/* Center Arena (Rows 2..10, Cols 2..10) */}
-              <div
-                style={{ gridRow: '2 / 11', gridColumn: '2 / 11' }}
-                className="relative bg-[#DCECE0]/90 dark:bg-[#0D1A17] border border-emerald-950/20 dark:border-emerald-700/35 p-3 sm:p-5 flex flex-col items-center justify-between overflow-hidden"
-              >
-                {/* Top Center Card Decks + Branding */}
-                <div className="w-full flex items-start justify-between gap-2">
-                  {/* Community Chest Deck */}
-                  <button
-                    type="button"
-                    onClick={() => void handleDrawCard('community_chest')}
-                    disabled={drawingCard}
-                    className={`group w-24 sm:w-32 p-2 rounded-xl border-2 text-left transition-all shadow-sm ${
-                      awaitingCardDeck === 'community_chest' && isMyTurn
-                        ? 'border-sky-500 bg-sky-100 dark:bg-sky-950/80 ring-2 ring-sky-400 animate-pulse'
-                        : 'border-sky-500/50 dark:border-sky-700/60 bg-sky-50/90 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 text-sky-700 dark:text-sky-300">
-                      <Package size={16} />
-                      <span className="text-[9px] font-bold uppercase tracking-wider">
-                        Deck
-                      </span>
-                    </div>
-                    <p className="font-display font-bold text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 mt-1 leading-tight">
-                      Community Chest
-                    </p>
-                  </button>
+                              {deed ? (
+                                <div className="flex items-center justify-center gap-0.5 max-w-full">
+                                  {isPledged && (
+                                    <Lock
+                                      size={7}
+                                      className="text-amber-600 dark:text-amber-400 shrink-0"
+                                      aria-label="Loan collateral"
+                                    />
+                                  )}
+                                  <span className="font-mono text-[7px] sm:text-[8px] font-semibold tabular-nums text-[#2e4034] dark:text-[#b7c9bc] truncate">
+                                    {deed.purchasePrice > 0
+                                      ? formatMoney(deed.purchasePrice, currency)
+                                      : 'Deed'}
+                                  </span>
+                                </div>
+                              ) : space.type === 'tax' ? (
+                                <span className="font-mono text-[7px] sm:text-[8px] font-bold tabular-nums text-[#b91c1c] dark:text-rose-400">
+                                  {formatMoney(space.index === 4 ? 2000 : 1000, currency)}
+                                </span>
+                              ) : (
+                                <span className="font-mono text-[6.5px] tabular-nums text-slate-500/80 dark:text-slate-400/80">
+                                  #{space.index}
+                                </span>
+                              )}
+                            </div>
+                          )}
 
-                  {/* Centerpiece Brand Emblem */}
-                  <div className="text-center px-2 pt-1">
-                    <div className="inline-block px-3 py-1 rounded-lg bg-rose-600 text-white shadow-sm border border-white/30">
-                      <span className="font-display font-black text-xs sm:text-base tracking-wider uppercase">
-                        MONOPOLY
-                      </span>
-                    </div>
-                    <p className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-emerald-900/75 dark:text-emerald-300/80 mt-1">
-                      Global Edition
-                    </p>
-                  </div>
-
-                  {/* Chance Deck */}
-                  <button
-                    type="button"
-                    onClick={() => void handleDrawCard('chance')}
-                    disabled={drawingCard}
-                    className={`group w-24 sm:w-32 p-2 rounded-xl border-2 text-right transition-all shadow-sm ${
-                      awaitingCardDeck === 'chance' && isMyTurn
-                        ? 'border-amber-500 bg-amber-100 dark:bg-amber-950/80 ring-2 ring-amber-400 animate-pulse'
-                        : 'border-amber-500/50 dark:border-amber-700/60 bg-amber-50/90 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 text-amber-700 dark:text-amber-300">
-                      <span className="text-[9px] font-bold uppercase tracking-wider">
-                        Deck
-                      </span>
-                      <HelpCircle size={16} />
-                    </div>
-                    <p className="font-display font-bold text-[11px] sm:text-xs text-slate-900 dark:text-slate-100 mt-1 leading-tight">
-                      Chance
-                    </p>
-                  </button>
-                </div>
-
-                {/* Center Dice Tray & Turn Action */}
-                <div className="w-full max-w-xs bg-white/90 dark:bg-slate-900/90 border border-emerald-950/15 dark:border-emerald-700/40 rounded-2xl p-3.5 sm:p-4 shadow-md flex flex-col items-center gap-2.5">
-                  <DicePair
-                    die1={lastDie1}
-                    die2={lastDie2}
-                    rolling={rolling}
-                    canRoll={canRoll}
-                    onRoll={handleRollDice}
-                    rolledByName={board?.lastRoll?.rolledByName}
-                    helperText={
-                      currentPlayer?.isBankrupt
-                        ? 'Your account is bankrupt and cannot roll'
-                        : turnPhase === 'auction_active' && activeAuction
-                          ? `Live auction: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
-                          : turnPhase === 'awaiting_purchase_decision'
-                            ? isMyTurn
-                              ? `Buy ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'} or start auction`
-                              : `${activeTurnPlayer?.name || 'Active player'} is deciding to buy or auction`
-                            : !isMyTurn
-                              ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
-                              : currentPlayer?.inJail && turnPhase === 'awaiting_roll'
-                                ? 'In Jail — roll doubles, pay bail, or use an escape card'
-                                : turnPhase === 'awaiting_card'
-                                  ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
-                                  : turnPhase === 'ready_to_end'
-                                    ? 'Move complete — click End Turn when ready'
-                                    : 'Your turn — roll both dice to move'
-                    }
-                  />
-
-                  {currentPlayer?.inJail && (
-                    <div className="w-full max-w-[220px] flex flex-col gap-1.5">
-                      {myJailFreeCards > 0 && (
-                        <button
-                          type="button"
-                          disabled={jailBusy}
-                          onClick={() => void handleUseJailFreeCard()}
-                          className="w-full min-h-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <KeyRound size={14} />
-                          Use Jail Card
+                          {/* Multi-Token Sculpted Enamel Cluster Overlay */}
+                          {playersHere.length > 0 && (
+                            <div
+                              className={`absolute inset-x-0.5 z-20 flex flex-wrap items-center justify-center gap-0.5 pointer-events-none ${
+                                pos.side === 'bottom' ? 'bottom-1.5' : 'bottom-1'
+                              }`}
+                            >
+                              {playersHere.map((p) => {
+                                const isTurnOwner = board?.currentTurnPlayerId === p.id;
+                                const tokenSize = isCorner
+                                  ? playersHere.length > 2
+                                    ? 20
+                                    : 25
+                                  : playersHere.length > 2
+                                    ? 17
+                                    : 21;
+                                return (
+                                  <motion.div
+                                    key={p.id}
+                                    layout
+                                    transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                                    title={`${p.name}${isTurnOwner ? ' (Active Turn)' : ''}`}
+                                    className={`rounded-full ${
+                                      isTurnOwner
+                                        ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-transparent scale-110'
+                                        : ''
+                                    }`}
+                                  >
+                                    <BoardTokenIcon
+                                      variant="board"
+                                      tokenId={p.tokenId}
+                                      color={p.color}
+                                      photoUrl={p.photoUrl}
+                                      name={p.name}
+                                      size={tokenSize}
+                                    />
+                                  </motion.div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={jailBusy || Number(currentPlayer.balance ?? 0) < jailBailAmount}
-                        onClick={() => void handlePayJailBail()}
-                        className="w-full min-h-[38px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/80 disabled:opacity-45 text-amber-900 dark:text-amber-200 font-num font-bold text-xs transition-colors"
-                      >
-                        Bail {formatMoney(jailBailAmount, currency)}
-                      </button>
+                      );
+                    })}
+
+                    {/* Center Arena (Rows 2..10, Cols 2..10) */}
+                    <div
+                      style={{ gridRow: '2 / 11', gridColumn: '2 / 11' }}
+                      className="relative z-[1] border-[1.5px] border-[#1f2e24]/70 dark:border-[#4b6b59]/60 p-4 sm:p-6 flex flex-col items-center justify-between overflow-hidden bg-[#dfe8d9]/65 dark:bg-[#10211b]/82"
+                    >
+                      {/* Authentic inner double-rule print frame */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-2.5 border border-[#1f2e24]/25 dark:border-[#567c67]/30 rounded-[3px]"
+                      />
+
+                      {/* Diagonal Top-Left Community Chest Deck */}
+                      <div className="relative z-10 w-full flex items-start justify-between gap-2 pt-1 sm:pt-2 px-1 sm:px-2">
+                        <CardDeckStack
+                          deck="community_chest"
+                          highlighted={awaitingCardDeck === 'community_chest' && isMyTurn}
+                          disabled={drawingCard}
+                          onDraw={() => void handleDrawCard('community_chest')}
+                        />
+
+                        {/* Subtle printed edition mark balancing top-right */}
+                        <div className="text-right pt-1 hidden min-[480px]:block">
+                          <p className="font-display font-bold text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-[#1f3b2c]/60 dark:text-emerald-300/60">
+                            Global Edition
+                          </p>
+                          <p className="font-mono text-[9px] tabular-nums text-[#1f3b2c]/45 dark:text-emerald-200/45 mt-0.5">
+                            40 Spaces · Turn {board?.turnSeq ?? 1}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Center Crimson Plaque + Recessed Felt/Ivory Dice Well */}
+                      <div className="relative z-10 w-full max-w-[300px] flex flex-col items-center gap-3 -mt-2">
+                        {/* Classic Crimson Print Brand Plaque */}
+                        <div className="relative px-5 py-1.5 bg-[#c81e2b] dark:bg-[#b91c28] rounded-[4px] border-[1.5px] border-white/90 shadow-[0_6px_14px_-4px_rgba(15,23,42,0.45),inset_0_1px_1px_rgba(255,255,255,0.28)]">
+                          <span className="font-display font-black text-xl sm:text-2xl tracking-[0.14em] uppercase text-white leading-none drop-shadow-[0_1.5px_0_rgba(69,10,10,0.65)]">
+                            MONOPOLY
+                          </span>
+                        </div>
+
+                        {/* Recessed Center Dice Tray */}
+                        <div className="w-full bg-[#f8f5ec]/92 dark:bg-[#132620]/95 border border-[#1f2e24]/25 dark:border-[#4b6b59]/60 rounded-2xl p-3.5 sm:p-4 shadow-[inset_0_2px_6px_rgba(15,23,42,0.08),0_10px_24px_-12px_rgba(15,23,42,0.28)] dark:shadow-[inset_0_2px_8px_rgba(0,0,0,0.45),0_12px_26px_-10px_rgba(0,0,0,0.6)] flex flex-col items-center gap-2.5">
+                          <DicePair
+                            die1={lastDie1}
+                            die2={lastDie2}
+                            rolling={rolling}
+                            canRoll={canRoll}
+                            onRoll={handleRollDice}
+                            rolledByName={board?.lastRoll?.rolledByName}
+                            helperText={
+                              currentPlayer?.isBankrupt
+                                ? 'Your account is bankrupt and cannot roll'
+                                : turnPhase === 'auction_active' && activeAuction
+                                  ? `Live auction: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
+                                  : turnPhase === 'awaiting_purchase_decision'
+                                    ? isMyTurn
+                                      ? `Buy ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'} or start auction`
+                                      : `${activeTurnPlayer?.name || 'Active player'} is deciding to buy or auction`
+                                    : !isMyTurn
+                                      ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
+                                      : currentPlayer?.inJail && turnPhase === 'awaiting_roll'
+                                        ? 'In Jail — roll doubles, pay bail, or use an escape card'
+                                        : turnPhase === 'awaiting_card'
+                                          ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                                          : turnPhase === 'ready_to_end'
+                                            ? 'Move complete — click End Turn when ready'
+                                            : 'Your turn — roll both dice to move'
+                            }
+                          />
+
+                          {currentPlayer?.inJail && (
+                            <div className="w-full max-w-[220px] flex flex-col gap-1.5">
+                              {myJailFreeCards > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={jailBusy}
+                                  onClick={() => void handleUseJailFreeCard()}
+                                  className="w-full min-h-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                                >
+                                  <KeyRound size={14} />
+                                  Use Jail Card
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={jailBusy || Number(currentPlayer.balance ?? 0) < jailBailAmount}
+                                onClick={() => void handlePayJailBail()}
+                                className="w-full min-h-[38px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/80 disabled:opacity-45 text-amber-900 dark:text-amber-200 font-num font-bold text-xs transition-colors"
+                              >
+                                Bail {formatMoney(jailBailAmount, currency)}
+                              </button>
+                            </div>
+                          )}
+
+                          {isMyTurn && awaitingCardDeck && !board?.activeCard && (
+                            <button
+                              type="button"
+                              disabled={drawingCard}
+                              onClick={() => void handleDrawCard(awaitingCardDeck)}
+                              className={`w-full max-w-[220px] min-h-[42px] px-4 rounded-xl font-display font-bold text-xs uppercase tracking-wide transition-colors ${
+                                awaitingCardDeck === 'chance'
+                                  ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                                  : 'bg-sky-600 hover:bg-sky-700 text-white'
+                              }`}
+                            >
+                              {drawingCard
+                                ? 'Drawing...'
+                                : `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`}
+                            </button>
+                          )}
+
+                          {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
+                            <button
+                              type="button"
+                              onClick={() => dispatch(setDecisionModalMinimized(false))}
+                              className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <Gavel size={14} />
+                              Buy or Auction
+                            </button>
+                          )}
+
+                          {activeAuction && (
+                            <button
+                              type="button"
+                              onClick={() => dispatch(setAuctionModalMinimized(false))}
+                              className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 font-num tabular-nums transition-colors"
+                            >
+                              <Gavel size={14} />
+                              Live Auction · {auctionSecondsLeft}s
+                            </button>
+                          )}
+
+                          {canEndTurn && (
+                            <button
+                              type="button"
+                              disabled={endingTurn}
+                              onClick={() => void handleEndTurn(false)}
+                              className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-xs uppercase tracking-wide transition-colors"
+                            >
+                              {endingTurn ? 'Ending Turn...' : 'End Turn'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Diagonal Bottom-Right Chance Deck */}
+                      <div className="relative z-10 w-full flex items-end justify-between gap-2 pb-1 sm:pb-2 px-1 sm:px-2">
+                        <p className="text-[10px] sm:text-[11px] font-medium text-[#1f3b2c]/65 dark:text-emerald-200/65 max-w-[200px] leading-snug">
+                          Tap any space for Title Deed · Double-tap or pinch to zoom
+                        </p>
+
+                        <CardDeckStack
+                          deck="chance"
+                          highlighted={awaitingCardDeck === 'chance' && isMyTurn}
+                          disabled={drawingCard}
+                          onDraw={() => void handleDrawCard('chance')}
+                        />
+                      </div>
                     </div>
-                  )}
-
-                  {isMyTurn && awaitingCardDeck && !board?.activeCard && (
-                    <button
-                      type="button"
-                      disabled={drawingCard}
-                      onClick={() => void handleDrawCard(awaitingCardDeck)}
-                      className={`w-full max-w-[220px] min-h-[42px] px-4 rounded-xl font-display font-bold text-xs uppercase tracking-wide transition-colors ${
-                        awaitingCardDeck === 'chance'
-                          ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                          : 'bg-sky-600 hover:bg-sky-700 text-white'
-                      }`}
-                    >
-                      {drawingCard
-                        ? 'Drawing...'
-                        : `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`}
-                    </button>
-                  )}
-
-                  {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
-                    <button
-                      type="button"
-                      onClick={() => dispatch(setDecisionModalMinimized(false))}
-                      className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors"
-                    >
-                      <Gavel size={14} />
-                      Buy or Auction
-                    </button>
-                  )}
-
-                  {activeAuction && (
-                    <button
-                      type="button"
-                      onClick={() => dispatch(setAuctionModalMinimized(false))}
-                      className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 font-num tabular-nums transition-colors"
-                    >
-                      <Gavel size={14} />
-                      Live Auction · {auctionSecondsLeft}s
-                    </button>
-                  )}
-
-                  {canEndTurn && (
-                    <button
-                      type="button"
-                      disabled={endingTurn}
-                      onClick={() => void handleEndTurn(false)}
-                      className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-xs uppercase tracking-wide transition-colors"
-                    >
-                      {endingTurn ? 'Ending Turn...' : 'End Turn'}
-                    </button>
-                  )}
-                </div>
-
-                {/* Bottom Helper Strip */}
-                <p className="text-[10px] sm:text-xs text-emerald-950/70 dark:text-emerald-200/70 text-center">
-                  Tap any property or space to inspect its Title Deed & details
-                </p>
-              </div>
+                  </div>
                 </div>
               </div>
             </div>
 
             {zoom > 1.02 && (
-              <p className="text-[11px] text-center text-emerald-950/70 dark:text-emerald-200/70 pt-2">
-                Pinch or drag to pan around the zoomed board · Tap {zoomPercent}% to fit screen
+              <p className="relative z-10 text-[11px] text-center text-[#f7efe4]/90 pt-2 font-medium">
+                Drag or pinch to pan around the zoomed board · Tap {zoomPercent}% to fit screen
               </p>
             )}
           </div>
 
-          {/* Mobile Thumb-Friendly Quick Turn Controls (< md) */}
-          <div className="md:hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-600 dark:text-slate-300">
+          {/* Mobile Compact Sticky Bottom Turn Dock (< md) — stays well under 15% viewport height */}
+          <div className="md:hidden sticky bottom-2 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/90 rounded-2xl px-3 py-2.5 shadow-[0_10px_28px_-8px_rgba(15,23,42,0.28)] dark:shadow-[0_12px_30px_-8px_rgba(0,0,0,0.75)] flex items-center justify-between gap-2.5 pb-safe">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
                 {activeAuction
-                  ? `Auction live: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
+                  ? `Auction: ${activeAuction.propertyName} · ${auctionSecondsLeft}s`
                   : isMyTurn
                     ? turnPhase === 'awaiting_purchase_decision'
-                      ? `Buy or auction ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'}`
+                      ? `Decide: ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'Property'}`
                       : turnPhase === 'awaiting_card'
-                        ? `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                        ? `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`
                         : turnPhase === 'ready_to_end'
                           ? 'Move complete'
-                          : 'Your turn to roll'
-                    : turnPhase === 'awaiting_purchase_decision'
-                      ? `${activeTurnPlayer?.name || 'Player'} deciding purchase`
-                      : `Waiting for ${activeTurnPlayer?.name || 'player'}`}
-              </span>
+                          : currentPlayer?.inJail
+                            ? 'In Jail · Roll or bail'
+                            : 'Your turn to roll'
+                    : `Waiting · ${activeTurnPlayer?.name || 'Player'}`}
+              </p>
               {board?.lastRoll && (
-                <span className="font-num font-bold text-slate-900 dark:text-slate-100">
-                  Dice: {board.lastRoll.die1} + {board.lastRoll.die2} = {board.lastRoll.total}
-                </span>
+                <p className="font-num tabular-nums text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Dice {board.lastRoll.die1} + {board.lastRoll.die2} = {board.lastRoll.total}
+                </p>
               )}
             </div>
 
-            {(canRoll ||
-              (isMyTurn && awaitingCardDeck && !board?.activeCard) ||
-              (isMyTurn && turnPhase === 'awaiting_purchase_decision') ||
-              Boolean(activeAuction) ||
-              canEndTurn ||
-              Boolean(currentPlayer?.inJail) ||
-              myJailFreeCards > 0) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {canRoll && (
-                  <button
-                    type="button"
-                    disabled={rolling}
-                    onClick={handleRollDice}
-                    className="flex-1 min-w-[120px] min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-display font-bold text-sm tracking-wide transition-colors"
-                  >
-                    {rolling ? 'ROLLING...' : currentPlayer?.inJail ? 'ROLL DOUBLES' : 'ROLL DICE'}
-                  </button>
-                )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canRoll && (
+                <button
+                  type="button"
+                  disabled={rolling}
+                  onClick={handleRollDice}
+                  className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-display font-bold text-xs tracking-wide whitespace-nowrap transition-colors"
+                >
+                  {rolling ? 'Rolling...' : currentPlayer?.inJail ? 'Roll Doubles' : 'Roll Dice'}
+                </button>
+              )}
 
-                {currentPlayer?.inJail && myJailFreeCards > 0 && (
-                  <button
-                    type="button"
-                    disabled={jailBusy}
-                    onClick={() => void handleUseJailFreeCard()}
-                    className="flex-1 min-w-[130px] min-h-[44px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <KeyRound size={14} />
-                    Use Jail Card
-                  </button>
-                )}
+              {isMyTurn && awaitingCardDeck && !board?.activeCard && (
+                <button
+                  type="button"
+                  disabled={drawingCard}
+                  onClick={() => void handleDrawCard(awaitingCardDeck)}
+                  className={`min-h-[42px] px-3.5 rounded-xl font-display font-bold text-xs whitespace-nowrap transition-colors ${
+                    awaitingCardDeck === 'chance'
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white'
+                  }`}
+                >
+                  {drawingCard ? 'Drawing...' : 'Draw Card'}
+                </button>
+              )}
 
-                {currentPlayer?.inJail && (
-                  <button
-                    type="button"
-                    disabled={jailBusy || Number(currentPlayer.balance ?? 0) < jailBailAmount}
-                    onClick={() => void handlePayJailBail()}
-                    className="flex-1 min-w-[120px] min-h-[44px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 font-num font-bold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-45 transition-colors"
-                  >
-                    Bail {formatMoney(jailBailAmount, currency)}
-                  </button>
-                )}
+              {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
+                <button
+                  type="button"
+                  onClick={() => dispatch(setDecisionModalMinimized(false))}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs whitespace-nowrap inline-flex items-center gap-1 transition-colors"
+                >
+                  <Gavel size={14} />
+                  Decide
+                </button>
+              )}
 
-                {isMyTurn && awaitingCardDeck && !board?.activeCard && (
-                  <button
-                    type="button"
-                    disabled={drawingCard}
-                    onClick={() => void handleDrawCard(awaitingCardDeck)}
-                    className={`flex-1 min-h-[44px] px-4 rounded-xl font-display font-bold text-sm transition-colors ${
-                      awaitingCardDeck === 'chance'
-                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                        : 'bg-sky-600 hover:bg-sky-700 text-white'
-                    }`}
-                  >
-                    {drawingCard
-                      ? 'Drawing...'
-                      : `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`}
-                  </button>
-                )}
+              {activeAuction && (
+                <button
+                  type="button"
+                  onClick={() => dispatch(setAuctionModalMinimized(false))}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs font-num tabular-nums whitespace-nowrap inline-flex items-center gap-1 transition-colors"
+                >
+                  <Gavel size={14} />
+                  {auctionSecondsLeft}s
+                </button>
+              )}
 
-                {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
-                  <button
-                    type="button"
-                    onClick={() => dispatch(setDecisionModalMinimized(false))}
-                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Gavel size={15} />
-                    Buy or Auction
-                  </button>
-                )}
-
-                {activeAuction && (
-                  <button
-                    type="button"
-                    onClick={() => dispatch(setAuctionModalMinimized(false))}
-                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-sm font-num tabular-nums inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Gavel size={15} />
-                    Open Auction · {auctionSecondsLeft}s
-                  </button>
-                )}
-
-                {canEndTurn && (
-                  <button
-                    type="button"
-                    disabled={endingTurn}
-                    onClick={() => void handleEndTurn(false)}
-                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-sm transition-colors"
-                  >
-                    {endingTurn ? 'Ending...' : 'End Turn'}
-                  </button>
-                )}
-              </div>
-            )}
+              {canEndTurn && (
+                <button
+                  type="button"
+                  disabled={endingTurn}
+                  onClick={() => void handleEndTurn(false)}
+                  className="min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-xs whitespace-nowrap transition-colors"
+                >
+                  {endingTurn ? 'Ending...' : 'End Turn'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Secondary Sidebar HUD */}
-        <aside className="w-full xl:w-[340px] shrink-0 space-y-4">
+        {/* Secondary Sidebar HUD (2-column grid on tablet, vertical rail on xl+) */}
+        <aside className="w-full xl:w-[340px] shrink-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 items-start">
           {/* Turn Controls Card */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -1390,6 +1541,8 @@ export function MonopolyBoardView() {
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <BoardTokenIcon
+                        variant="board"
+                        tokenId={p.tokenId}
                         color={p.color}
                         photoUrl={p.photoUrl}
                         name={p.name}
@@ -1443,12 +1596,12 @@ export function MonopolyBoardView() {
           </div>
 
           {/* Recent Board Activity */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+          <div className="md:col-span-2 xl:col-span-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3">
             <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
               Board Activity
             </h2>
             {board && board.activityLog.length > 0 ? (
-              <ul className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              <ul className="space-y-2 max-h-60 overflow-y-auto pr-1 scrollbar-thin-clean">
                 {board.activityLog.map((item) => (
                   <li
                     key={item.id}

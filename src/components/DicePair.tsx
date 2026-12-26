@@ -41,7 +41,7 @@ function SingleDie({ value, rolling, delay = 0, size = 'md' }: SingleDieProps) {
           ? { duration: 0.55, repeat: Infinity, delay, ease: 'easeInOut' }
           : { type: 'spring', stiffness: 420, damping: 22 }
       }
-      className={`${boxSize} rounded-2xl bg-gradient-to-br from-white via-slate-50 to-slate-200 dark:from-slate-800 dark:via-slate-850 dark:to-slate-900 border-2 border-slate-300 dark:border-slate-600 shadow-[0_4px_0_0_rgba(15,23,42,0.18)] dark:shadow-[0_4px_0_0_rgba(0,0,0,0.45)] grid grid-cols-3 grid-rows-3 place-items-center select-none`}
+      className={`${boxSize} rounded-2xl bg-gradient-to-br from-[#fffdf9] via-[#f6f1e6] to-[#dfd7c5] dark:from-[#2c333b] dark:via-[#222830] dark:to-[#171c22] border border-[#c8bfaa] dark:border-slate-600/80 shadow-[0_4px_0_0_rgba(15,23,42,0.22),0_7px_12px_rgba(15,23,42,0.18),inset_0_1px_1px_rgba(255,255,255,0.85)] dark:shadow-[0_4px_0_0_rgba(0,0,0,0.55),0_7px_12px_rgba(0,0,0,0.4),inset_0_1px_1px_rgba(255,255,255,0.12)] grid grid-cols-3 grid-rows-3 place-items-center select-none`}
       aria-label={`Die showing ${safeVal}`}
     >
       {Array.from({ length: 9 }).map((_, cellIdx) => {
@@ -52,8 +52,8 @@ function SingleDie({ value, rolling, delay = 0, size = 'md' }: SingleDieProps) {
             className={`${pipSize} rounded-full transition-opacity ${
               active
                 ? safeVal === 1
-                  ? 'bg-rose-600 dark:bg-rose-400 opacity-100'
-                  : 'bg-slate-900 dark:bg-slate-100 opacity-100'
+                  ? 'bg-[#c81e2b] dark:bg-rose-400 shadow-[inset_0_1px_1.5px_rgba(0,0,0,0.45)] opacity-100'
+                  : 'bg-[#1a1f24] dark:bg-slate-100 shadow-[inset_0_1px_1.5px_rgba(0,0,0,0.5)] opacity-100'
                 : 'opacity-0'
             }`}
           />
@@ -112,19 +112,24 @@ export function DicePair({
   };
 
   return (
-    <div className={`flex flex-col items-center gap-3 ${compact ? '' : 'w-full'}`}>
-      <div className="flex items-center justify-center gap-3 sm:gap-4">
+    <div className={`flex flex-col items-center gap-2.5 ${compact ? '' : 'w-full'}`}>
+      <div className="flex items-center justify-center gap-3.5 sm:gap-4">
         <SingleDie value={shown1} rolling={rolling} delay={0} size={compact ? 'sm' : 'md'} />
         <SingleDie value={shown2} rolling={rolling} delay={0.07} size={compact ? 'sm' : 'md'} />
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-2 text-center">
-        <span className="font-num text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">
-          {rolling ? 'Rolling...' : `Total: ${total} (${die1} + ${die2})`}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 text-center font-num tabular-nums">
+        <span className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">
+          {rolling ? 'Rolling...' : `Total ${total}`}
         </span>
+        {!rolling && (
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            · {die1} + {die2}
+          </span>
+        )}
         {isDoubles && (
-          <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 text-[11px] font-bold uppercase tracking-wide">
-            Doubles
+          <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
+            · Doubles
           </span>
         )}
       </div>

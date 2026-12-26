@@ -12,6 +12,7 @@ interface BoardTokenIconProps {
   name?: string;
   size?: number;
   showBadge?: boolean;
+  variant?: 'avatar' | 'board';
   className?: string;
 }
 
@@ -163,6 +164,7 @@ export function BoardTokenIcon({
   name,
   size = 32,
   showBadge = false,
+  variant = 'avatar',
   className = '',
 }: BoardTokenIconProps) {
   const [imgError, setImgError] = useState(false);
@@ -172,7 +174,7 @@ export function BoardTokenIcon({
   }, [photoUrl]);
 
   const showPhoto = Boolean(photoUrl && !imgError);
-  const iconSize = Math.max(12, Math.round(size * 0.58));
+  const iconSize = Math.max(12, Math.round(size * 0.62));
   const badgeSize = Math.max(13, Math.round(size * 0.42));
 
   const trimmed = (name || '').trim();
@@ -181,6 +183,49 @@ export function BoardTokenIcon({
     parts.length >= 2
       ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
       : trimmed.slice(0, 2).toUpperCase();
+
+  // Sculpted glossy metallic/enamel tabletop token piece for the live board
+  if (variant === 'board') {
+    return (
+      <span
+        style={{
+          width: size,
+          height: size,
+          background: `radial-gradient(circle at 32% 28%, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0) 48%), linear-gradient(155deg, ${color} 0%, ${color} 68%, rgba(15,23,42,0.45) 100%)`,
+          boxShadow:
+            '0 2.5px 0 rgba(15,23,42,0.42), 0 5px 8px rgba(15,23,42,0.34), inset 0 1px 1px rgba(255,255,255,0.55)',
+        }}
+        className={`relative inline-flex items-center justify-center rounded-full text-white border-[1.5px] border-white/90 shrink-0 ${className}`}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute inset-[1.5px] rounded-full border border-black/15 pointer-events-none"
+        />
+        {tokenId ? (
+          <TokenSilhouette
+            tokenId={tokenId}
+            size={iconSize}
+            className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]"
+          />
+        ) : showPhoto ? (
+          <img
+            src={photoUrl}
+            alt={name || 'Player token'}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="w-full h-full rounded-full object-cover select-none"
+          />
+        ) : (
+          <span
+            className="font-display font-bold select-none leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.4)]"
+            style={{ fontSize: Math.max(8, Math.round(size * 0.36)) }}
+          >
+            {initials}
+          </span>
+        )}
+      </span>
+    );
+  }
 
   return (
     <span
@@ -200,14 +245,7 @@ export function BoardTokenIcon({
           onError={() => setImgError(true)}
           className="w-full h-full rounded-full object-cover select-none bg-slate-100 dark:bg-slate-800"
         />
-      ) : initials && !tokenId ? (
-        <span
-          className="font-display font-bold select-none leading-none"
-          style={{ fontSize: Math.max(9, Math.round(size * 0.38)) }}
-        >
-          {initials}
-        </span>
-      ) : initials && name ? (
+      ) : initials ? (
         <span
           className="font-display font-bold select-none leading-none"
           style={{ fontSize: Math.max(9, Math.round(size * 0.38)) }}
