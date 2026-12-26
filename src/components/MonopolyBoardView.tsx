@@ -851,7 +851,10 @@ export function MonopolyBoardView() {
                       const pos = getGridPositionForSpace(space.index);
                       const override = spaceOverrides[space.index];
                       const deed = resolveSpaceDeed(space, override);
-                      const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
+                      const groupKey = deed?.colorGroup ?? space.colorGroup;
+                      const groupMeta = groupKey ? COLOR_GROUP_META[groupKey] : null;
+                      const isCityProperty = space.type === 'property';
+                      const hasColorBand = Boolean(groupMeta && (isCityProperty || space.type === 'railroad' || space.type === 'utility'));
                       const playersHere = tokensBySpace[space.index] || [];
                       const isActiveSpot = activeTurnPosition === space.index;
                       const isMortgaged = deed?.ownershipStatus === 'mortgaged';
@@ -904,31 +907,32 @@ export function MonopolyBoardView() {
                             />
                           )}
 
-                          {/* Color Bar oriented toward center of board with sculpted miniature buildings */}
-                          {groupMeta && space.type === 'property' && (
+                          {/* Color Bar oriented toward center of board (cities + airports + utilities) */}
+                          {hasColorBand && groupMeta && (
                             <div
                               style={{
                                 backgroundColor: groupMeta.hex,
                                 backgroundImage:
-                                  'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 50%, rgba(0,0,0,0.12) 100%)',
+                                  'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 50%, rgba(0,0,0,0.14) 100%)',
                               }}
-                              className={`relative flex items-center justify-center gap-[1px] ${
+                              className={`z-[2] flex items-center justify-center gap-[1px] ${
                                 pos.side === 'bottom'
-                                  ? 'w-full h-[23%] border-b border-[#1f2e24]/50 shrink-0'
+                                  ? `relative w-full ${isCityProperty ? 'h-[23%]' : 'h-[15%]'} border-b border-[#1f2e24]/50 dark:border-white/20 shrink-0`
                                   : pos.side === 'top'
-                                    ? 'w-full h-[23%] border-t border-[#1f2e24]/50 order-last shrink-0'
+                                    ? `relative w-full ${isCityProperty ? 'h-[23%]' : 'h-[15%]'} border-t border-[#1f2e24]/50 dark:border-white/20 order-last shrink-0`
                                     : pos.side === 'left'
-                                      ? 'absolute top-0 right-0 bottom-0 w-[22%] border-l border-[#1f2e24]/50 flex-col'
-                                      : 'absolute top-0 left-0 bottom-0 w-[22%] border-r border-[#1f2e24]/50 flex-col'
+                                      ? `absolute inset-y-0 right-0 ${isCityProperty ? 'w-[22%]' : 'w-[14%]'} border-l border-[#1f2e24]/50 dark:border-white/20 flex-col`
+                                      : `absolute inset-y-0 left-0 ${isCityProperty ? 'w-[22%]' : 'w-[14%]'} border-r border-[#1f2e24]/50 dark:border-white/20 flex-col`
                               }`}
                             >
-                              {deed && deed.ownershipStatus === 'owned' && deed.hasHotel && (
+                              {isCityProperty && deed && deed.ownershipStatus === 'owned' && deed.hasHotel && (
                                 <MiniHotel
                                   size={pos.side === 'left' || pos.side === 'right' ? 14 : 18}
                                   title="Hotel"
                                 />
                               )}
-                              {deed &&
+                              {isCityProperty &&
+                                deed &&
                                 deed.ownershipStatus === 'owned' &&
                                 !deed.hasHotel &&
                                 deed.houses > 0 &&
@@ -961,10 +965,14 @@ export function MonopolyBoardView() {
                             /* Standard Perimeter Tile Content (kept upright for mobile/tablet legibility) */
                             <div
                               className={`flex-1 flex flex-col items-center justify-between text-center px-0.5 py-1 min-w-0 ${
-                                space.type === 'property' && pos.side === 'left'
-                                  ? 'pr-[24%]'
-                                  : space.type === 'property' && pos.side === 'right'
-                                    ? 'pl-[24%]'
+                                hasColorBand && pos.side === 'left'
+                                  ? isCityProperty
+                                    ? 'pr-[24%]'
+                                    : 'pr-[16%]'
+                                  : hasColorBand && pos.side === 'right'
+                                    ? isCityProperty
+                                      ? 'pl-[24%]'
+                                      : 'pl-[16%]'
                                     : ''
                               }`}
                             >
