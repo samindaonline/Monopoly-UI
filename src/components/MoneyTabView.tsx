@@ -90,6 +90,26 @@ export function MoneyTabView() {
     }
   }, [otherPlayers, recipientId]);
 
+  const holdDelayTimerRef = useRef<number | null>(null);
+  const holdTickTimerRef = useRef<number | null>(null);
+  const holdStartedAtRef = useRef<number>(0);
+  const handledByPointerRef = useRef<boolean>(false);
+
+  const stopAmountHold = () => {
+    if (holdDelayTimerRef.current !== null) {
+      window.clearTimeout(holdDelayTimerRef.current);
+      holdDelayTimerRef.current = null;
+    }
+    if (holdTickTimerRef.current !== null) {
+      window.clearTimeout(holdTickTimerRef.current);
+      holdTickTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => stopAmountHold();
+  }, []);
+
   if (!currentPlayer) return null;
 
   const isInJail = Boolean(currentPlayer.inJail);
@@ -110,26 +130,6 @@ export function MoneyTabView() {
     Boolean(recipientId) &&
     parsedAmount > 0 &&
     parsedAmount <= spendableBalance;
-
-  const holdDelayTimerRef = useRef<number | null>(null);
-  const holdTickTimerRef = useRef<number | null>(null);
-  const holdStartedAtRef = useRef<number>(0);
-  const handledByPointerRef = useRef<boolean>(false);
-
-  const stopAmountHold = () => {
-    if (holdDelayTimerRef.current !== null) {
-      window.clearTimeout(holdDelayTimerRef.current);
-      holdDelayTimerRef.current = null;
-    }
-    if (holdTickTimerRef.current !== null) {
-      window.clearTimeout(holdTickTimerRef.current);
-      holdTickTimerRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    return () => stopAmountHold();
-  }, []);
 
   const stepAmountBy = (delta: number) => {
     setAmountInput((prev) => {
