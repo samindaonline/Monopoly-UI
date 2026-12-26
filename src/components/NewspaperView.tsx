@@ -14,7 +14,6 @@ import { exportNewspaperToPdf } from '../utils/newspaperPdf';
 const BEAT_TABS: Array<{ id: NewspaperBeat; label: string }> = [
   { id: 'all', label: 'Front Page' },
   { id: 'real_estate', label: 'Real Estate' },
-  { id: 'capital_loans', label: 'Loans & Treaties' },
   { id: 'transfers_treasury', label: 'Treasury & Transfers' },
   { id: 'civic_jail', label: 'Jail & Civic' },
 ];
@@ -55,7 +54,7 @@ export function NewspaperView() {
         roomCode: room.code || 'TABLE',
         settings: room.settings || {
           name: 'Table',
-          currencySymbol: '$',
+          currencySymbol: 'LKR',
           startingCash: 15000,
           passGoAmount: 2000,
           unlimitedBank: true,
@@ -174,7 +173,7 @@ export function NewspaperView() {
           The Mono Chronicle
         </h2>
         <p className="font-editorial-serif italic text-xs sm:text-sm text-[#57534E] dark:text-stone-400 mt-2.5">
-          Real Estate · Capital Markets · Bilateral Treaties · Jail &amp; Civic Dispatch
+          Real Estate · Treasury &amp; Transfers · Jail &amp; Civic Dispatch
         </p>
 
         {/* Double-Rule Dateline Bar */}
@@ -316,7 +315,7 @@ export function NewspaperView() {
                     No Dispatches Filed in This Section Yet
                   </h3>
                   <p className="font-editorial-serif text-sm text-[#57534E] dark:text-stone-400 max-w-md mx-auto">
-                    As players complete property trades, issue loans, or sign treaties, dispatches will appear here automatically.
+                    As players complete property trades, finish auctions, or hit major milestones, dispatches will appear here automatically.
                   </p>
                   <button
                     type="button"
@@ -623,13 +622,9 @@ export function NewspaperView() {
               Exchange Desk Brief
             </h4>
             <p className="font-editorial-serif text-xs sm:text-sm leading-relaxed text-[#44403C] dark:text-stone-300">
-              {pulse.activeLoansCount} active{' '}
-              {pulse.activeLoansCount === 1 ? 'loan' : 'loans'} and{' '}
-              {pulse.activeAgreementsCount} active{' '}
-              {pulse.activeAgreementsCount === 1 ? 'agreement' : 'agreements'} are
-              currently registered across the table. Exporting downloads a complete A4
-              edition covering Front Page, Real Estate, Loans &amp; Treaties, Treasury
-              &amp; Transfers, and Jail &amp; Civic dispatches.
+              Exporting downloads a complete A4 edition covering Front Page, Real Estate
+              &amp; Auction Results, Treasury &amp; Transfers (with milestone and record
+              transfer coverage), and Jail &amp; Civic dispatches.
             </p>
           </section>
         </aside>

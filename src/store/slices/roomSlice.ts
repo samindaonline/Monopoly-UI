@@ -11,6 +11,7 @@ export interface RoomSliceState {
   bankBalance: number;
   bankerId: string | null;
   boardEnabled: boolean;
+  loansEnabled: boolean;
   totalCashInFlow: number;
   players: Player[];
   currentPlayerId: string | null;
@@ -25,6 +26,7 @@ const initialState: RoomSliceState = {
   bankBalance: 0,
   bankerId: null,
   boardEnabled: false,
+  loansEnabled: false,
   totalCashInFlow: 0,
   players: [],
   currentPlayerId: null,
@@ -58,6 +60,7 @@ const roomSlice = createSlice({
         bankBalance: number;
         bankerId: string;
         boardEnabled?: boolean;
+        loansEnabled?: boolean;
       }>
     ) {
       state.code = action.payload.code;
@@ -66,6 +69,7 @@ const roomSlice = createSlice({
       state.bankBalance = action.payload.bankBalance;
       state.bankerId = action.payload.ownerUid || action.payload.bankerId;
       state.boardEnabled = Boolean(action.payload.boardEnabled);
+      state.loansEnabled = Boolean(action.payload.loansEnabled);
       state.players = syncCreatorBanker(state.players, state.ownerUid);
       state.connectionStatus = 'connected';
       state.error = null;
@@ -93,6 +97,7 @@ const roomSlice = createSlice({
         state.bankBalance = action.payload.bankBalance;
         state.bankerId = action.payload.ownerUid || action.payload.bankerId;
         state.boardEnabled = Boolean(action.payload.boardEnabled);
+        state.loansEnabled = Boolean(action.payload.loansEnabled);
         state.players = syncCreatorBanker(action.payload.players, state.ownerUid);
         state.connectionStatus = 'connected';
         state.error = null;
@@ -104,6 +109,7 @@ const roomSlice = createSlice({
         if (p.bankBalance !== undefined) state.bankBalance = p.bankBalance;
         if (p.bankerId) state.bankerId = state.ownerUid || p.bankerId;
         if (p.boardEnabled !== undefined) state.boardEnabled = p.boardEnabled;
+        if (p.loansEnabled !== undefined) state.loansEnabled = p.loansEnabled;
       })
       .addCase(clearRoomState, () => initialState);
   },

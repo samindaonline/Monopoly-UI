@@ -108,7 +108,7 @@ export function selectEditorialPhotoForArticle(
     return EDITORIAL_IMAGES.luxury_hotel;
   }
 
-  if (activeBeat === 'capital_loans' || activeBeat === 'transfers_treasury') {
+  if (activeBeat === 'transfers_treasury') {
     return EDITORIAL_IMAGES.bank_treasury;
   }
 
@@ -124,7 +124,7 @@ export function getSecondaryEditorialPhoto(
       ? EDITORIAL_IMAGES.luxury_hotel
       : EDITORIAL_IMAGES.global_airport;
   }
-  if (activeBeat === 'capital_loans' || activeBeat === 'transfers_treasury') {
+  if (activeBeat === 'transfers_treasury') {
     return leadPhotoId === 'city_skyline'
       ? EDITORIAL_IMAGES.bank_treasury
       : EDITORIAL_IMAGES.city_skyline;

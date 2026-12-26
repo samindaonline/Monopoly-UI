@@ -2,6 +2,8 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Ban,
+  Check,
+  Dices,
   Flag,
   KeyRound,
   Landmark,
@@ -18,8 +20,8 @@ import { useEffect, useState } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView } from '../store/slices/uiSlice';
-import type { Player } from '../types/monopoly';
-import { formatMoney } from '../utils/format';
+import { MAX_JAIL_ATTEMPTS, type Player } from '../types/monopoly';
+import { clampJailAttempts, formatMoney, getJailBailFine } from '../utils/format';
 import { BankDeedStack } from './BankDeedStack';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -30,6 +32,7 @@ export function BankerTabView() {
   const room = useAppSelector((s) => s.room);
   const currency = room.settings?.currencySymbol || '$';
   const passGoAmount = room.settings?.passGoAmount ?? 2000;
+  const jailBailFine = getJailBailFine(room.settings);
 
   const [direction, setDirection] = useState<'pay' | 'collect'>('pay');
   const [targetPlayerId, setTargetPlayerId] = useState<string>(room.players[0]?.id || '');
@@ -37,8 +40,12 @@ export function BankerTabView() {
   const [noteInput, setNoteInput] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
-  const [managedPlayer, setManagedPlayer] = useState<Player | null>(null);
+  const [managedPlayerId, setManagedPlayerId] = useState<string | null>(null);
   const [adjustBalanceInput, setAdjustBalanceInput] = useState<string>('');
+
+  const managedPlayer = managedPlayerId
+    ? room.players.find((p) => p.id === managedPlayerId) || null
+    : null;
 
   useEffect(() => {
     if (!room.players.some((p) => p.id === targetPlayerId) && room.players[0]) {
@@ -46,8 +53,14 @@ export function BankerTabView() {
     }
   }, [room.players, targetPlayerId]);
 
+  useEffect(() => {
+    if (managedPlayerId && !room.players.some((p) => p.id === managedPlayerId)) {
+      setManagedPlayerId(null);
+    }
+  }, [room.players, managedPlayerId]);
+
   const openManagePlayer = (player: Player) => {
-    setManagedPlayer(player);
+    setManagedPlayerId(player.id);
     setAdjustBalanceInput(player.id === room.currentPlayerId ? String(player.balance ?? 0) : '');
   };
 
@@ -87,8 +100,31 @@ export function BankerTabView() {
     void roomService.bankPassGo(playerId).catch(() => {});
   };
 
+  const handleToggleJail = (player: Player) => {
+    void roomService
+      .managePlayer({
+        targetPlayerId: player.id,
+        action: player.inJail ? 'release_from_jail' : 'send_to_jail',
+      })
+      .catch(() => {});
+  };
+
+  const handleMarkJailAttempt = (player: Player, markIndex: number) => {
+    const current = clampJailAttempts(player.jailAttempts);
+    const next = current === markIndex ? markIndex - 1 : markIndex;
+    void roomService
+      .managePlayer({
+        targetPlayerId: player.id,
+        action: 'set_jail_attempts',
+        amount: Math.max(0, Math.min(MAX_JAIL_ATTEMPTS, next)),
+      })
+      .catch(() => {});
+  };
+
   const selectedPlayer = room.players.find((p) => p.id === targetPlayerId) || null;
   const parsedAmount = Math.round(Number(amountInput) || 0);
+  const jailedCount = room.players.filter((p) => Boolean(p.inJail)).length;
+  const chipSep = currency.length > 1 ? ' ' : '';
 
   return (
     <div className="space-y-5">
@@ -226,42 +262,58 @@ export function BankerTabView() {
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  className="text-xs font-semibold text-slate-400 dark:text-slate-500"
-                  htmlFor="bank-amount"
-                >
-                  Amount
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setAmountInput('0')}
-                  className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  Clear
-                </button>
+              <label
+                className="block text-xs font-semibold text-slate-400 dark:text-slate-500 mb-1.5"
+                htmlFor="bank-amount"
+              >
+                Amount
+              </label>
+              <div className="relative">
+                <input
+                  id="bank-amount"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  placeholder="0"
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  className="w-full min-h-[52px] pl-4 pr-12 py-2.5 text-2xl font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  required
+                />
+                <AnimatePresence>
+                  {amountInput !== '' && (
+                    <motion.button
+                      initial={{ opacity: 0, scale: 0.8 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.8 }}
+                      whileTap={{ scale: 0.9 }}
+                      transition={{ duration: 0.14 }}
+                      type="button"
+                      onClick={() => setAmountInput('')}
+                      aria-label="Clear amount"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg bg-slate-200/80 dark:bg-slate-700/80 hover:bg-rose-100 dark:hover:bg-rose-950/70 text-slate-600 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-300 inline-flex items-center justify-center transition-colors"
+                    >
+                      <X size={18} />
+                    </motion.button>
+                  )}
+                </AnimatePresence>
               </div>
-              <input
-                id="bank-amount"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                className="w-full min-h-[50px] px-4 py-2.5 text-2xl font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-                required
-              />
 
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-2.5">
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-3 gap-2 mt-2.5">
                 {QUICK_AMOUNTS.map((amt) => (
                   <motion.button
                     whileTap={{ scale: 0.94 }}
                     key={amt}
                     type="button"
                     onClick={() => handleQuickAdd(amt)}
-                    className="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-300 font-num text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors"
+                    className={`min-h-[44px] px-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-num text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap transition-colors ${
+                      direction === 'pay'
+                        ? 'hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-300'
+                        : 'hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-700 dark:hover:text-rose-300'
+                    }`}
                   >
                     +{currency}
+                    {chipSep}
                     {amt}
                   </motion.button>
                 ))}
@@ -307,61 +359,160 @@ export function BankerTabView() {
             </h2>
             <span className="font-num text-xs font-semibold text-slate-400 dark:text-slate-500">
               {room.players.length} at table
+              {jailedCount > 0 ? (
+                <span className="text-amber-600 dark:text-amber-400">
+                  {` · ${jailedCount} in Jail`}
+                </span>
+              ) : null}
             </span>
           </div>
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {room.players.map((player) => (
-              <div
-                key={player.id}
-                className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <PlayerAvatar
-                    name={player.name}
-                    color={player.color}
-                    photoUrl={player.photoUrl}
-                    size="md"
-                    isBanker={player.isBanker}
-                  />
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
-                      {player.name}
-                      {player.id === room.currentPlayerId ? ' (You)' : ''}
-                    </p>
-                    <p className="text-xs text-slate-400 dark:text-slate-500">
-                      {player.isBanker ? 'Banker' : 'Player'}
-                      {player.inJail ? ' · In Jail' : ''}
-                      {(player.jailFreeCards ?? 0) > 0
-                        ? ` · ${player.jailFreeCards} Escape ${player.jailFreeCards === 1 ? 'Card' : 'Cards'}`
-                        : ''}
-                      {player.isBankrupt ? ' · Bankrupt' : ''}
-                    </p>
+            {room.players.map((player) => {
+              const inJail = Boolean(player.inJail);
+              const jailAttempts = clampJailAttempts(player.jailAttempts);
+              const allAttemptsUsed = inJail && jailAttempts >= MAX_JAIL_ATTEMPTS;
+
+              return (
+                <div
+                  key={player.id}
+                  className={`p-4 sm:px-5 space-y-3 transition-colors ${
+                    inJail
+                      ? 'bg-amber-50/55 dark:bg-amber-950/20'
+                      : ''
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PlayerAvatar
+                        name={player.name}
+                        color={player.color}
+                        photoUrl={player.photoUrl}
+                        size="md"
+                        isBanker={player.isBanker}
+                      />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
+                          {player.name}
+                          {player.id === room.currentPlayerId ? ' (You)' : ''}
+                        </p>
+                        <p className="text-xs text-slate-400 dark:text-slate-500">
+                          {player.isBanker ? 'Banker' : 'Player'}
+                          {inJail ? (
+                            <span
+                              className={`font-semibold ${
+                                allAttemptsUsed
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {` · In Jail (${jailAttempts}/${MAX_JAIL_ATTEMPTS})`}
+                            </span>
+                          ) : (
+                            ''
+                          )}
+                          {(player.jailFreeCards ?? 0) > 0
+                            ? ` · ${player.jailFreeCards} Escape ${player.jailFreeCards === 1 ? 'Card' : 'Cards'}`
+                            : ''}
+                          {player.isBankrupt ? ' · Bankrupt' : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:flex items-center justify-end gap-2">
+                      <motion.button
+                        whileTap={{ scale: 0.95 }}
+                        type="button"
+                        onClick={() => handlePassGo(player.id)}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-num font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Flag size={14} />
+                        +{formatMoney(passGoAmount, currency)}
+                      </motion.button>
+
+                      <motion.button
+                        whileTap={{ scale: 0.95 }}
+                        type="button"
+                        onClick={() => openManagePlayer(player)}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm inline-flex items-center justify-center transition-colors whitespace-nowrap shrink-0"
+                      >
+                        Manage
+                      </motion.button>
+                    </div>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-2 sm:flex items-center justify-end gap-2">
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    type="button"
-                    onClick={() => handlePassGo(player.id)}
-                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-num font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <Flag size={14} />
-                    +{formatMoney(passGoAmount, currency)}
-                  </motion.button>
+                  {/* Inline Jail 3-Dice Marks & Release Without Fine */}
+                  <AnimatePresence initial={false}>
+                    {inJail && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0, y: -4 }}
+                        animate={{ opacity: 1, height: 'auto', y: 0 }}
+                        exit={{ opacity: 0, height: 0, y: -4 }}
+                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        className="overflow-hidden"
+                      >
+                        <div className="pt-2.5 border-t border-amber-200/70 dark:border-amber-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex flex-col min-[420px]:flex-row min-[420px]:items-center gap-2.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 whitespace-nowrap">
+                              <Dices size={14} className={allAttemptsUsed ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'} />
+                              <span>Dice Tries</span>
+                            </span>
 
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    type="button"
-                    onClick={() => openManagePlayer(player)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm inline-flex items-center justify-center transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Manage
-                  </motion.button>
+                            <div className="flex items-center gap-2" role="group" aria-label={`Jail dice attempts for ${player.name}`}>
+                              {[1, 2, 3].map((mark) => {
+                                const marked = jailAttempts >= mark;
+                                return (
+                                  <motion.button
+                                    key={mark}
+                                    type="button"
+                                    whileTap={{ scale: 0.9 }}
+                                    onClick={() => handleMarkJailAttempt(player, mark)}
+                                    aria-pressed={marked}
+                                    aria-label={`Mark dice attempt ${mark} of 3 for ${player.name}`}
+                                    className={`min-h-[40px] min-w-[44px] px-2.5 rounded-xl border text-xs font-num font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+                                      marked
+                                        ? allAttemptsUsed
+                                          ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                                          : 'bg-amber-500 border-amber-500 text-white shadow-xs'
+                                        : 'bg-white dark:bg-slate-900 border-amber-300/90 dark:border-amber-800 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/40'
+                                    }`}
+                                  >
+                                    {marked ? <Check size={13} strokeWidth={3} /> : null}
+                                    <span>{mark}</span>
+                                  </motion.button>
+                                );
+                              })}
+                            </div>
+
+                            <span
+                              className={`text-[11px] font-semibold font-num ${
+                                allAttemptsUsed
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-amber-700/80 dark:text-amber-300/80'
+                              }`}
+                            >
+                              {allAttemptsUsed
+                                ? `Fine due: ${formatMoney(jailBailFine, currency)}`
+                                : `Bail: ${formatMoney(jailBailFine, currency)}`}
+                            </span>
+                          </div>
+
+                          <motion.button
+                            whileTap={{ scale: 0.95 }}
+                            type="button"
+                            onClick={() => handleToggleJail(player)}
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <Unlock size={14} />
+                            Release (No Fine)
+                          </motion.button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>
@@ -379,7 +530,7 @@ export function BankerTabView() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs"
-              onClick={() => setManagedPlayer(null)}
+              onClick={() => setManagedPlayerId(null)}
               aria-hidden="true"
             />
             <motion.div
@@ -405,6 +556,9 @@ export function BankerTabView() {
                     </h3>
                     <p className="text-xs text-slate-400 dark:text-slate-500">
                       {managedPlayer.isBanker ? 'Banker' : 'Player'}
+                      {managedPlayer.inJail
+                        ? ` · In Jail (${clampJailAttempts(managedPlayer.jailAttempts)}/${MAX_JAIL_ATTEMPTS})`
+                        : ''}
                       {managedPlayer.id === room.currentPlayerId && (
                         <>
                           {' · '}
@@ -418,7 +572,7 @@ export function BankerTabView() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setManagedPlayer(null)}
+                  onClick={() => setManagedPlayerId(null)}
                   className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                   aria-label="Close"
                 >
@@ -437,7 +591,7 @@ export function BankerTabView() {
                       amount: Math.max(0, Number(adjustBalanceInput) || 0),
                     })
                     .catch(() => {});
-                  setManagedPlayer(null);
+                  setManagedPlayerId(null);
                 }}
                 className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800"
               >
@@ -456,7 +610,7 @@ export function BankerTabView() {
                     value={adjustBalanceInput}
                     onChange={(e) => setAdjustBalanceInput(e.target.value)}
                     placeholder="Enter amount"
-                    className="flex-1 min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                    className="flex-1 min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <button
                     type="submit"
@@ -468,36 +622,71 @@ export function BankerTabView() {
                 </div>
               </form>
 
-              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void roomService
-                      .managePlayer({
-                        targetPlayerId: managedPlayer.id,
-                        action: managedPlayer.inJail ? 'release_from_jail' : 'send_to_jail',
-                      })
-                      .catch(() => {});
-                    setManagedPlayer(null);
-                  }}
-                  className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2.5 transition-colors ${
-                    managedPlayer.inJail
-                      ? 'bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200'
-                      : 'bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-900 dark:text-amber-200'
-                  }`}
-                >
-                  {managedPlayer.inJail ? (
-                    <>
-                      <Unlock size={17} />
-                      Release from Jail
-                    </>
-                  ) : (
-                    <>
-                      <Lock size={17} />
-                      Send to Jail
-                    </>
-                  )}
-                </button>
+              <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {managedPlayer.inJail ? (
+                  <div className="rounded-xl border border-amber-200/80 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/25 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                        <Dices size={15} />
+                        Dice Roll Marks
+                      </span>
+                      <span className="font-num text-xs font-semibold text-amber-700 dark:text-amber-300">
+                        Bail: {formatMoney(jailBailFine, currency)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {[1, 2, 3].map((mark) => {
+                        const attempts = clampJailAttempts(managedPlayer.jailAttempts);
+                        const marked = attempts >= mark;
+                        const allUsed = attempts >= MAX_JAIL_ATTEMPTS;
+                        return (
+                          <motion.button
+                            key={mark}
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            onClick={() => handleMarkJailAttempt(managedPlayer, mark)}
+                            aria-pressed={marked}
+                            className={`min-h-[44px] rounded-xl border text-xs font-num font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+                              marked
+                                ? allUsed
+                                  ? 'bg-rose-600 border-rose-600 text-white'
+                                  : 'bg-amber-500 border-amber-500 text-white'
+                                : 'bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/40'
+                            }`}
+                          >
+                            {marked ? <Check size={13} strokeWidth={3} /> : null}
+                            <span>Try {mark}</span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleToggleJail(managedPlayer);
+                        setManagedPlayerId(null);
+                      }}
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Unlock size={16} />
+                      Release from Jail (No Fine)
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleToggleJail(managedPlayer);
+                      setManagedPlayerId(null);
+                    }}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-sm font-semibold inline-flex items-center gap-2.5 transition-colors"
+                  >
+                    <Lock size={17} />
+                    Send to Jail
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -508,7 +697,7 @@ export function BankerTabView() {
                         action: 'grant_jail_free_card',
                       })
                       .catch(() => {});
-                    setManagedPlayer(null);
+                    setManagedPlayerId(null);
                   }}
                   className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center justify-between gap-2.5 transition-colors"
                 >
@@ -532,7 +721,7 @@ export function BankerTabView() {
                         action: 'toggle_bankrupt',
                       })
                       .catch(() => {});
-                    setManagedPlayer(null);
+                    setManagedPlayerId(null);
                   }}
                   className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2.5 transition-colors"
                 >
@@ -559,7 +748,7 @@ export function BankerTabView() {
                           action: 'remove_player',
                         })
                         .catch(() => {});
-                      setManagedPlayer(null);
+                      setManagedPlayerId(null);
                     }}
                     className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-sm font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-2.5 transition-colors"
                   >

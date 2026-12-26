@@ -33,7 +33,7 @@ export function LobbyView({ user }: LobbyViewProps) {
 
   const [hostName, setHostName] = useState(defaultDisplayName);
   const [roomName, setRoomName] = useState('');
-  const [currencySymbol, setCurrencySymbol] = useState('$');
+  const [currencySymbol, setCurrencySymbol] = useState('LKR');
   const [startingCash, setStartingCash] = useState('15000');
   const [passGoAmount, setPassGoAmount] = useState('2000');
   const [unlimitedBank, setUnlimitedBank] = useState(true);
@@ -384,6 +384,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                               value={currencySymbol}
                               onChange={setCurrencySymbol}
                               options={[
+                                { value: 'LKR', label: 'Sri Lankan Rupee', triggerLabel: 'LKR', badge: 'LKR' },
                                 { value: '$', label: 'US Dollar', triggerLabel: 'USD', badge: '$' },
                                 { value: '£', label: 'British Pound', triggerLabel: 'GBP', badge: '£' },
                                 { value: '€', label: 'Euro', triggerLabel: 'EUR', badge: '€' },

@@ -1,9 +1,29 @@
-import { MONOPOLY_BILLS } from '../types/monopoly';
+import {
+  DEFAULT_JAIL_BAIL_FINE,
+  MAX_JAIL_ATTEMPTS,
+  MONOPOLY_BILLS,
+  type RoomSettings,
+} from '../types/monopoly';
 
-export function formatMoney(amount: number, currencySymbol = '$'): string {
+export function getJailBailFine(settings?: Partial<RoomSettings> | null): number {
+  const raw = settings?.jailBailFine;
+  if (raw === undefined || raw === null || !Number.isFinite(Number(raw))) {
+    return DEFAULT_JAIL_BAIL_FINE;
+  }
+  return Math.max(0, Math.min(100000, Math.round(Number(raw))));
+}
+
+export function clampJailAttempts(value: unknown): number {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(MAX_JAIL_ATTEMPTS, Math.round(num)));
+}
+
+export function formatMoney(amount: number, currencySymbol = 'LKR'): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
   const prefix = safe < 0 ? '-' : '';
-  return `${prefix}${currencySymbol}${Math.abs(safe).toLocaleString()}`;
+  const sep = currencySymbol.length > 1 ? ' ' : '';
+  return `${prefix}${currencySymbol}${sep}${Math.abs(safe).toLocaleString()}`;
 }
 
 export function formatTimeShort(timestamp: number): string {

@@ -1,72 +1,196 @@
-import { ArrowRight, Check, HandCoins, Landmark, Plus, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Clock,
+  HandCoins,
+  Landmark,
+  Plus,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setLoanFilter, type LoanFilter } from '../store/slices/loansSlice';
 import type { Loan } from '../types/monopoly';
+import {
+  DEFAULT_LOAN_TERM_ROUNDS,
+  MAX_LOAN_TERM_ROUNDS,
+  MAX_PLAYER_LOAN_RULES_LENGTH,
+  MIN_LOAN_TERM_ROUNDS,
+  calculateDynamicBankLoanQuote,
+  calculatePlayerCreditProfile,
+  getRiskTierLabel,
+  planCollateralSeizure,
+} from '../utils/bankLoanCalculator';
 import { formatMoney, formatTimeShort } from '../utils/format';
 import { ModernSelect, type ModernSelectOption } from './ModernSelect';
+import { PlayerAvatar } from './PlayerAvatar';
 
 const FILTER_OPTIONS: Array<{ id: LoanFilter; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'pending', label: 'Pending' },
   { id: 'active', label: 'Active' },
   { id: 'repaid', label: 'Repaid' },
+  { id: 'defaulted', label: 'Defaulted' },
 ];
+
+const TERM_ROUNDS_OPTIONS = Array.from(
+  { length: MAX_LOAN_TERM_ROUNDS - MIN_LOAN_TERM_ROUNDS + 1 },
+  (_, i) => MIN_LOAN_TERM_ROUNDS + i
+);
 
 export function LoansView() {
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
+  const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const { items, filterStatus } = useAppSelector((s) => s.loans);
-  const currency = room.settings?.currencySymbol || '$';
-  const currentPlayerId = room.currentPlayerId;
+  const currency = room.settings?.currencySymbol || 'LKR';
+  const currentPlayerId = room.currentPlayerId || '';
+  const currentPlayer = room.players.find((p) => p.id === currentPlayerId) || null;
   const isBanker = currentPlayerId === room.bankerId;
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
   const [lenderId, setLenderId] = useState('BANK');
-  const [borrowerId, setBorrowerId] = useState(currentPlayerId || '');
-  const [principalInput, setPrincipalInput] = useState('300');
-  const [interestInput, setInterestInput] = useState('10');
+  const [principalInput, setPrincipalInput] = useState('');
+  const [termRounds, setTermRounds] = useState(DEFAULT_LOAN_TERM_ROUNDS);
+  const [selectedCollateral, setSelectedCollateral] = useState<number[]>([]);
+  const [playerInterestInput, setPlayerInterestInput] = useState('10');
+  const [customTermsInput, setCustomTermsInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
+  const [submittingApply, setSubmittingApply] = useState(false);
+
+  // Per-loan lender terms consent state for pending player loans
+  const [acceptedRulesMap, setAcceptedRulesMap] = useState<Record<string, boolean>>({});
+  // Per-loan inline confirmation when Banker advancing round will trigger default
+  const [confirmSeizeLoanId, setConfirmSeizeLoanId] = useState<string | null>(null);
+  const [advancingLoanId, setAdvancingLoanId] = useState<string | null>(null);
 
   const [repayingLoan, setRepayingLoan] = useState<Loan | null>(null);
   const [repayAmountInput, setRepayAmountInput] = useState('');
+
+  const isBankApplication = lenderId === 'BANK';
+
+  // Live credit profile for the current signed-in applicant
+  const myCreditProfile = useMemo(
+    () =>
+      calculatePlayerCreditProfile({
+        playerId: currentPlayerId,
+        playerBalance: currentPlayer?.balance ?? 0,
+        spaceOverrides,
+        loans: items,
+      }),
+    [currentPlayer?.balance, currentPlayerId, items, spaceOverrides]
+  );
+
+  const selectedCollateralValue = useMemo(() => {
+    const selectedSet = new Set(selectedCollateral);
+    return myCreditProfile.ownedDeeds
+      .filter((d) => selectedSet.has(d.spaceIndex) && !d.isPledgedOnActiveLoan)
+      .reduce((sum, d) => sum + d.totalValue, 0);
+  }, [myCreditProfile.ownedDeeds, selectedCollateral]);
+
+  const parsedPrincipal = Math.max(0, Math.round(Number(principalInput) || 0));
+
+  const bankQuote = useMemo(
+    () =>
+      calculateDynamicBankLoanQuote({
+        principal: parsedPrincipal,
+        termRounds,
+        grossLimit: myCreditProfile.grossLimit,
+        existingBankDebt:
+          myCreditProfile.existingActiveBankDebt + myCreditProfile.pendingBankPrincipal,
+        collateralValue: selectedCollateralValue,
+      }),
+    [
+      myCreditProfile.existingActiveBankDebt,
+      myCreditProfile.grossLimit,
+      myCreditProfile.pendingBankPrincipal,
+      parsedPrincipal,
+      selectedCollateralValue,
+      termRounds,
+    ]
+  );
+
+  const playerInterestPreview = Math.max(
+    0,
+    Math.min(200, Math.round(Number(playerInterestInput) || 0))
+  );
+  const playerTotalDuePreview = Math.round(
+    parsedPrincipal * (1 + playerInterestPreview / 100)
+  );
 
   const filtered = useMemo(() => {
     if (filterStatus === 'all') return items;
     return items.filter((l) => l.status === filterStatus);
   }, [items, filterStatus]);
 
-  const openCreateModal = () => {
+  const openApplyModal = () => {
     setLenderId('BANK');
-    setBorrowerId(currentPlayerId || room.players[0]?.id || '');
-    setPrincipalInput('300');
-    setInterestInput('10');
+    setSelectedCollateral([]);
+    setTermRounds(DEFAULT_LOAN_TERM_ROUNDS);
+    setPlayerInterestInput('10');
+    setCustomTermsInput('');
     setNoteInput('');
-    setCreateOpen(true);
+    const suggested =
+      myCreditProfile.availableCredit > 0
+        ? Math.max(1, Math.round(myCreditProfile.availableCredit * 0.5))
+        : 0;
+    setPrincipalInput(suggested > 0 ? String(suggested) : '');
+    setApplyOpen(true);
+  };
+
+  const toggleCollateralDeed = (spaceIndex: number) => {
+    setSelectedCollateral((prev) =>
+      prev.includes(spaceIndex)
+        ? prev.filter((idx) => idx !== spaceIndex)
+        : [...prev, spaceIndex]
+    );
+  };
+
+  const applyQuickPercent = (ratio: number) => {
+    if (myCreditProfile.availableCredit <= 0) return;
+    const amt = Math.max(1, Math.floor(myCreditProfile.availableCredit * ratio));
+    setPrincipalInput(String(amt));
+  };
+
+  const handleApplySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingApply || !currentPlayerId) return;
+    if (parsedPrincipal <= 0) return;
+    if (isBankApplication && parsedPrincipal > myCreditProfile.availableCredit) return;
+    if (!isBankApplication && !customTermsInput.trim()) return;
+
+    setSubmittingApply(true);
+    try {
+      const ok = await roomService.createLoan({
+        lenderId,
+        principal: parsedPrincipal,
+        ...(isBankApplication
+          ? {
+              termRounds,
+              collateralSpaceIndexes: selectedCollateral,
+            }
+          : {
+              interestPercent: playerInterestPreview,
+              customTerms: customTermsInput.trim(),
+            }),
+        note: noteInput.trim(),
+      });
+      if (ok) {
+        setApplyOpen(false);
+      }
+    } finally {
+      setSubmittingApply(false);
+    }
   };
 
   const openRepayModal = (loan: Loan) => {
     const remaining = Math.max(0, loan.totalDue - loan.amountRepaid);
     setRepayingLoan(loan);
     setRepayAmountInput(String(remaining));
-  };
-
-  const handleCreateLoan = (e: React.FormEvent) => {
-    e.preventDefault();
-    const principal = Math.round(Number(principalInput) || 0);
-    if (principal <= 0 || !borrowerId) return;
-    void roomService
-      .createLoan({
-        lenderId,
-        borrowerId,
-        principal,
-        interestPercent: Math.max(0, Math.round(Number(interestInput) || 0)),
-        note: noteInput.trim(),
-      })
-      .catch(() => {});
-    setCreateOpen(false);
   };
 
   const handleRepaySubmit = (e: React.FormEvent) => {
@@ -83,9 +207,16 @@ export function LoansView() {
     setRepayingLoan(null);
   };
 
-  const principalPreview = Math.max(0, Math.round(Number(principalInput) || 0));
-  const interestPreview = Math.max(0, Math.min(200, Math.round(Number(interestInput) || 0)));
-  const totalDuePreview = Math.round(principalPreview * (1 + interestPreview / 100));
+  const handleAdvanceRound = async (loan: Loan) => {
+    if (advancingLoanId) return;
+    setAdvancingLoanId(loan.id);
+    try {
+      await roomService.advanceBankLoanRound(loan.id);
+    } finally {
+      setAdvancingLoanId(null);
+      setConfirmSeizeLoanId(null);
+    }
+  };
 
   const statusText = (status: Loan['status']) => {
     switch (status) {
@@ -96,75 +227,137 @@ export function LoansView() {
       case 'repaid':
         return <span className="text-blue-600 dark:text-blue-400 font-semibold">Repaid</span>;
       case 'declined':
-        return <span className="text-rose-600 dark:text-rose-400 font-semibold">Declined</span>;
+        return <span className="text-slate-500 dark:text-slate-400 font-semibold">Declined</span>;
+      case 'defaulted':
+        return <span className="text-rose-600 dark:text-rose-400 font-semibold">Defaulted</span>;
     }
   };
 
+  const otherPlayers = room.players.filter((p) => p.id !== currentPlayerId);
+  const canSubmitApply =
+    parsedPrincipal > 0 &&
+    (isBankApplication
+      ? myCreditProfile.availableCredit > 0 &&
+        parsedPrincipal <= myCreditProfile.availableCredit
+      : lenderId !== 'BANK' && customTermsInput.trim().length > 0);
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {FILTER_OPTIONS.map((tab) => (
+      {/* Credit Summary Strip for Current Applicant */}
+      {currentPlayer && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Your Available Bank Credit
+            </p>
+            <p className="font-num tabular-nums text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
+              {formatMoney(myCreditProfile.availableCredit, currency)}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-num tabular-nums">
+              Gross limit {formatMoney(myCreditProfile.grossLimit, currency)}
+              <span aria-hidden="true"> · </span>
+              Active Bank debt {formatMoney(myCreditProfile.existingActiveBankDebt, currency)}
+              {myCreditProfile.pendingBankPrincipal > 0 && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  Pending {formatMoney(myCreditProfile.pendingBankPrincipal, currency)}
+                </>
+              )}
+            </p>
+          </div>
+
+          <motion.button
+            whileTap={{ scale: 0.96 }}
+            type="button"
+            onClick={openApplyModal}
+            className="min-h-[46px] px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus size={17} />
+            Apply for Loan
+          </motion.button>
+        </div>
+      )}
+
+      {/* Filter Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {FILTER_OPTIONS.map((tab) => {
+          const active = filterStatus === tab.id;
+          return (
             <button
               key={tab.id}
               type="button"
               onClick={() => dispatch(setLoanFilter(tab.id))}
               className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                filterStatus === tab.id
+                active
                   ? 'bg-amber-500 text-white'
                   : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {tab.label}
             </button>
-          ))}
-        </div>
-
-        <motion.button
-          whileTap={{ scale: 0.96 }}
-          type="button"
-          onClick={openCreateModal}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus size={17} />
-          New Loan
-        </motion.button>
+          );
+        })}
       </div>
 
       {filtered.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
           <HandCoins size={28} className="mx-auto text-slate-300 dark:text-slate-600" />
           <p className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
-            No loans yet
+            No {filterStatus === 'all' ? '' : `${filterStatus} `}loans yet
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Apply to the Bank for dynamic credit or send a request to another player with your rules.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <AnimatePresence initial={false}>
             {filtered.map((loan) => {
+              const isBankLoan = loan.lenderId === 'BANK';
               const remaining = Math.max(0, loan.totalDue - loan.amountRepaid);
               const pct =
                 loan.totalDue > 0
                   ? Math.min(100, Math.round((loan.amountRepaid / loan.totalDue) * 100))
                   : 100;
-              const isLenderOffer =
-                loan.lenderId !== 'BANK' && loan.createdBy === loan.lenderId;
-              const canRespond =
+              const canApprove =
                 loan.status === 'pending' &&
-                (isLenderOffer
-                  ? currentPlayerId === loan.borrowerId
-                  : loan.lenderId === 'BANK'
-                    ? isBanker
-                    : currentPlayerId === loan.lenderId);
-              const canWithdrawOffer =
+                (isBankLoan ? isBanker : currentPlayerId === loan.lenderId);
+              const canCancel =
                 loan.status === 'pending' &&
-                !canRespond &&
-                (currentPlayerId === loan.borrowerId ||
-                  currentPlayerId === loan.lenderId ||
-                  (loan.lenderId === 'BANK' && isBanker));
+                !canApprove &&
+                currentPlayerId === loan.borrowerId;
               const canRepay =
                 loan.status === 'active' &&
                 (currentPlayerId === loan.borrowerId || isBanker);
+              const canAdvanceRound =
+                loan.status === 'active' &&
+                isBankLoan &&
+                isBanker &&
+                typeof loan.roundsRemaining === 'number' &&
+                loan.roundsRemaining > 0;
+
+              const rulesChecked = Boolean(acceptedRulesMap[loan.id]);
+              const isFinalRound = loan.roundsRemaining === 1;
+              const isConfirmingSeize = confirmSeizeLoanId === loan.id;
+
+              const previewSeizure =
+                isConfirmingSeize && isBankLoan
+                  ? planCollateralSeizure({
+                      remainingDue: remaining,
+                      collateralSpaceIndexes: loan.collateralSpaceIndexes,
+                      ownedDeeds: calculatePlayerCreditProfile({
+                        playerId: loan.borrowerId,
+                        playerBalance: 0,
+                        spaceOverrides,
+                        loans: items,
+                      }).ownedDeeds,
+                    })
+                  : null;
+
+              const shortfallOnDefault =
+                loan.status === 'defaulted'
+                  ? Math.max(0, remaining - (loan.seizedValue ?? 0))
+                  : 0;
 
               return (
                 <motion.article
@@ -177,6 +370,7 @@ export function LoansView() {
                   className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-3">
+                    {/* Header */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <h3 className="flex flex-wrap items-center gap-1.5 font-display font-bold text-base text-slate-900 dark:text-slate-100">
@@ -189,35 +383,122 @@ export function LoansView() {
                           </span>
                           <span className="truncate">{loan.borrowerName}</span>
                         </h3>
-                        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 font-num">
-                          {loan.interestPercent}% interest · {formatTimeShort(loan.createdAt)}
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-num tabular-nums">
+                          {loan.interestPercent}% interest
+                          {loan.riskTier ? ` · ${getRiskTierLabel(loan.riskTier)}` : ''}
+                          {' · '}
+                          {formatTimeShort(loan.createdAt)}
                         </p>
                       </div>
                       <span className="text-xs shrink-0">{statusText(loan.status)}</span>
                     </div>
 
+                    {/* Figures Grid */}
                     <div className="grid grid-cols-3 gap-2 pt-1">
                       <div>
                         <p className="text-[11px] text-slate-400 dark:text-slate-500">Principal</p>
-                        <p className="font-num text-base font-bold text-slate-900 dark:text-slate-100">
+                        <p className="font-num tabular-nums text-base font-bold text-slate-900 dark:text-slate-100">
                           {formatMoney(loan.principal, currency)}
                         </p>
                       </div>
                       <div>
                         <p className="text-[11px] text-slate-400 dark:text-slate-500">Total Due</p>
-                        <p className="font-num text-base font-bold text-slate-900 dark:text-slate-100">
+                        <p className="font-num tabular-nums text-base font-bold text-slate-900 dark:text-slate-100">
                           {formatMoney(loan.totalDue, currency)}
                         </p>
                       </div>
                       <div>
                         <p className="text-[11px] text-slate-400 dark:text-slate-500">Remaining</p>
-                        <p className="font-num text-base font-bold text-amber-600 dark:text-amber-400">
+                        <p
+                          className={`font-num tabular-nums text-base font-bold ${
+                            loan.status === 'defaulted'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
                           {formatMoney(remaining, currency)}
                         </p>
                       </div>
                     </div>
 
-                    {loan.status === 'active' || loan.status === 'repaid' ? (
+                    {/* Bank Loan Round Countdown */}
+                    {isBankLoan && typeof loan.termRounds === 'number' && (
+                      <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                          <Clock size={13} />
+                          <span>Repayment Term</span>
+                        </span>
+                        <span
+                          className={`font-num tabular-nums font-semibold ${
+                            loan.status === 'defaulted'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : loan.status === 'active' && loan.roundsRemaining === 1
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-slate-800 dark:text-slate-200'
+                          }`}
+                        >
+                          {loan.status === 'repaid'
+                            ? `Completed (${loan.termRounds} ${loan.termRounds === 1 ? 'round' : 'rounds'})`
+                            : loan.status === 'defaulted'
+                              ? '0 rounds left · Defaulted'
+                              : `${loan.roundsRemaining ?? loan.termRounds} / ${loan.termRounds} ${(loan.roundsRemaining ?? loan.termRounds) === 1 ? 'round' : 'rounds'} left`}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Bank Pledged Collateral List */}
+                    {isBankLoan &&
+                      Array.isArray(loan.collateralNames) &&
+                      loan.collateralNames.length > 0 && (
+                        <div className="text-xs text-slate-600 dark:text-slate-300">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">
+                            Pledged collateral:{' '}
+                          </span>
+                          <span>{loan.collateralNames.join(', ')}</span>
+                        </div>
+                      )}
+
+                    {/* Defaulted Seizure Summary */}
+                    {loan.status === 'defaulted' && (
+                      <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-900/70 p-3 text-xs space-y-1">
+                        <p className="font-semibold text-rose-800 dark:text-rose-300">
+                          Returned to Bank on default
+                        </p>
+                        <p className="text-rose-700 dark:text-rose-300/90">
+                          {loan.seizedPropertyNames && loan.seizedPropertyNames.length > 0
+                            ? `${loan.seizedPropertyNames.join(', ')} · Value ${formatMoney(loan.seizedValue ?? 0, currency)}`
+                            : 'Borrower held no properties to seize.'}
+                        </p>
+                        {shortfallOnDefault > 0 && (
+                          <p className="font-num tabular-nums text-rose-700 dark:text-rose-400 font-medium">
+                            Unpaid shortfall: {formatMoney(shortfallOnDefault, currency)}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Player Loan Custom Rules Block */}
+                    {!isBankLoan && loan.customTerms && (
+                      <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">
+                            Loan Rules &amp; Terms
+                          </span>
+                          {loan.termsAcceptedByLender && (
+                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                              <ShieldCheck size={12} />
+                              Agreed
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words leading-relaxed">
+                          {loan.customTerms}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Repayment Progress */}
+                    {(loan.status === 'active' || loan.status === 'repaid') && (
                       <div className="space-y-1">
                         <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                           <div
@@ -225,36 +506,65 @@ export function LoansView() {
                             style={{ width: `${pct}%` }}
                           />
                         </div>
-                        <p className="font-num text-xs text-slate-400 dark:text-slate-500">
+                        <p className="font-num tabular-nums text-xs text-slate-500 dark:text-slate-400">
                           {formatMoney(loan.amountRepaid, currency)} repaid ({pct}%)
                         </p>
                       </div>
-                    ) : null}
+                    )}
 
                     {loan.note && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{loan.note}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Note: {loan.note}
+                      </p>
                     )}
                   </div>
 
-                  {(canRespond || canWithdrawOffer || canRepay) && (
-                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                      {canRespond && (
-                        <>
+                  {/* Card Actions */}
+                  {(canApprove || canCancel || canRepay || canAdvanceRound) && (
+                    <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+                      {/* Lender mandatory rules agreement checkbox for pending player loans */}
+                      {canApprove && !isBankLoan && (
+                        <label className="flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={rulesChecked}
+                            onChange={(e) =>
+                              setAcceptedRulesMap((prev) => ({
+                                ...prev,
+                                [loan.id]: e.target.checked,
+                              }))
+                            }
+                            className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
+                            I agree to these loan rules and will disburse{' '}
+                            <span className="font-num tabular-nums font-semibold">
+                              {formatMoney(loan.principal, currency)}
+                            </span>{' '}
+                            to {loan.borrowerName}.
+                          </span>
+                        </label>
+                      )}
+
+                      {canApprove && (
+                        <div className="flex flex-wrap items-center gap-2">
                           <motion.button
                             whileTap={{ scale: 0.97 }}
                             type="button"
+                            disabled={!isBankLoan && !rulesChecked}
                             onClick={() =>
                               void roomService
                                 .respondLoan({
                                   loanId: loan.id,
                                   decision: 'approve',
+                                  acceptedTerms: !isBankLoan ? rulesChecked : undefined,
                                 })
                                 .catch(() => {})
                             }
-                            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+                            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                           >
                             <Check size={15} />
-                            {isLenderOffer ? 'Accept Offer' : 'Approve'}
+                            {isBankLoan ? 'Approve & Disburse' : 'Agree & Approve'}
                           </motion.button>
                           <motion.button
                             whileTap={{ scale: 0.97 }}
@@ -267,18 +577,17 @@ export function LoansView() {
                                 })
                                 .catch(() => {})
                             }
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors"
                           >
                             Decline
                           </motion.button>
-                        </>
+                        </div>
                       )}
 
-                      {canWithdrawOffer && (
+                      {canCancel && (
                         <div className="w-full flex items-center justify-between gap-2">
                           <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">
-                            Waiting for{' '}
-                            {isLenderOffer ? loan.borrowerName : loan.lenderName}
+                            Waiting for {isBankLoan ? 'Banker' : loan.lenderName}
                           </span>
                           <motion.button
                             whileTap={{ scale: 0.97 }}
@@ -291,22 +600,86 @@ export function LoansView() {
                                 })
                                 .catch(() => {})
                             }
-                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold"
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
                           >
-                            Cancel
+                            Cancel Application
                           </motion.button>
                         </div>
                       )}
 
-                      {canRepay && (
-                        <motion.button
-                          whileTap={{ scale: 0.97 }}
-                          type="button"
-                          onClick={() => openRepayModal(loan)}
-                          className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold"
-                        >
-                          Repay Loan
-                        </motion.button>
+                      {/* Inline final-round seizure warning before Banker confirms */}
+                      {isConfirmingSeize && previewSeizure && (
+                        <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/70 p-3 space-y-2 text-xs">
+                          <div className="flex items-start gap-2 text-rose-800 dark:text-rose-200 font-medium">
+                            <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                            <span>
+                              Advancing to 0 rounds will default this loan and seize:{' '}
+                              {previewSeizure.seizedDeeds.length > 0
+                                ? `${previewSeizure.seizedDeeds.map((d) => d.propertyName).join(', ')} (${formatMoney(previewSeizure.seizedTotal, currency)})`
+                                : 'no properties (borrower owns none)'}
+                              .
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={advancingLoanId === loan.id}
+                              onClick={() => void handleAdvanceRound(loan)}
+                              className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-60 transition-colors"
+                            >
+                              {advancingLoanId === loan.id
+                                ? 'Seizing...'
+                                : 'Confirm Default & Seize'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmSeizeLoanId(null)}
+                              className="min-h-[40px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold transition-colors"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {(canRepay || canAdvanceRound) && !isConfirmingSeize && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {canRepay && (
+                            <motion.button
+                              whileTap={{ scale: 0.97 }}
+                              type="button"
+                              onClick={() => openRepayModal(loan)}
+                              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition-colors"
+                            >
+                              Repay Loan
+                            </motion.button>
+                          )}
+                          {canAdvanceRound && (
+                            <motion.button
+                              whileTap={{ scale: 0.97 }}
+                              type="button"
+                              disabled={advancingLoanId === loan.id}
+                              onClick={() => {
+                                if (isFinalRound) {
+                                  setConfirmSeizeLoanId(loan.id);
+                                } else {
+                                  void handleAdvanceRound(loan);
+                                }
+                              }}
+                              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-60 ${
+                                isFinalRound
+                                  ? 'bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                                  : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200'
+                              }`}
+                            >
+                              {advancingLoanId === loan.id
+                                ? 'Advancing...'
+                                : isFinalRound
+                                  ? 'Advance Round (Default)'
+                                  : 'Advance Round'}
+                            </motion.button>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -317,8 +690,9 @@ export function LoansView() {
         </div>
       )}
 
+      {/* Apply for Loan Modal (Always Borrower-Initiated) */}
       <AnimatePresence>
-        {createOpen && (
+        {applyOpen && (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
             <motion.div
               initial={{ opacity: 0 }}
@@ -326,7 +700,7 @@ export function LoansView() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs"
-              onClick={() => setCreateOpen(false)}
+              onClick={() => setApplyOpen(false)}
               aria-hidden="true"
             />
             <motion.form
@@ -334,17 +708,22 @@ export function LoansView() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 24, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              onSubmit={handleCreateLoan}
-              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:pb-5 pb-safe space-y-4 max-h-[90vh] overflow-y-auto"
+              onSubmit={(e) => void handleApplySubmit(e)}
+              className="relative z-10 w-full sm:max-w-lg bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:pb-5 pb-safe space-y-4 max-h-[92vh] overflow-y-auto"
             >
               <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between">
-                <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
-                  New Loan
-                </h3>
+                <div>
+                  <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
+                    Apply for Loan
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Sent as pending until approved by the lender.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setCreateOpen(false)}
+                  onClick={() => setApplyOpen(false)}
                   className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                   aria-label="Close"
                 >
@@ -352,79 +731,71 @@ export function LoansView() {
                 </button>
               </div>
 
+              {/* Applicant (Locked to current user) & Apply To */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                    Applicant (You)
+                  </p>
+                  <div className="min-h-[48px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center gap-2.5">
+                    {currentPlayer && (
+                      <PlayerAvatar
+                        name={currentPlayer.name}
+                        color={currentPlayer.color}
+                        photoUrl={currentPlayer.photoUrl}
+                        size="sm"
+                        isBanker={currentPlayer.isBanker}
+                      />
+                    )}
+                    <div className="min-w-0 leading-tight">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {currentPlayer?.name || 'You'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                        {currentPlayer?.isBanker ? 'Banker' : 'Player'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
                 <div>
                   <label
                     className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                    htmlFor="loan-lender"
+                    htmlFor="loan-apply-to"
                   >
-                    Lender
+                    Apply To
                   </label>
                   <ModernSelect
-                    id="loan-lender"
+                    id="loan-apply-to"
                     accent="amber"
                     sheetTitle="Select Lender"
                     value={lenderId}
                     onChange={(nextLender) => {
                       setLenderId(nextLender);
-                      if (!isBanker && nextLender !== currentPlayerId) {
-                        setBorrowerId(currentPlayerId || '');
-                      } else if (nextLender === borrowerId) {
-                        const fallback = room.players.find((p) => p.id !== nextLender);
-                        if (fallback) setBorrowerId(fallback.id);
+                      if (nextLender === 'BANK') {
+                        const suggested =
+                          myCreditProfile.availableCredit > 0
+                            ? Math.max(1, Math.round(myCreditProfile.availableCredit * 0.5))
+                            : 0;
+                        setPrincipalInput(suggested > 0 ? String(suggested) : '');
                       }
                     }}
                     options={[
                       {
                         value: 'BANK',
-                        label: 'Bank',
-                        sublabel: 'Table Vault',
+                        label: 'Central Bank',
+                        sublabel: 'Dynamic rate · 1–6 rounds',
                         icon: (
                           <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
                             <Landmark size={14} />
                           </span>
                         ),
                       },
-                      ...room.players
-                        .filter((p) => p.id !== borrowerId)
-                        .map(
-                          (p): ModernSelectOption => ({
-                            value: p.id,
-                            label: p.name,
-                            sublabel: p.isBanker ? 'Banker' : 'Player',
-                            avatar: {
-                              name: p.name,
-                              color: p.color,
-                              photoUrl: p.photoUrl,
-                              isBanker: p.isBanker,
-                            },
-                          })
-                        ),
-                    ]}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                    htmlFor="loan-borrower"
-                  >
-                    Borrower
-                  </label>
-                  <ModernSelect
-                    id="loan-borrower"
-                    accent="amber"
-                    sheetTitle="Select Borrower"
-                    value={borrowerId}
-                    onChange={setBorrowerId}
-                    disabled={!isBanker && lenderId !== currentPlayerId}
-                    options={room.players
-                      .filter((p) => p.id !== lenderId)
-                      .map(
+                      ...otherPlayers.map(
                         (p): ModernSelectOption => ({
                           value: p.id,
                           label: p.name,
-                          sublabel: p.isBanker ? 'Banker' : 'Player',
+                          sublabel: p.isBanker ? 'Banker · Custom rules' : 'Player · Custom rules',
                           avatar: {
                             name: p.name,
                             color: p.color,
@@ -432,81 +803,326 @@ export function LoansView() {
                             isBanker: p.isBanker,
                           },
                         })
+                      ),
+                    ]}
+                  />
+                </div>
+              </div>
+
+              {isBankApplication ? (
+                /* ===== DYNAMIC BANK LOAN FORM ===== */
+                <div className="space-y-4">
+                  {/* Live Eligibility Formula Breakdown */}
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3.5 space-y-2">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Max Eligible Credit
+                      </span>
+                      <span className="font-num tabular-nums text-lg font-bold text-emerald-700 dark:text-emerald-400">
+                        {formatMoney(myCreditProfile.availableCredit, currency)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-[11px] font-num tabular-nums text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/70 dark:border-slate-700/70">
+                      <div>
+                        <p>60% Deeds</p>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200">
+                          {formatMoney(myCreditProfile.weightedPropertyEquity, currency)}
+                        </p>
+                      </div>
+                      <div>
+                        <p>50% Bldgs</p>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200">
+                          {formatMoney(myCreditProfile.weightedBuildingValue, currency)}
+                        </p>
+                      </div>
+                      <div>
+                        <p>20% Cash</p>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200">
+                          {formatMoney(myCreditProfile.weightedCash, currency)}
+                        </p>
+                      </div>
+                    </div>
+                    {(myCreditProfile.existingActiveBankDebt > 0 ||
+                      myCreditProfile.pendingBankPrincipal > 0) && (
+                      <p className="text-[11px] font-num tabular-nums text-amber-700 dark:text-amber-400">
+                        Less active Bank debt{' '}
+                        {formatMoney(myCreditProfile.existingActiveBankDebt, currency)}
+                        {myCreditProfile.pendingBankPrincipal > 0
+                          ? ` & pending ${formatMoney(myCreditProfile.pendingBankPrincipal, currency)}`
+                          : ''}
+                      </p>
+                    )}
+                  </div>
+
+                  {myCreditProfile.availableCredit <= 0 ? (
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 p-3.5 text-xs text-rose-700 dark:text-rose-300">
+                      You have no remaining Bank borrowing capacity. Repay active Bank loans or acquire more cash/properties first.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Loan Amount + Quick % Chips */}
+                      <div className="space-y-2">
+                        <label
+                          className="block text-xs font-semibold text-slate-500 dark:text-slate-400"
+                          htmlFor="bank-loan-amount"
+                        >
+                          Loan Amount ({currency})
+                        </label>
+                        <input
+                          id="bank-loan-amount"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={myCreditProfile.availableCredit}
+                          value={principalInput}
+                          onChange={(e) => setPrincipalInput(e.target.value)}
+                          placeholder="Enter amount"
+                          className="w-full min-h-[48px] px-3.5 py-2 text-xl font-num tabular-nums font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
+                          required
+                        />
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[
+                            { label: '25%', ratio: 0.25 },
+                            { label: '50%', ratio: 0.5 },
+                            { label: '75%', ratio: 0.75 },
+                            { label: 'Max', ratio: 1 },
+                          ].map((chip) => (
+                            <button
+                              key={chip.label}
+                              type="button"
+                              onClick={() => applyQuickPercent(chip.ratio)}
+                              className="min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                        </div>
+                        {parsedPrincipal > myCreditProfile.availableCredit && (
+                          <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                            Amount cannot exceed {formatMoney(myCreditProfile.availableCredit, currency)}.
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Round Term Selector (1 - 6 rounds) */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">
+                            Repayment Term (Rounds)
+                          </span>
+                          <span className="font-num tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
+                            {termRounds} {termRounds === 1 ? 'round' : 'rounds'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-6 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                          {TERM_ROUNDS_OPTIONS.map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => setTermRounds(r)}
+                              className={`min-h-[40px] rounded-lg font-num tabular-nums text-sm font-bold transition-colors ${
+                                termRounds === r
+                                  ? 'bg-amber-500 text-white shadow-xs'
+                                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                            >
+                              {r}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Optional Pledged Collateral */}
+                      {myCreditProfile.ownedDeeds.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-slate-500 dark:text-slate-400">
+                              Pledged Collateral (Optional)
+                            </span>
+                            <span
+                              className={`font-num tabular-nums font-medium ${
+                                bankQuote.collateralDiscount > 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {bankQuote.coveragePercent}% covered
+                              {bankQuote.collateralDiscount > 0 ? ' · -2% rate' : ''}
+                            </span>
+                          </div>
+                          <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40">
+                            {myCreditProfile.ownedDeeds.map((deed) => {
+                              const checked = selectedCollateral.includes(deed.spaceIndex);
+                              return (
+                                <label
+                                  key={deed.spaceIndex}
+                                  className={`flex items-center justify-between gap-3 px-3 min-h-[44px] text-xs ${
+                                    deed.isPledgedOnActiveLoan
+                                      ? 'opacity-50 cursor-not-allowed'
+                                      : 'cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/80'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      disabled={deed.isPledgedOnActiveLoan}
+                                      checked={checked}
+                                      onChange={() => toggleCollateralDeed(deed.spaceIndex)}
+                                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-amber-500 focus:ring-amber-500"
+                                    />
+                                    <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                                      {deed.propertyName}
+                                      {deed.isMortgaged ? ' (Mortgaged)' : ''}
+                                      {deed.isPledgedOnActiveLoan ? ' · Pledged' : ''}
+                                    </span>
+                                  </span>
+                                  <span className="font-num tabular-nums font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                                    {formatMoney(deed.totalValue, currency)}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                            If unpaid when rounds reach 0, pledged deeds return to the Bank first, then highest-value deeds.
+                          </p>
+                        </div>
                       )}
-                  />
-                </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                    htmlFor="loan-principal"
-                  >
-                    Amount ({currency})
-                  </label>
-                  <input
-                    id="loan-principal"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    value={principalInput}
-                    onChange={(e) => setPrincipalInput(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
-                    required
-                  />
+                      {/* Live Dynamic Quote Summary */}
+                      <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 p-3.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs text-amber-900 dark:text-amber-200">
+                          <span className="font-medium">
+                            {bankQuote.riskTierLabel} · {bankQuote.interestPercent}% interest
+                          </span>
+                          <span className="font-num tabular-nums">
+                            Base {bankQuote.baseRate}% + Risk {bankQuote.riskSurcharge}% + Term{' '}
+                            {bankQuote.roundSurcharge}%
+                            {bankQuote.collateralDiscount > 0
+                              ? ` - Collateral ${bankQuote.collateralDiscount}%`
+                              : ''}
+                          </span>
+                        </div>
+                        <div className="flex items-baseline justify-between pt-1">
+                          <span className="text-sm font-medium text-amber-950 dark:text-amber-100">
+                            Total Due in {bankQuote.termRounds}{' '}
+                            {bankQuote.termRounds === 1 ? 'Round' : 'Rounds'}
+                          </span>
+                          <span className="font-num tabular-nums text-lg font-bold text-amber-700 dark:text-amber-300">
+                            {formatMoney(bankQuote.totalDue, currency)}
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
+              ) : (
+                /* ===== PLAYER-TO-PLAYER LOAN FORM ===== */
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                        htmlFor="player-loan-principal"
+                      >
+                        Amount ({currency})
+                      </label>
+                      <input
+                        id="player-loan-principal"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={principalInput}
+                        onChange={(e) => setPrincipalInput(e.target.value)}
+                        placeholder="Enter amount"
+                        className="w-full min-h-[46px] px-3.5 py-2 text-lg font-num tabular-nums font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
+                        required
+                      />
+                    </div>
 
-                <div>
-                  <label
-                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                    htmlFor="loan-interest"
-                  >
-                    Interest (%)
-                  </label>
-                  <input
-                    id="loan-interest"
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={200}
-                    value={interestInput}
-                    onChange={(e) => setInterestInput(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
-                  />
+                    <div>
+                      <label
+                        className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                        htmlFor="player-loan-interest"
+                      >
+                        Interest (%)
+                      </label>
+                      <input
+                        id="player-loan-interest"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={200}
+                        value={playerInterestInput}
+                        onChange={(e) => setPlayerInterestInput(e.target.value)}
+                        className="w-full min-h-[46px] px-3.5 py-2 text-lg font-num tabular-nums font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <label
+                        className="font-semibold text-slate-500 dark:text-slate-400"
+                        htmlFor="player-loan-rules"
+                      >
+                        Loan Rules &amp; Terms (Required)
+                      </label>
+                      <span className="font-num tabular-nums text-slate-400 dark:text-slate-500">
+                        {customTermsInput.length}/{MAX_PLAYER_LOAN_RULES_LENGTH}
+                      </span>
+                    </div>
+                    <textarea
+                      id="player-loan-rules"
+                      rows={3}
+                      required
+                      maxLength={MAX_PLAYER_LOAN_RULES_LENGTH}
+                      value={customTermsInput}
+                      onChange={(e) => setCustomTermsInput(e.target.value)}
+                      placeholder="Type agreed rules (e.g., repay after 4 turns, free pass on Park Lane, or penalty if late)..."
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500 resize-none"
+                    />
+                    <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                      The lending player must review and agree to these rules before approving.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 px-3.5 py-2.5 flex items-center justify-between text-sm">
+                    <span className="text-amber-900 dark:text-amber-200 font-medium">Total Due</span>
+                    <span className="font-num tabular-nums text-base font-bold text-amber-700 dark:text-amber-300">
+                      {formatMoney(playerTotalDuePreview, currency)}
+                    </span>
+                  </div>
                 </div>
-              </div>
-
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 px-3.5 py-2.5 flex items-center justify-between text-sm">
-                <span className="text-amber-900 dark:text-amber-200 font-medium">Total Due</span>
-                <span className="font-num text-base font-bold text-amber-700 dark:text-amber-300">
-                  {formatMoney(totalDuePreview, currency)}
-                </span>
-              </div>
+              )}
 
               <input
                 id="loan-note"
                 type="text"
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
-                placeholder="Note (optional)"
-                maxLength={80}
-                className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
+                placeholder="Short note (optional)"
+                maxLength={120}
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
               />
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-base transition-colors"
+                disabled={!canSubmitApply || submittingApply}
+                className="w-full min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-base transition-colors"
               >
-                {(lenderId === 'BANK' && isBanker) || lenderId === currentPlayerId
-                  ? 'Issue Loan'
-                  : 'Request Loan'}
+                {submittingApply
+                  ? 'Submitting...'
+                  : isBankApplication
+                    ? 'Submit Bank Loan Application'
+                    : 'Send Loan Request for Agreement'}
               </button>
             </motion.form>
           </div>
         )}
       </AnimatePresence>
 
+      {/* Repay Modal */}
       <AnimatePresence>
         {repayingLoan && (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
@@ -544,7 +1160,7 @@ export function LoansView() {
 
               <p className="text-sm text-slate-500 dark:text-slate-400">
                 Remaining:{' '}
-                <span className="font-num font-bold text-slate-900 dark:text-slate-100">
+                <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
                   {formatMoney(repayingLoan.totalDue - repayingLoan.amountRepaid, currency)}
                 </span>
               </p>
@@ -558,7 +1174,7 @@ export function LoansView() {
                   max={repayingLoan.totalDue - repayingLoan.amountRepaid}
                   value={repayAmountInput}
                   onChange={(e) => setRepayAmountInput(e.target.value)}
-                  className="w-full min-h-[50px] px-4 py-2 text-2xl font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                  className="w-full min-h-[50px] px-4 py-2 text-2xl font-num tabular-nums font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                   required
                 />
                 <div className="grid grid-cols-2 gap-2 mt-2">

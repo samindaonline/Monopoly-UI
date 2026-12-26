@@ -4,6 +4,7 @@ import {
   Building2,
   Check,
   Eye,
+  Gavel,
   Home,
   Layers,
   RotateCcw,
@@ -18,10 +19,12 @@ import {
   BANK_TOTAL_HOTELS,
   BANK_TOTAL_HOUSES,
   COLOR_GROUP_META,
+  COLOR_GROUP_SORT_ORDER,
   MONOPOLY_GLOBAL_SPACES,
   doesOwnerHoldFullColorGroup,
   getBankBuildingSupply,
   getCurrentDeedRent,
+  getUnmortgageCost,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
@@ -58,10 +61,14 @@ const GROUP_FILTER_OPTIONS: Array<{ id: 'all' | PropertyColorGroup; label: strin
 export function BankDeedStack() {
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const boardState = useAppSelector((s) => s.board.gameState);
   const transactions = useAppSelector((s) => s.transactions.items);
 
-  const currency = room.settings?.currencySymbol || '$';
+  const currency = room.settings?.currencySymbol || 'LKR';
   const boardEnabled = room.boardEnabled;
+  const hasActiveAuction = Boolean(
+    boardState?.turnPhase === 'auction_active' && boardState.activeAuction
+  );
   const currentPlayer =
     room.players.find((p) => p.id === room.currentPlayerId) || null;
   const isBanker = Boolean(currentPlayer?.isBanker);
@@ -82,6 +89,11 @@ export function BankDeedStack() {
   const [updatingBuilding, setUpdatingBuilding] = useState(false);
   const [transferTargetId, setTransferTargetId] = useState<string>('');
 
+  const [auctionEntry, setAuctionEntry] = useState<ResolvedDeedEntry | null>(null);
+  const [auctionDurationSec, setAuctionDurationSec] = useState<number>(25);
+  const [auctionStartingBid, setAuctionStartingBid] = useState<string>('');
+  const [startingAuction, setStartingAuction] = useState(false);
+
   const [inspectSpaceIndex, setInspectSpaceIndex] = useState<number | null>(null);
 
   const allDeeds = useMemo<ResolvedDeedEntry[]>(() => {
@@ -93,7 +105,12 @@ export function BankDeedStack() {
         list.push({ space, deed });
       }
     }
-    return list;
+    return list.sort((a, b) => {
+      const ga = COLOR_GROUP_SORT_ORDER.indexOf(a.deed.colorGroup);
+      const gb = COLOR_GROUP_SORT_ORDER.indexOf(b.deed.colorGroup);
+      if (ga !== gb) return ga - gb;
+      return a.space.index - b.space.index;
+    });
   }, [spaceOverrides]);
 
   const ownedGroupCountByOwner = useMemo(() => {
@@ -153,13 +170,42 @@ export function BankDeedStack() {
       if (stackTab === 'issued' && deed.ownershipStatus === 'unowned') return false;
       if (groupFilter !== 'all' && deed.colorGroup !== groupFilter) return false;
       if (!q) return true;
+      const groupHeading =
+        deed.colorGroup === 'railroad'
+          ? 'airports'
+          : deed.colorGroup === 'utility'
+            ? 'utilities'
+            : COLOR_GROUP_META[deed.colorGroup].label.toLowerCase();
       return (
         deed.propertyName.toLowerCase().includes(q) ||
+        COLOR_GROUP_META[deed.colorGroup].label.toLowerCase().includes(q) ||
+        groupHeading.includes(q) ||
+        deed.colorGroup.toLowerCase().includes(q) ||
         (space.subtitle || '').toLowerCase().includes(q) ||
         (deed.ownerName || '').toLowerCase().includes(q)
       );
     });
   }, [allDeeds, stackTab, groupFilter, searchQuery]);
+
+  const groupedFilteredDeeds = useMemo(() => {
+    const buckets = new Map<PropertyColorGroup, ResolvedDeedEntry[]>();
+    for (const entry of filteredDeeds) {
+      const list = buckets.get(entry.deed.colorGroup) || [];
+      list.push(entry);
+      buckets.set(entry.deed.colorGroup, list);
+    }
+    return COLOR_GROUP_SORT_ORDER.filter((g) => buckets.has(g)).map((group) => ({
+      group,
+      label:
+        group === 'railroad'
+          ? 'Airports'
+          : group === 'utility'
+            ? 'Utilities'
+            : COLOR_GROUP_META[group].label,
+      hex: COLOR_GROUP_META[group].hex,
+      entries: buckets.get(group)!,
+    }));
+  }, [filteredDeeds]);
 
   const openSendModal = (entry: ResolvedDeedEntry, preferredPlayerId?: string) => {
     const defaultRecipient =
@@ -190,6 +236,32 @@ export function BankDeedStack() {
       }
     } finally {
       setSendingDeed(false);
+    }
+  };
+
+  const openAuctionModal = (entry: ResolvedDeedEntry) => {
+    const defaultStart = entry.deed.purchasePrice >= 500 ? 50 : 10;
+    setAuctionEntry(entry);
+    setAuctionDurationSec(25);
+    setAuctionStartingBid(String(defaultStart));
+  };
+
+  const handleConfirmStartAuction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!auctionEntry || startingAuction || hasActiveAuction) return;
+    setStartingAuction(true);
+    try {
+      const parsedStart = Math.round(Number(auctionStartingBid) || 0);
+      const ok = await roomService.startBankDeedAuction({
+        spaceIndex: auctionEntry.space.index,
+        durationSeconds: auctionDurationSec,
+        startingBid: parsedStart >= 1 ? parsedStart : undefined,
+      });
+      if (ok) {
+        setAuctionEntry(null);
+      }
+    } finally {
+      setStartingAuction(false);
     }
   };
 
@@ -409,9 +481,28 @@ export function BankDeedStack() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-            {filteredDeeds.map(({ space, deed }) => {
-              const groupMeta = COLOR_GROUP_META[deed.colorGroup];
+          <div className="space-y-6">
+            {groupedFilteredDeeds.map((section) => (
+              <div key={section.group} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-3 h-3 rounded-sm shrink-0 ring-1 ring-black/10 dark:ring-white/15"
+                      style={{ backgroundColor: section.hex }}
+                      aria-hidden="true"
+                    />
+                    <h3 className="font-display font-bold text-xs sm:text-sm text-slate-800 dark:text-slate-100 truncate">
+                      {section.label}
+                    </h3>
+                  </div>
+                  <span className="font-num tabular-nums text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0">
+                    {section.entries.length} {section.entries.length === 1 ? 'deed' : 'deeds'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                  {section.entries.map(({ space, deed }) => {
+                    const groupMeta = COLOR_GROUP_META[deed.colorGroup];
               const isOwned = deed.ownershipStatus !== 'unowned';
               const ownerPlayer = deed.ownerId
                 ? room.players.find((p) => p.id === deed.ownerId) || null
@@ -540,15 +631,32 @@ export function BankDeedStack() {
                   {/* Card Footer Actions */}
                   <div className="px-3.5 pb-3.5 flex items-center gap-2">
                     {!isOwned ? (
-                      <motion.button
-                        whileTap={{ scale: 0.97 }}
-                        type="button"
-                        onClick={() => openSendModal({ space, deed })}
-                        className="flex-1 min-h-[38px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Send size={13} />
-                        Send to Player
-                      </motion.button>
+                      <>
+                        <motion.button
+                          whileTap={{ scale: 0.97 }}
+                          type="button"
+                          onClick={() => openSendModal({ space, deed })}
+                          className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <Send size={13} />
+                          Send
+                        </motion.button>
+                        <motion.button
+                          whileTap={{ scale: 0.97 }}
+                          type="button"
+                          disabled={hasActiveAuction}
+                          onClick={() => openAuctionModal({ space, deed })}
+                          title={
+                            hasActiveAuction
+                              ? 'Wait for the current live auction to finish'
+                              : `Start a live auction for ${deed.propertyName}`
+                          }
+                          className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <Gavel size={13} />
+                          Auction
+                        </motion.button>
+                      </>
                     ) : (
                       <motion.button
                         whileTap={{ scale: 0.97 }}
@@ -580,6 +688,9 @@ export function BankDeedStack() {
                 </div>
               );
             })}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -1033,24 +1144,49 @@ export function BankDeedStack() {
                 })()}
 
                 <div className="space-y-2">
+                  {activeManageEntry.deed.ownershipStatus === 'mortgaged' && (
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer px-1">
+                      <input
+                        type="checkbox"
+                        checked={chargeForBuilding}
+                        onChange={(e) => setChargeForBuilding(e.target.checked)}
+                        className="accent-emerald-600 rounded"
+                      />
+                      <span className="font-num tabular-nums">
+                        Charge owner{' '}
+                        {formatMoney(
+                          getUnmortgageCost(activeManageEntry.deed.mortgageValue),
+                          currency
+                        )}{' '}
+                        (incl. 10% interest)
+                      </span>
+                    </label>
+                  )}
                   <button
                     type="button"
                     disabled={updatingBuilding}
-                    onClick={() =>
+                    onClick={() => {
+                      const isUnmortgaging =
+                        activeManageEntry.deed.ownershipStatus === 'mortgaged';
+                      const unmortgageCost = getUnmortgageCost(
+                        activeManageEntry.deed.mortgageValue
+                      );
                       void handleBuildingChange({
                         entry: activeManageEntry,
                         houses: activeManageEntry.deed.houses,
                         hasHotel: activeManageEntry.deed.hasHotel,
-                        ownershipStatus:
-                          activeManageEntry.deed.ownershipStatus === 'mortgaged'
-                            ? 'owned'
-                            : 'mortgaged',
-                      })
-                    }
+                        ownershipStatus: isUnmortgaging ? 'owned' : 'mortgaged',
+                        chargeAmount:
+                          isUnmortgaging && chargeForBuilding ? unmortgageCost : 0,
+                        paymentNote: isUnmortgaging
+                          ? `Unmortgaged ${activeManageEntry.deed.propertyName} (incl. 10% interest)`
+                          : undefined,
+                      });
+                    }}
                     className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 transition-colors"
                   >
                     {activeManageEntry.deed.ownershipStatus === 'mortgaged'
-                      ? 'Unmortgage Property'
+                      ? `Unmortgage Property (+10% interest · ${formatMoney(getUnmortgageCost(activeManageEntry.deed.mortgageValue), currency)})`
                       : 'Mark as Mortgaged'}
                   </button>
 
@@ -1065,6 +1201,143 @@ export function BankDeedStack() {
                   </button>
                 </div>
               </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Start Live Bank Auction Modal */}
+      <AnimatePresence>
+        {auctionEntry && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Auction ${auctionEntry.deed.propertyName}`}
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => !startingAuction && setAuctionEntry(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.97 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            >
+              <div
+                style={{
+                  backgroundColor: COLOR_GROUP_META[auctionEntry.deed.colorGroup].hex,
+                  color: COLOR_GROUP_META[auctionEntry.deed.colorGroup].headerText,
+                }}
+                className="px-5 py-4 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-11 h-11 rounded-xl bg-white/95 inline-flex items-center justify-center shrink-0">
+                    <BoardSpaceIllustration space={auctionEntry.space} size={30} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-wider opacity-85">
+                      Live Bank Auction
+                    </p>
+                    <h3 className="font-display font-bold text-base sm:text-lg truncate">
+                      {auctionEntry.deed.propertyName}
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={startingAuction}
+                  onClick={() => setAuctionEntry(null)}
+                  className="min-w-[36px] min-h-[36px] rounded-lg bg-black/15 hover:bg-black/25 inline-flex items-center justify-center transition-colors shrink-0"
+                  aria-label="Close auction setup"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleConfirmStartAuction} className="p-5 space-y-4 overflow-y-auto">
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-amber-900 dark:text-amber-200 font-medium">
+                    Face Value
+                  </span>
+                  <span className="font-num font-bold text-amber-950 dark:text-amber-100 tabular-nums">
+                    {formatDeedPrice(auctionEntry.deed, auctionEntry.deed.purchasePrice)}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
+                    Auction Timer
+                  </label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[15, 25, 45, 60].map((sec) => {
+                      const active = auctionDurationSec === sec;
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setAuctionDurationSec(sec)}
+                          className={`min-h-[42px] rounded-xl border text-xs font-num font-bold transition-colors ${
+                            active
+                              ? 'border-amber-500 bg-amber-500 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-amber-400'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="bank-auction-start-bid"
+                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Opening Bid ({currency})
+                  </label>
+                  <input
+                    id="bank-auction-start-bid"
+                    type="number"
+                    min={1}
+                    max={100000000}
+                    step={1}
+                    value={auctionStartingBid}
+                    onChange={(e) => setAuctionStartingBid(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-num font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    required
+                  />
+                  <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    All seated players will immediately receive the live bidding window on their screen.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={startingAuction}
+                    onClick={() => setAuctionEntry(null)}
+                    className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <motion.button
+                    whileTap={{ scale: 0.97 }}
+                    type="submit"
+                    disabled={startingAuction || hasActiveAuction}
+                    className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Gavel size={15} />
+                    {startingAuction ? 'Opening...' : 'Start Auction'}
+                  </motion.button>
+                </div>
+              </form>
             </motion.div>
           </div>
         )}

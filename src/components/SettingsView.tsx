@@ -1,6 +1,7 @@
 import {
   Check,
   Edit3,
+  HandCoins,
   Landmark,
   Layers,
   LayoutGrid,
@@ -27,7 +28,7 @@ import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView, setTheme, toggleSoundEnabled } from '../store/slices/uiSlice';
 import type { PropertyColorGroup } from '../types/monopoly';
-import { formatMoney } from '../utils/format';
+import { formatMoney, getJailBailFine } from '../utils/format';
 import { playSoundToggleConfirm } from '../utils/soundEffects';
 import { CardDeckManagerModal } from './BoardCardModal';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
@@ -62,15 +63,17 @@ export function SettingsView() {
   const isBanker = Boolean(currentPlayer?.isBanker);
 
   const [tableName, setTableName] = useState(room.settings?.name || '');
-  const [currencySymbol, setCurrencySymbol] = useState(room.settings?.currencySymbol || '$');
+  const [currencySymbol, setCurrencySymbol] = useState(room.settings?.currencySymbol || 'LKR');
   const [passGoAmount, setPassGoAmount] = useState(String(room.settings?.passGoAmount ?? 2000));
   const [startingCash, setStartingCash] = useState(String(room.settings?.startingCash ?? 15000));
+  const [jailBailFine, setJailBailFine] = useState(String(getJailBailFine(room.settings)));
   const [unlimitedBank, setUnlimitedBank] = useState(room.settings?.unlimitedBank ?? true);
   const [bankBalance, setBankBalance] = useState(String(room.bankBalance ?? 205800));
 
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [togglingBoard, setTogglingBoard] = useState(false);
+  const [togglingLoans, setTogglingLoans] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -82,9 +85,10 @@ export function SettingsView() {
 
   useEffect(() => {
     setTableName(room.settings?.name || '');
-    setCurrencySymbol(room.settings?.currencySymbol || '$');
+    setCurrencySymbol(room.settings?.currencySymbol || 'LKR');
     setPassGoAmount(String(room.settings?.passGoAmount ?? 2000));
     setStartingCash(String(room.settings?.startingCash ?? 15000));
+    setJailBailFine(String(getJailBailFine(room.settings)));
     setUnlimitedBank(room.settings?.unlimitedBank ?? true);
     setBankBalance(String(room.bankBalance ?? 205800));
   }, [
@@ -92,6 +96,7 @@ export function SettingsView() {
     room.settings?.currencySymbol,
     room.settings?.passGoAmount,
     room.settings?.startingCash,
+    room.settings?.jailBailFine,
     room.settings?.unlimitedBank,
     room.bankBalance,
   ]);
@@ -115,6 +120,7 @@ export function SettingsView() {
         currencySymbol,
         passGoAmount: Math.max(0, Number(passGoAmount) || 0),
         startingCash: Math.max(0, Number(startingCash) || 0),
+        jailBailFine: Math.max(0, Math.min(100000, Math.round(Number(jailBailFine) || 0))),
         unlimitedBank,
         bankBalance: unlimitedBank ? undefined : Math.max(0, Number(bankBalance) || 0),
       });
@@ -360,6 +366,64 @@ export function SettingsView() {
             </div>
           </section>
 
+          <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-amber-500 text-white inline-flex items-center justify-center shrink-0">
+                <HandCoins size={19} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                  Loans &amp; Credit Desk
+                </h2>
+                <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                  {room.loansEnabled
+                    ? 'Loans are enabled. Every player can apply for dynamic Bank loans or player loans with agreed rules.'
+                    : 'Disabled by default. Hidden from the sidebar for all users including the Banker until enabled.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {room.loansEnabled && (
+                <button
+                  type="button"
+                  onClick={() => dispatch(setActiveView('loans'))}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  Open Loans
+                </button>
+              )}
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                type="button"
+                disabled={togglingLoans}
+                onClick={async () => {
+                  setTogglingLoans(true);
+                  try {
+                    const next = !room.loansEnabled;
+                    const ok = await roomService.setLoansEnabled(next);
+                    if (ok && next) {
+                      dispatch(setActiveView('loans'));
+                    }
+                  } finally {
+                    setTogglingLoans(false);
+                  }
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-60 ${
+                  room.loansEnabled
+                    ? 'bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                    : 'bg-amber-500 hover:bg-amber-600 text-white'
+                }`}
+              >
+                {togglingLoans
+                  ? 'Updating...'
+                  : room.loansEnabled
+                    ? 'Disable Loans'
+                    : 'Enable Loans'}
+              </motion.button>
+            </div>
+          </section>
+
           <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6">
             <div className="flex items-center gap-3 mb-5">
               <span className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-slate-800 text-white inline-flex items-center justify-center shrink-0">
@@ -370,7 +434,7 @@ export function SettingsView() {
                   Table Banking Settings
                 </h2>
                 <p className="text-xs text-slate-400 dark:text-slate-500">
-                  Configure Pass GO payouts, currency, starting cash, and bank reserve.
+                  Configure Pass GO payouts, Jail bail fine, currency, starting cash, and bank reserve.
                 </p>
               </div>
             </div>
@@ -394,7 +458,7 @@ export function SettingsView() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label
                     className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
@@ -409,6 +473,7 @@ export function SettingsView() {
                     value={currencySymbol}
                     onChange={setCurrencySymbol}
                     options={[
+                      { value: 'LKR', label: 'Sri Lankan Rupee', triggerLabel: 'LKR', badge: 'LKR' },
                       { value: '$', label: 'US Dollar', triggerLabel: 'USD', badge: '$' },
                       { value: '£', label: 'British Pound', triggerLabel: 'GBP', badge: '£' },
                       { value: '€', label: 'Euro', triggerLabel: 'EUR', badge: '€' },
@@ -449,6 +514,25 @@ export function SettingsView() {
                     min={0}
                     value={startingCash}
                     onChange={(e) => setStartingCash(e.target.value)}
+                    className="w-full min-h-[46px] px-3.5 py-2 text-base font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
+                    htmlFor="settings-jail-fine"
+                  >
+                    Jail Bail Fine
+                  </label>
+                  <input
+                    id="settings-jail-fine"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={100000}
+                    value={jailBailFine}
+                    onChange={(e) => setJailBailFine(e.target.value)}
                     className="w-full min-h-[46px] px-3.5 py-2 text-base font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>

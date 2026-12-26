@@ -36,6 +36,7 @@ export default function App() {
   const roomCode = useAppSelector((s) => s.room.code);
   const ownerUid = useAppSelector((s) => s.room.ownerUid);
   const boardEnabled = useAppSelector((s) => s.room.boardEnabled);
+  const loansEnabled = useAppSelector((s) => s.room.loansEnabled);
   const players = useAppSelector((s) => s.room.players);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
   const playersCount = players.length;
@@ -94,7 +95,10 @@ export default function App() {
     if (playersCount > 0 && !boardEnabled && activeView === 'board') {
       dispatch(setActiveView('workspace'));
     }
-  }, [activeView, boardEnabled, dispatch, isBanker, playersCount]);
+    if (playersCount > 0 && !loansEnabled && activeView === 'loans') {
+      dispatch(setActiveView('workspace'));
+    }
+  }, [activeView, boardEnabled, dispatch, isBanker, loansEnabled, playersCount]);
 
   // Global sound feedback for balance changes across any screen
   useEffect(() => {
@@ -257,7 +261,7 @@ export default function App() {
       case 'agreements':
         return <AgreementsView />;
       case 'loans':
-        return <LoansView />;
+        return loansEnabled ? <LoansView /> : <MoneyTabView />;
       case 'economy':
         return <EconomicStatsView />;
       case 'newspaper':
@@ -304,7 +308,7 @@ export default function App() {
                 </motion.div>
               </AnimatePresence>
             </AppShell>
-            {boardEnabled && <PropertyAuctionModal />}
+            <PropertyAuctionModal />
             <NotificationSidebar />
             <NotificationToastStack />
             <ActionErrorToast />

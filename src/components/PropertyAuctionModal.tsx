@@ -272,7 +272,8 @@ export function PropertyAuctionModal() {
   }, [room.players, activeAuction?.highestBidderId]);
 
   const showDecisionModal = Boolean(
-    turnPhase === 'awaiting_purchase_decision' &&
+    room.boardEnabled &&
+      turnPhase === 'awaiting_purchase_decision' &&
       isMyTurn &&
       landedSpace &&
       landedDeed &&

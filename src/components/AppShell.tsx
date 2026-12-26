@@ -84,7 +84,7 @@ export function AppShell({ children }: AppShellProps) {
   ).length;
 
   const activeAuction =
-    room.boardEnabled && board?.turnPhase === 'auction_active' && board.activeAuction
+    board?.turnPhase === 'auction_active' && board.activeAuction
       ? board.activeAuction
       : null;
   const isMyPurchaseDecision = Boolean(
@@ -156,13 +156,17 @@ export function AppShell({ children }: AppShellProps) {
       icon: FileText,
       badgeCount: pendingAgreementsCount || undefined,
     },
-    {
-      id: 'loans',
-      label: 'Loans',
-      mobileLabel: 'Loans',
-      icon: HandCoins,
-      badgeCount: pendingLoansCount || undefined,
-    },
+    ...(room.loansEnabled
+      ? [
+          {
+            id: 'loans' as const,
+            label: 'Loans',
+            mobileLabel: 'Loans',
+            icon: HandCoins,
+            badgeCount: pendingLoansCount || undefined,
+          },
+        ]
+      : []),
     {
       id: 'economy',
       label: 'Economic Stats',
@@ -199,10 +203,14 @@ export function AppShell({ children }: AppShellProps) {
         )
     : isBanker
       ? navItems.filter((item) =>
-          ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
+          room.loansEnabled
+            ? ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
+            : ['workspace', 'bank', 'history', 'agreements', 'newspaper'].includes(item.id)
         )
       : navItems.filter((item) =>
-          ['workspace', 'history', 'agreements', 'loans', 'settings'].includes(item.id)
+          room.loansEnabled
+            ? ['workspace', 'history', 'agreements', 'loans', 'settings'].includes(item.id)
+            : ['workspace', 'history', 'agreements', 'newspaper', 'settings'].includes(item.id)
         );
 
   const handleCopyCode = async () => {

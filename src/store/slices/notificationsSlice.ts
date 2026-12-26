@@ -14,12 +14,14 @@ const initialState: NotificationsSliceState = {
   toasts: [],
 };
 
+const MAX_NOTIFICATIONS = 25;
+
 const notificationsSlice = createSlice({
   name: 'notifications',
   initialState,
   reducers: {
     setNotificationsList(state, action: PayloadAction<RoomNotification[]>) {
-      state.items = action.payload;
+      state.items = action.payload.slice(0, MAX_NOTIFICATIONS);
     },
     pushToast(state, action: PayloadAction<RoomNotification>) {
       const ntf = action.payload;
@@ -54,13 +56,16 @@ const notificationsSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(hydrateRoomState, (state, action) => {
-        state.items = action.payload.notifications;
+        state.items = action.payload.notifications.slice(0, MAX_NOTIFICATIONS);
       })
       .addCase(applyRoomEvent, (state, action) => {
         const ntf = action.payload.notification;
         if (!ntf) return;
         if (state.items.some((existing) => existing.id === ntf.id)) return;
         state.items.unshift(ntf);
+        if (state.items.length > MAX_NOTIFICATIONS) {
+          state.items = state.items.slice(0, MAX_NOTIFICATIONS);
+        }
         if (
           ntf.highlight ||
           ntf.category === 'bank_payout' ||

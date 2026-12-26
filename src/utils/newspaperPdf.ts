@@ -246,7 +246,7 @@ export async function exportNewspaperToPdf(
   doc.setTextColor(87, 83, 78);
   doc.text(
     sanitizePdfText(
-      'Front Page · Real Estate · Loans & Treaties · Treasury · Jail & Civic'
+      'Front Page · Real Estate · Treasury & Transfers · Jail & Civic'
     ),
     pageWidth / 2,
     y,
@@ -593,12 +593,11 @@ export async function exportNewspaperToPdf(
     const indexLines = [
       'Sec. I    Front Page & Wealth Tables',
       'Sec. II   Real Estate & Auction Results',
-      'Sec. III  Loans, Credit & Bilateral Treaties',
-      'Sec. IV   Central Bank Treasury & Transfers',
-      'Sec. V    Jail & Civic Court Dispatch',
+      'Sec. III  Central Bank Treasury & Transfers',
+      'Sec. IV   Jail & Civic Court Dispatch',
     ];
     indexLines.forEach((line, i) => {
-      doc.text(line, rightColX + 8, rightY + 25 + i * 9.5);
+      doc.text(line, rightColX + 8, rightY + 27 + i * 11);
     });
     rightY += 76;
   }
@@ -611,9 +610,6 @@ export async function exportNewspaperToPdf(
   // =========================================================================
   const realEstateArticles = edition.allArticles.filter(
     (a) => a.beat === 'real_estate'
-  );
-  const capitalLoanArticles = edition.allArticles.filter(
-    (a) => a.beat === 'capital_loans'
   );
   const treasuryArticles = edition.allArticles.filter(
     (a) => a.beat === 'transfers_treasury'
@@ -636,26 +632,16 @@ export async function exportNewspaperToPdf(
     },
     {
       roman: 'SECTION III',
-      title: 'LOANS, CREDIT & TREATIES DESK',
-      subtitle:
-        'Central Bank financing lines, peer-to-peer loans, interest obligations, and bilateral accords.',
-      accentRgb: [30, 58, 138],
-      articles: capitalLoanArticles,
-      emptyHeadline: 'No Active Credit Lines or Treaties Filed',
-      emptyBody: `Currently ${pulse.activeLoansCount} active loans and ${pulse.activeAgreementsCount} bilateral treaties are registered. Proposed credit terms and commercial agreements appear here as issued.`,
-    },
-    {
-      roman: 'SECTION IV',
       title: 'CENTRAL BANK TREASURY & TRANSFERS',
       subtitle:
-        'Peer wire settlements, Pass GO stipends, GDP bulletins, tax levies, and Central Bank ledger adjustments.',
+        'Record game-high transfers, 10,000 Pass GO & remit milestones, GDP bulletins, and Central Bank treasury updates.',
       accentRgb: [154, 52, 18],
       articles: treasuryArticles,
       emptyHeadline: 'Treasury Ledger Quiet at Press Time',
       emptyBody: `Opening treasury holds ${edition.unlimitedBank ? 'unlimited liquidity' : formatMoney(edition.bankBalance, edition.currency)} alongside ${formatMoney(pulse.totalCashInFlow, edition.currency)} circulating across player accounts.`,
     },
     {
-      roman: 'SECTION V',
+      roman: 'SECTION IV',
       title: 'JAIL & CIVIC COURT DISPATCH',
       subtitle:
         'Detentions, bail postings, doubles escapes, Banker warrants, and Get Out of Jail Free card transfers.',

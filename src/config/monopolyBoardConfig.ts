@@ -93,6 +93,19 @@ export const COLOR_GROUP_META: Record<
   },
 };
 
+export const COLOR_GROUP_SORT_ORDER: PropertyColorGroup[] = [
+  'brown',
+  'light_blue',
+  'pink',
+  'orange',
+  'red',
+  'yellow',
+  'green',
+  'dark_blue',
+  'railroad',
+  'utility',
+];
+
 function makeCityDeed(params: {
   id: string;
   propertyName: string;
@@ -1232,6 +1245,12 @@ export function resolveSpaceDeed(
 
 export const BANK_TOTAL_HOUSES = 32;
 export const BANK_TOTAL_HOTELS = 12;
+
+export function getUnmortgageCost(mortgageValue: number): number {
+  const safe = Math.max(0, Math.round(Number(mortgageValue) || 0));
+  if (safe === 0) return 0;
+  return Math.round(safe * 1.1);
+}
 
 export function getColorGroupSpaces(colorGroup: PropertyColorGroup): BoardSpaceConfig[] {
   return MONOPOLY_GLOBAL_SPACES.filter((s) => s.colorGroup === colorGroup);

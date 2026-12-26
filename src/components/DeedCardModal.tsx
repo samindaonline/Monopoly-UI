@@ -24,6 +24,7 @@ import {
   getBankBuildingSupply,
   getColorGroupSpaces,
   getCurrentDeedRent,
+  getUnmortgageCost,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
@@ -1041,20 +1042,24 @@ export function DeedCardModal({
                               transition={{ duration: 0.16 }}
                               className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2.5 text-xs"
                             >
-                              {deedActionMode === 'mortgage' && (
-                                <>
-                                  <p className="font-bold text-slate-900 dark:text-slate-100">
-                                    {deed.ownershipStatus === 'mortgaged'
-                                      ? `Confirm Unmortgage ${deed.propertyName}?`
-                                      : `Confirm Mortgage ${deed.propertyName}?`}
-                                  </p>
-                                  <p className="text-slate-600 dark:text-slate-300">
-                                    {deed.ownershipStatus === 'mortgaged'
-                                      ? `Pay ${formatMoney(deed.mortgageValue, currencySymbol)} to the Bank to restore rent collection.`
-                                      : `Receive ${formatMoney(deed.mortgageValue, currencySymbol)} from the Bank. Rent is disabled while mortgaged.`}
-                                  </p>
-                                </>
-                              )}
+                              {deedActionMode === 'mortgage' && (() => {
+                                const unmortgageCost = getUnmortgageCost(deed.mortgageValue);
+                                const unmortgageInterest = Math.max(0, unmortgageCost - deed.mortgageValue);
+                                return (
+                                  <>
+                                    <p className="font-bold text-slate-900 dark:text-slate-100">
+                                      {deed.ownershipStatus === 'mortgaged'
+                                        ? `Confirm Unmortgage ${deed.propertyName}?`
+                                        : `Confirm Mortgage ${deed.propertyName}?`}
+                                    </p>
+                                    <p className="text-slate-600 dark:text-slate-300 font-num tabular-nums">
+                                      {deed.ownershipStatus === 'mortgaged'
+                                        ? `Pay ${formatMoney(unmortgageCost, currencySymbol)} (${formatMoney(deed.mortgageValue, currencySymbol)} + ${formatMoney(unmortgageInterest, currencySymbol)} 10% interest) to the Bank to restore rent collection.`
+                                        : `Receive ${formatMoney(deed.mortgageValue, currencySymbol)} from the Bank. Rent is disabled while mortgaged.`}
+                                    </p>
+                                  </>
+                                );
+                              })()}
 
                               {deedActionMode === 'sell_bank' && (
                                 <>
@@ -1107,7 +1112,7 @@ export function DeedCardModal({
                                     (deedActionMode === 'transfer' && !deedTransferTargetId) ||
                                     (deedActionMode === 'mortgage' &&
                                       deed.ownershipStatus === 'mortgaged' &&
-                                      currentPlayerBalance < deed.mortgageValue)
+                                      currentPlayerBalance < getUnmortgageCost(deed.mortgageValue))
                                   }
                                   onClick={() => void handleConfirmDeedAction()}
                                   className="min-h-[36px] px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"

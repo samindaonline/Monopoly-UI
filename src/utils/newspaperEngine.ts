@@ -28,7 +28,6 @@ import {
 export type NewspaperBeat =
   | 'all'
   | 'real_estate'
-  | 'capital_loans'
   | 'transfers_treasury'
   | 'civic_jail';
 
@@ -180,12 +179,12 @@ function isPropertyRelatedTransaction(tx: Transaction): boolean {
   );
 }
 
+const MILESTONE_STEP = 10000;
+
 function getBeatLabel(beat: ArticleBeat): string {
   switch (beat) {
     case 'real_estate':
       return 'Real Estate Desk';
-    case 'capital_loans':
-      return 'Credit & Treaties Desk';
     case 'transfers_treasury':
       return 'Treasury & Markets Desk';
     case 'civic_jail':
@@ -451,130 +450,14 @@ function buildGdpArticleFromNotification(
   };
 }
 
-function buildLoanArticle(loan: Loan, currency: string): NewspaperArticle {
-  const principalStr = formatMoney(loan.principal, currency);
-  const totalStr = formatMoney(loan.totalDue, currency);
-  const remaining = Math.max(0, loan.totalDue - loan.amountRepaid);
-  const remainingStr = formatMoney(remaining, currency);
-  const lenderLabel = loan.lenderId === 'BANK' ? 'Central Bank' : loan.lenderName;
-
-  if (loan.status === 'repaid') {
-    return {
-      id: `loan-${loan.id}`,
-      beat: 'capital_loans',
-      kicker: 'Credit Settled',
-      headline: `${loan.borrowerName} Retires ${totalStr} Facility With ${lenderLabel}`,
-      deck: `Full repayment completed on ${principalStr} principal at ${loan.interestPercent}% interest.`,
-      body: `${loan.borrowerName} has cleared all obligations on a ${principalStr} credit line originated by ${lenderLabel}${loan.note ? ` ("${loan.note}")` : ''}. With total payments reaching ${totalStr}, the borrower exits debt service with cleaner balance-sheet flexibility.`,
-      byline: getBeatLabel('capital_loans'),
-      amount: loan.totalDue,
-      playersInvolved: [loan.borrowerName, lenderLabel],
-      score: 77,
-      createdAt: loan.updatedAt || loan.createdAt,
-    };
-  }
-
-  if (loan.status === 'active') {
-    return {
-      id: `loan-${loan.id}`,
-      beat: 'capital_loans',
-      kicker: 'Capital Financing',
-      headline: `${lenderLabel} Extends ${principalStr} Credit Line to ${loan.borrowerName}`,
-      deck: `Carries ${loan.interestPercent}% interest · ${remainingStr} balance currently outstanding.`,
-      body: `${loan.borrowerName} secured ${principalStr} in working capital from ${lenderLabel}${loan.note ? ` earmarked for "${loan.note}"` : ''}. Total scheduled repayment stands at ${totalStr}, leaving ${remainingStr} on the ledger.`,
-      byline: getBeatLabel('capital_loans'),
-      amount: loan.principal,
-      playersInvolved: [loan.borrowerName, lenderLabel],
-      score: loan.principal >= 2000 ? 85 : 73,
-      createdAt: loan.updatedAt || loan.createdAt,
-    };
-  }
-
-  if (loan.status === 'pending') {
-    return {
-      id: `loan-${loan.id}`,
-      beat: 'capital_loans',
-      kicker: 'Term Sheet',
-      headline: `${loan.borrowerName} Seeks ${principalStr} Financing From ${lenderLabel}`,
-      deck: `Proposed ${loan.interestPercent}% interest terms awaiting formal approval.`,
-      body: `A credit proposal for ${principalStr} (total return ${totalStr}) is currently on the desk between ${loan.borrowerName} and ${lenderLabel}${loan.note ? ` regarding "${loan.note}"` : ''}.`,
-      byline: getBeatLabel('capital_loans'),
-      amount: loan.principal,
-      playersInvolved: [loan.borrowerName, lenderLabel],
-      score: 58,
-      createdAt: loan.updatedAt || loan.createdAt,
-    };
-  }
-
-  return {
-    id: `loan-${loan.id}`,
-    beat: 'capital_loans',
-    kicker: 'Credit Desk',
-    headline: `${lenderLabel} Declines ${principalStr} Loan Request From ${loan.borrowerName}`,
-    deck: 'Proposed financing terms failed to clear underwriting.',
-    body: `Negotiations over a ${principalStr} facility between ${loan.borrowerName} and ${lenderLabel} ended without disbursement.`,
-    byline: getBeatLabel('capital_loans'),
-    amount: loan.principal,
-    playersInvolved: [loan.borrowerName, lenderLabel],
-    score: 48,
-    createdAt: loan.updatedAt || loan.createdAt,
-  };
-}
-
-function buildAgreementArticle(agreement: Agreement, currency: string): NewspaperArticle {
-  const cashAmountStr =
-    agreement.cashTransferAmount > 0
-      ? formatMoney(agreement.cashTransferAmount, currency)
-      : null;
-  const clausesSummary =
-    agreement.clauses.length > 0
-      ? `${agreement.clauses.length} reciprocal ${agreement.clauses.length === 1 ? 'clause' : 'clauses'} (${agreement.clauses.map((c) => c.label).slice(0, 2).join('; ')})`
-      : 'custom bilateral terms';
-
-  let kicker = 'Commercial Pact';
-  let headline = `${agreement.proposerName} & ${agreement.counterpartyName} Ink "${agreement.title}"`;
-  let score = 81;
-
-  if (agreement.status === 'pending') {
-    kicker = 'Draft Treaty';
-    headline = `Draft Accord "${agreement.title}" Circulated Between Rival Houses`;
-    score = 62;
-  } else if (agreement.status === 'settled') {
-    kicker = 'Accord Fulfilled';
-    headline = `Bilateral Pact "${agreement.title}" Formally Settled`;
-    score = 79;
-  } else if (agreement.status === 'voided' || agreement.status === 'declined') {
-    kicker = 'Talks Halted';
-    headline = `Proposed Accord "${agreement.title}" ${agreement.status === 'voided' ? 'Voided' : 'Declined'}`;
-    score = 52;
-  }
-
-  const cashClause = cashAmountStr
-    ? ` accompanied by a ${cashAmountStr} cash consideration`
-    : '';
-  const deck = `${agreement.proposerName} and ${agreement.counterpartyName} · ${clausesSummary}${cashClause}.`;
-  const body = `${agreement.proposerName} and ${agreement.counterpartyName} recorded "${agreement.title}" featuring ${clausesSummary}${cashClause}.${agreement.terms ? ` Terms noted: ${agreement.terms}` : ''}`;
-
-  return {
-    id: `agr-${agreement.id}`,
-    beat: 'capital_loans',
-    kicker,
-    headline,
-    deck,
-    body,
-    byline: getBeatLabel('capital_loans'),
-    amount: agreement.cashTransferAmount || undefined,
-    playersInvolved: [agreement.proposerName, agreement.counterpartyName],
-    score,
-    createdAt: agreement.updatedAt || agreement.createdAt,
-  };
-}
-
 function buildTransactionArticle(tx: Transaction, currency: string): NewspaperArticle | null {
   if (
     tx.type === 'loan_disburse' ||
     tx.type === 'loan_repay' ||
     tx.type === 'agreement_settle' ||
+    tx.type === 'peer_transfer' ||
+    tx.type === 'pass_go' ||
+    tx.type === 'bank_collect' ||
     isPropertyRelatedTransaction(tx)
   ) {
     return null;
@@ -582,41 +465,6 @@ function buildTransactionArticle(tx: Transaction, currency: string): NewspaperAr
 
   const amt = formatMoney(tx.amount, currency);
   const noteSuffix = tx.note ? ` (${tx.note})` : '';
-
-  if (tx.type === 'peer_transfer') {
-    const isLarge = tx.amount >= 1000;
-    return {
-      id: `tx-${tx.id}`,
-      beat: 'transfers_treasury',
-      kicker: isLarge ? 'Major Settlement' : 'Player Wire',
-      headline: isLarge
-        ? `${tx.fromName} Wires ${amt} to ${tx.toName} in Notable Settlement`
-        : `${tx.fromName} Transfers ${amt} to ${tx.toName}`,
-      deck: tx.note ? `Memo: ${tx.note}` : 'Direct player-to-player treasury settlement.',
-      body: `${tx.fromName} remitted ${amt} directly to ${tx.toName}${noteSuffix}, shifting liquid reserves between active contenders.`,
-      byline: getBeatLabel('transfers_treasury'),
-      amount: tx.amount,
-      playersInvolved: [tx.fromName, tx.toName],
-      score: isLarge ? 80 : 60,
-      createdAt: tx.createdAt,
-    };
-  }
-
-  if (tx.type === 'pass_go') {
-    return {
-      id: `tx-${tx.id}`,
-      beat: 'transfers_treasury',
-      kicker: 'GO Dividend',
-      headline: `${tx.toName} Collects ${amt} Pass GO Stipend`,
-      deck: 'Treasury issues standard circuit completion payout.',
-      body: `${tx.toName} cleared GO and collected ${amt} from the Central Bank treasury${noteSuffix}.`,
-      byline: getBeatLabel('transfers_treasury'),
-      amount: tx.amount,
-      playersInvolved: [tx.toName],
-      score: 45,
-      createdAt: tx.createdAt,
-    };
-  }
 
   if (tx.type === 'bank_pay') {
     return {
@@ -630,22 +478,6 @@ function buildTransactionArticle(tx: Transaction, currency: string): NewspaperAr
       amount: tx.amount,
       playersInvolved: [tx.toName],
       score: tx.amount >= 1500 ? 75 : 58,
-      createdAt: tx.createdAt,
-    };
-  }
-
-  if (tx.type === 'bank_collect') {
-    return {
-      id: `tx-${tx.id}`,
-      beat: 'transfers_treasury',
-      kicker: 'Tax & Levy',
-      headline: `${tx.fromName} Remits ${amt} to Bank Treasury`,
-      deck: tx.note ? `Assessment: ${tx.note}` : 'Mandatory Bank fee or tax settlement.',
-      body: `${tx.fromName} paid ${amt} into the Bank reserve${noteSuffix}.`,
-      byline: getBeatLabel('transfers_treasury'),
-      amount: tx.amount,
-      playersInvolved: [tx.fromName],
-      score: tx.amount >= 1000 ? 72 : 55,
       createdAt: tx.createdAt,
     };
   }
@@ -846,12 +678,23 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
   const articles: NewspaperArticle[] = [];
   const propertyNotifTimestamps: number[] = [];
   const jailNotifTimestamps: number[] = [];
+  const auctionWonNotifs: Array<{ createdAt: number; amount?: number; messageLower: string }> = [];
+  const auctionUnsoldNotifTimestamps: number[] = [];
   let hasGdpNotification = false;
 
   for (const ntf of notifications) {
     if (PROPERTY_NOTIFICATION_TITLES.has(ntf.title)) {
       articles.push(buildPropertyArticleFromNotification(ntf, currency));
       propertyNotifTimestamps.push(ntf.createdAt);
+      if (ntf.title === 'Property Auction Won') {
+        auctionWonNotifs.push({
+          createdAt: ntf.createdAt,
+          amount: ntf.amount,
+          messageLower: (ntf.message || '').toLowerCase(),
+        });
+      } else if (ntf.title === 'Auction Ended Unsold') {
+        auctionUnsoldNotifTimestamps.push(ntf.createdAt);
+      }
     } else if (JAIL_NOTIFICATION_TITLES.has(ntf.title)) {
       articles.push(buildJailArticleFromNotification(ntf, currency));
       jailNotifTimestamps.push(ntf.createdAt);
@@ -868,8 +711,32 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
       summaryLower.includes(' bid ') ||
       summaryLower.includes(' passed on ') ||
       summaryLower.includes(' opened an auction') ||
+      summaryLower.includes(' opened a live bank auction') ||
       summaryLower.includes(' declined to buy ');
     if (isIntermediateBidOrPass) continue;
+
+    if (
+      summaryLower.includes('ended with no bids') ||
+      summaryLower.includes('ended with no sale')
+    ) {
+      const hasNearUnsoldNotif = auctionUnsoldNotifTimestamps.some(
+        (ts) => Math.abs(ts - entry.createdAt) < 15000
+      );
+      if (hasNearUnsoldNotif) continue;
+      articles.push({
+        id: `log-auction-unsold-${entry.id}`,
+        beat: 'real_estate',
+        kicker: 'Auction Result',
+        headline: `Final Auction Result: ${entry.summary.replace(/\.$/, '')}`,
+        deck: entry.summary,
+        body: `${entry.summary} With no qualifying bid accepted before the close, the Title Deed stays in the Central Bank stack at list terms.`,
+        byline: getBeatLabel('real_estate'),
+        playersInvolved: entry.actorName ? [entry.actorName] : [],
+        score: 74,
+        createdAt: entry.createdAt,
+      });
+      continue;
+    }
 
     if (entry.kind === 'config') {
       const hasNearNotif = propertyNotifTimestamps.some(
@@ -914,17 +781,142 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
     }
   }
 
-  for (const loan of loans) {
-    articles.push(buildLoanArticle(loan, currency));
-  }
-
-  for (const agr of agreements) {
-    articles.push(buildAgreementArticle(agr, currency));
-  }
-
+  // Ensure EVERY final won auction in the transaction ledger is reported (even after 25+ notifications)
   for (const tx of transactions) {
+    const trimmedNote = (tx.note || '').trim();
+    if (trimmedNote.startsWith('Auction Won: ')) {
+      const propertyName = trimmedNote.slice('Auction Won: '.length).trim() || 'Property Deed';
+      const propLower = propertyName.toLowerCase();
+      const hasMatchingNotif = auctionWonNotifs.some(
+        (n) =>
+          Math.abs(n.createdAt - tx.createdAt) < 15000 &&
+          (n.amount === undefined || n.amount === tx.amount) &&
+          (!n.messageLower || n.messageLower.includes(propLower))
+      );
+      if (!hasMatchingNotif) {
+        const amt = formatMoney(tx.amount, currency);
+        articles.push({
+          id: `tx-auction-won-${tx.id}`,
+          beat: 'real_estate',
+          kicker: 'Auction Result',
+          headline: `Final Auction Result: ${propertyName} Sold for ${amt}`,
+          deck: `${tx.fromName} won the auction for ${propertyName} at ${amt}.`,
+          body: `${tx.fromName} secured ${propertyName} in a completed auction with a winning bid of ${amt}. After floor bidding closed, the final hammer settled ownership directly into private hands.`,
+          byline: getBeatLabel('real_estate'),
+          amount: tx.amount,
+          playersInvolved: [tx.fromName].filter(Boolean),
+          score: 90,
+          createdAt: tx.createdAt,
+        });
+      }
+      continue;
+    }
+
     const art = buildTransactionArticle(tx, currency);
     if (art) articles.push(art);
+  }
+
+  // Report Pass GO & Bank remit cumulative 10,000 milestones chronologically per player
+  const chronologicalTxs = [...transactions].sort((a, b) => a.createdAt - b.createdAt);
+  const passGoTotals = new Map<string, { total: number; count: number; name: string }>();
+  const remitTotals = new Map<string, { total: number; count: number; name: string }>();
+
+  for (const tx of chronologicalTxs) {
+    if (tx.amount <= 0) continue;
+
+    if (tx.type === 'pass_go') {
+      const key = tx.toId || tx.toName || 'player';
+      const prev = passGoTotals.get(key) || { total: 0, count: 0, name: tx.toName || 'Player' };
+      const prevStep = Math.floor(prev.total / MILESTONE_STEP);
+      const nextTotal = prev.total + tx.amount;
+      const nextCount = prev.count + 1;
+      const nextName = tx.toName || prev.name;
+      const nextStep = Math.floor(nextTotal / MILESTONE_STEP);
+      passGoTotals.set(key, { total: nextTotal, count: nextCount, name: nextName });
+
+      for (let step = prevStep + 1; step <= nextStep; step += 1) {
+        const milestone = step * MILESTONE_STEP;
+        const milestoneStr = formatMoney(milestone, currency);
+        const totalStr = formatMoney(nextTotal, currency);
+        articles.push({
+          id: `pass-go-milestone-${key}-${milestone}`,
+          beat: 'transfers_treasury',
+          kicker: 'GO Milestone',
+          headline: `${nextName} Crosses ${milestoneStr} in Total GO Collections`,
+          deck: `Cumulative Pass GO payouts reach ${totalStr} across ${nextCount} ${nextCount === 1 ? 'collection' : 'collections'}.`,
+          body: `${nextName} reached the ${milestoneStr} Pass GO collection milestone after collecting ${formatMoney(tx.amount, currency)} from the Central Bank, bringing total GO payouts to ${totalStr}.`,
+          byline: getBeatLabel('transfers_treasury'),
+          amount: milestone,
+          playersInvolved: [nextName],
+          score: 76,
+          createdAt: tx.createdAt,
+        });
+      }
+      continue;
+    }
+
+    if (tx.type === 'bank_collect' && !isPropertyRelatedTransaction(tx)) {
+      const key = tx.fromId || tx.fromName || 'player';
+      const prev = remitTotals.get(key) || { total: 0, count: 0, name: tx.fromName || 'Player' };
+      const prevStep = Math.floor(prev.total / MILESTONE_STEP);
+      const nextTotal = prev.total + tx.amount;
+      const nextCount = prev.count + 1;
+      const nextName = tx.fromName || prev.name;
+      const nextStep = Math.floor(nextTotal / MILESTONE_STEP);
+      remitTotals.set(key, { total: nextTotal, count: nextCount, name: nextName });
+
+      for (let step = prevStep + 1; step <= nextStep; step += 1) {
+        const milestone = step * MILESTONE_STEP;
+        const milestoneStr = formatMoney(milestone, currency);
+        const totalStr = formatMoney(nextTotal, currency);
+        const noteSuffix = tx.note ? ` (${tx.note})` : '';
+        articles.push({
+          id: `remit-milestone-${key}-${milestone}`,
+          beat: 'transfers_treasury',
+          kicker: 'Remit Milestone',
+          headline: `${nextName} Surpasses ${milestoneStr} in Bank Remits`,
+          deck: `Cumulative remits reach ${totalStr} across ${nextCount} ${nextCount === 1 ? 'remittance' : 'remittances'}.`,
+          body: `${nextName} crossed ${milestoneStr} in cumulative remits to the Central Bank after paying ${formatMoney(tx.amount, currency)}${noteSuffix}, bringing total Bank remits to ${totalStr}.`,
+          byline: getBeatLabel('transfers_treasury'),
+          amount: milestone,
+          playersInvolved: [nextName],
+          score: 75,
+          createdAt: tx.createdAt,
+        });
+      }
+    }
+  }
+
+  // Report ONLY the highest-amount peer transfer in the game (most recent if tied)
+  const peerTransfers = transactions.filter(
+    (tx) =>
+      tx.type === 'peer_transfer' &&
+      tx.amount > 0 &&
+      !isPropertyRelatedTransaction(tx)
+  );
+  if (peerTransfers.length > 0) {
+    const topTransfer = peerTransfers.reduce((best, cur) => {
+      if (cur.amount > best.amount) return cur;
+      if (cur.amount === best.amount && cur.createdAt > best.createdAt) return cur;
+      return best;
+    });
+    const amt = formatMoney(topTransfer.amount, currency);
+    const noteSuffix = topTransfer.note ? ` (${topTransfer.note})` : '';
+    articles.push({
+      id: `tx-top-transfer-${topTransfer.id}`,
+      beat: 'transfers_treasury',
+      kicker: 'Record Transfer',
+      headline: `Highest Transfer in Game: ${topTransfer.fromName} Wires ${amt} to ${topTransfer.toName}`,
+      deck: topTransfer.note
+        ? `Memo: ${topTransfer.note} · Largest player-to-player transfer recorded.`
+        : 'Largest player-to-player transfer recorded in the game.',
+      body: `${topTransfer.fromName} remitted ${amt} directly to ${topTransfer.toName}${noteSuffix}, setting the highest single player-to-player transfer recorded in the game.`,
+      byline: getBeatLabel('transfers_treasury'),
+      amount: topTransfer.amount,
+      playersInvolved: [topTransfer.fromName, topTransfer.toName],
+      score: 91,
+      createdAt: topTransfer.createdAt,
+    });
   }
 
   // Synthesize live Monopoly Watch & Market Leader editorial pieces
@@ -998,7 +990,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
       kicker: 'Opening Bell Edition',
       headline: `Global Markets Open at ${settings.name || 'Table ' + roomCode} With Full Deed Stack`,
       deck: `${leaderText} All 28 title deeds and 32 residential houses await first acquisition.`,
-      body: `Trading has commenced under the stewardship of ${bankerName}. The Central Bank opens with ${settings.unlimitedBank ? 'unlimited reserve backing' : `${formatMoney(bankBalance, currency)} in treasury vaults`} and a ${formatMoney(settings.passGoAmount, currency)} Pass GO dividend. As players acquire city deeds, issue loans, negotiate bilateral agreements, and raise hotels, every market move will appear in these pages.`,
+      body: `Trading has commenced under the stewardship of ${bankerName}. The Central Bank opens with ${settings.unlimitedBank ? 'unlimited reserve backing' : `${formatMoney(bankBalance, currency)} in treasury vaults`} and a ${formatMoney(settings.passGoAmount, currency)} Pass GO dividend. As players acquire city deeds, win auctions, reach major collection milestones, and raise hotels, every market move will appear in these pages.`,
       byline: 'Chief Financial Desk',
       playersInvolved: players.map((p) => p.name),
       score: 100,

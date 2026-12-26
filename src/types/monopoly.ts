@@ -11,6 +11,9 @@ export const PLAYER_AVATAR_COLORS = [
 
 export const MONOPOLY_BILLS = [500, 100, 50, 20, 10, 5, 1] as const;
 
+export const DEFAULT_JAIL_BAIL_FINE = 500;
+export const MAX_JAIL_ATTEMPTS = 3;
+
 export interface Player {
   id: string;
   name: string;
@@ -23,6 +26,7 @@ export interface Player {
   tokenId?: string;
   boardPosition?: number;
   inJail?: boolean;
+  jailAttempts?: number;
   jailFreeCards?: number;
 }
 
@@ -48,7 +52,8 @@ export interface Transaction {
   createdAt: number;
 }
 
-export type LoanStatus = 'pending' | 'active' | 'repaid' | 'declined';
+export type LoanStatus = 'pending' | 'active' | 'repaid' | 'declined' | 'defaulted';
+export type BankLoanRiskTier = 'low' | 'moderate' | 'elevated' | 'high';
 
 export interface Loan {
   id: string;
@@ -62,6 +67,18 @@ export interface Loan {
   amountRepaid: number;
   status: LoanStatus;
   note: string;
+  isDynamicBankLoan?: boolean;
+  termRounds?: number;
+  roundsRemaining?: number;
+  riskTier?: BankLoanRiskTier;
+  collateralSpaceIndexes?: number[];
+  collateralNames?: string[];
+  seizedPropertyNames?: string[];
+  seizedValue?: number;
+  defaultedAt?: number;
+  customTerms?: string;
+  termsAcceptedByLender?: boolean;
+  termsAcceptedAt?: number;
   createdBy?: string;
   createdAt: number;
   updatedAt: number;
@@ -124,6 +141,7 @@ export interface RoomSettings {
   currencySymbol: string;
   startingCash: number;
   passGoAmount: number;
+  jailBailFine?: number;
   unlimitedBank: boolean;
 }
 
@@ -136,6 +154,7 @@ export interface RoomSummary {
   playerCount: number;
   isBanker: boolean;
   boardEnabled?: boolean;
+  loansEnabled?: boolean;
 }
 
 export interface RoomState {
@@ -145,6 +164,7 @@ export interface RoomState {
   bankBalance: number;
   bankerId: string;
   boardEnabled: boolean;
+  loansEnabled: boolean;
   createdAt: number;
   players: Player[];
   transactions: Transaction[];
@@ -159,6 +179,7 @@ export interface RoomEventPayload {
   bankBalance?: number;
   bankerId?: string;
   boardEnabled?: boolean;
+  loansEnabled?: boolean;
   transaction?: Transaction;
   loan?: Loan;
   agreement?: Agreement;

@@ -28,6 +28,7 @@ import {
   MONOPOLY_GLOBAL_SPACES,
   getColorGroupSpaces,
   getCurrentDeedRent,
+  getUnmortgageCost,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { store } from '../store';
@@ -79,7 +80,18 @@ import {
   type TransactionType,
   type TurnPhase,
 } from '../types/monopoly';
+import {
+  DEFAULT_LOAN_TERM_ROUNDS,
+  MAX_LOAN_TERM_ROUNDS,
+  MAX_PLAYER_LOAN_RULES_LENGTH,
+  MIN_LOAN_TERM_ROUNDS,
+  calculateDynamicBankLoanQuote,
+  calculatePlayerCreditProfile,
+  getActivePledgedSpaceIndexes,
+  planCollateralSeizure,
+} from '../utils/bankLoanCalculator';
 import { calculateTableGdp, evaluateGdpNewsAlert } from '../utils/gdpCalculator';
+import { clampJailAttempts, getJailBailFine } from '../utils/format';
 import { playNotificationTone } from '../utils/soundEffects';
 import { auth, db, handleFirestoreError, logFirestoreError, OperationType } from './client';
 
@@ -137,7 +149,8 @@ function generateRoomCode(): string {
 }
 
 function formatMoneySimple(currency: string, amount: number): string {
-  return `${currency}${Math.round(amount).toLocaleString('en-US')}`;
+  const sep = currency.length > 1 ? ' ' : '';
+  return `${currency}${sep}${Math.round(amount).toLocaleString('en-US')}`;
 }
 
 function getGooglePhotoUrl(): string | undefined {
@@ -421,10 +434,9 @@ class FirebaseRoomService {
 
     const handleSubError = async (err: unknown, path: string, op: OperationType) => {
       if (this.activeRoomCode !== cleanedCode || fatalSyncHandled) return;
-      const isBoardSubPath =
-        path.includes('/boardState/') || path.includes('/boardCards');
-      if (isBoardSubPath && !currentBoardEnabled) {
-        detachBoardListeners();
+      const isBoardCardsPath = path.includes('/boardCards');
+      if (isBoardCardsPath && !currentBoardEnabled) {
+        detachBoardCardsListener();
         return;
       }
 
@@ -515,82 +527,24 @@ class FirebaseRoomService {
       }
     };
 
-    let boardUnsubs: Unsubscribe[] = [];
-    const detachBoardListeners = () => {
-      for (const u of boardUnsubs) {
+    let boardCardsUnsub: Unsubscribe | null = null;
+    const detachBoardCardsListener = () => {
+      if (boardCardsUnsub) {
         try {
-          u();
+          boardCardsUnsub();
         } catch {
           // Ignore
         }
+        boardCardsUnsub = null;
       }
-      boardUnsubs = [];
     };
 
-    const attachBoardListeners = () => {
-      if (boardUnsubs.length > 0 || this.activeRoomCode !== cleanedCode) return;
+    const attachBoardCardsListener = () => {
+      if (boardCardsUnsub || this.activeRoomCode !== cleanedCode) return;
 
-      // 7. Board State listener
-      const boardStatePath = `rooms/${cleanedCode}/boardState/current`;
-      const unsubBoardState = onSnapshot(
-        doc(db, 'rooms', cleanedCode, 'boardState', 'current'),
-        (snap) => {
-          if (this.activeRoomCode !== cleanedCode) return;
-          if (!snap.exists()) {
-            store.dispatch(setBoardGameState(null));
-            return;
-          }
-          const data = snap.data();
-          const turnOrder = Array.isArray(data.turnOrder)
-            ? data.turnOrder.map((v) => String(v))
-            : [];
-          const activityLog: BoardActivityEntry[] = Array.isArray(data.activityLog)
-            ? data.activityLog
-                .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-                .map((item) => ({
-                  id: String(item.id || ''),
-                  actorId: String(item.actorId || ''),
-                  actorName: String(item.actorName || ''),
-                  summary: String(item.summary || ''),
-                  kind: (item.kind as BoardActivityEntry['kind']) || 'move',
-                  createdAt: Number(item.createdAt ?? Date.now()),
-                }))
-            : [];
-          const boardState: BoardGameState = {
-            currentTurnPlayerId: String(data.currentTurnPlayerId || ''),
-            turnOrder,
-            turnSeq: Number(data.turnSeq ?? 1),
-            turnPhase: (data.turnPhase as TurnPhase) || 'awaiting_roll',
-            lastRoll: (data.lastRoll as DiceRollRecord | undefined) ?? null,
-            activeCard: (data.activeCard as DrawnCardState | undefined) ?? null,
-            activeAuction: (data.activeAuction as PropertyAuction | undefined) ?? null,
-            activityLog,
-            updatedAt: tsToMillis(data.updatedAt),
-          };
-          if (
-            this.lastServerClockSyncAt === 0 &&
-            !snap.metadata.fromCache &&
-            !snap.metadata.hasPendingWrites &&
-            data.updatedAt instanceof Timestamp
-          ) {
-            const drift = data.updatedAt.toMillis() - Date.now();
-            if (Math.abs(drift) > 3000) {
-              this.serverClockOffsetMs = Math.round(drift);
-            }
-          }
-          if (boardState.turnPhase === 'auction_active') {
-            void this.syncServerClock(false);
-          }
-          store.dispatch(setBoardGameState(boardState));
-        },
-        (err) => {
-          void handleSubError(err, boardStatePath, OperationType.GET);
-        }
-      );
-
-      // 8. Board Custom Cards listener
+      // 8. Board Custom Cards listener (gated behind boardEnabled)
       const boardCardsPath = `rooms/${cleanedCode}/boardCards`;
-      const unsubBoardCards = onSnapshot(
+      boardCardsUnsub = onSnapshot(
         query(collection(db, boardCardsPath), limit(100)),
         (snap) => {
           if (this.activeRoomCode !== cleanedCode) return;
@@ -612,9 +566,65 @@ class FirebaseRoomService {
           void handleSubError(err, boardCardsPath, OperationType.LIST);
         }
       );
-
-      boardUnsubs = [unsubBoardState, unsubBoardCards];
     };
+
+    // 7. Board State listener (always active so Bank live auctions work without boardEnabled)
+    const boardStatePath = `rooms/${cleanedCode}/boardState/current`;
+    const unsubBoardState = onSnapshot(
+      doc(db, 'rooms', cleanedCode, 'boardState', 'current'),
+      (snap) => {
+        if (this.activeRoomCode !== cleanedCode) return;
+        if (!snap.exists()) {
+          store.dispatch(setBoardGameState(null));
+          return;
+        }
+        const data = snap.data();
+        const turnOrder = Array.isArray(data.turnOrder)
+          ? data.turnOrder.map((v) => String(v))
+          : [];
+        const activityLog: BoardActivityEntry[] = Array.isArray(data.activityLog)
+          ? data.activityLog
+              .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+              .map((item) => ({
+                id: String(item.id || ''),
+                actorId: String(item.actorId || ''),
+                actorName: String(item.actorName || ''),
+                summary: String(item.summary || ''),
+                kind: (item.kind as BoardActivityEntry['kind']) || 'move',
+                createdAt: Number(item.createdAt ?? Date.now()),
+              }))
+          : [];
+        const boardState: BoardGameState = {
+          currentTurnPlayerId: String(data.currentTurnPlayerId || ''),
+          turnOrder,
+          turnSeq: Number(data.turnSeq ?? 1),
+          turnPhase: (data.turnPhase as TurnPhase) || 'awaiting_roll',
+          lastRoll: (data.lastRoll as DiceRollRecord | undefined) ?? null,
+          activeCard: (data.activeCard as DrawnCardState | undefined) ?? null,
+          activeAuction: (data.activeAuction as PropertyAuction | undefined) ?? null,
+          activityLog,
+          updatedAt: tsToMillis(data.updatedAt),
+        };
+        if (
+          this.lastServerClockSyncAt === 0 &&
+          !snap.metadata.fromCache &&
+          !snap.metadata.hasPendingWrites &&
+          data.updatedAt instanceof Timestamp
+        ) {
+          const drift = data.updatedAt.toMillis() - Date.now();
+          if (Math.abs(drift) > 3000) {
+            this.serverClockOffsetMs = Math.round(drift);
+          }
+        }
+        if (boardState.turnPhase === 'auction_active') {
+          void this.syncServerClock(false);
+        }
+        store.dispatch(setBoardGameState(boardState));
+      },
+      (err) => {
+        void handleSubError(err, boardStatePath, OperationType.GET);
+      }
+    );
 
     // 1. Room metadata listener
     const roomRef = doc(db, 'rooms', cleanedCode);
@@ -624,7 +634,7 @@ class FirebaseRoomService {
         if (this.activeRoomCode !== cleanedCode) return;
         if (!snap.exists()) {
           if (snap.metadata.fromCache) return;
-          detachBoardListeners();
+          detachBoardCardsListener();
           this.disconnectLocal('This room was deleted and cleared.');
           return;
         }
@@ -632,7 +642,7 @@ class FirebaseRoomService {
         const members: string[] = Array.isArray(data.memberUids) ? data.memberUids : [];
         if (!members.includes(uid)) {
           if (snap.metadata.fromCache) return;
-          detachBoardListeners();
+          detachBoardCardsListener();
           this.disconnectLocal('You are no longer a member of this room.');
           return;
         }
@@ -655,17 +665,17 @@ class FirebaseRoomService {
             bankBalance: Number(data.bankBalance ?? 0),
             bankerId: String(data.ownerUid || data.bankerId || ''),
             boardEnabled,
+            loansEnabled: Boolean(data.loansEnabled),
           })
         );
         if (boardEnabled) {
-          attachBoardListeners();
+          attachBoardCardsListener();
         } else {
-          detachBoardListeners();
-          store.dispatch(setBoardGameState(null));
+          detachBoardCardsListener();
         }
       },
       (err) => {
-        detachBoardListeners();
+        detachBoardCardsListener();
         void handleSubError(err, `rooms/${cleanedCode}`, OperationType.GET);
       }
     );
@@ -705,6 +715,7 @@ class FirebaseRoomService {
             tokenId: typeof data.tokenId === 'string' && data.tokenId ? data.tokenId : undefined,
             boardPosition,
             inJail: Boolean(data.inJail),
+            jailAttempts: clampJailAttempts(data.jailAttempts),
             jailFreeCards: Math.max(0, Math.round(Number(data.jailFreeCards ?? 0))),
             joinedAt: tsToMillis(data.joinedAt),
           };
@@ -777,6 +788,39 @@ class FirebaseRoomService {
             amountRepaid: Number(data.amountRepaid ?? 0),
             status: data.status as Loan['status'],
             note: String(data.note || ''),
+            isDynamicBankLoan: Boolean(data.isDynamicBankLoan),
+            termRounds:
+              typeof data.termRounds === 'number' ? data.termRounds : undefined,
+            roundsRemaining:
+              typeof data.roundsRemaining === 'number' ? data.roundsRemaining : undefined,
+            riskTier:
+              data.riskTier === 'low' ||
+              data.riskTier === 'moderate' ||
+              data.riskTier === 'elevated' ||
+              data.riskTier === 'high'
+                ? data.riskTier
+                : undefined,
+            collateralSpaceIndexes: Array.isArray(data.collateralSpaceIndexes)
+              ? data.collateralSpaceIndexes.filter((n: unknown): n is number => typeof n === 'number')
+              : undefined,
+            collateralNames: Array.isArray(data.collateralNames)
+              ? data.collateralNames.map((n: unknown) => String(n))
+              : undefined,
+            seizedPropertyNames: Array.isArray(data.seizedPropertyNames)
+              ? data.seizedPropertyNames.map((n: unknown) => String(n))
+              : undefined,
+            seizedValue:
+              typeof data.seizedValue === 'number' ? data.seizedValue : undefined,
+            defaultedAt: data.defaultedAt ? tsToMillis(data.defaultedAt) : undefined,
+            customTerms:
+              typeof data.customTerms === 'string' ? data.customTerms : undefined,
+            termsAcceptedByLender:
+              typeof data.termsAcceptedByLender === 'boolean'
+                ? data.termsAcceptedByLender
+                : undefined,
+            termsAcceptedAt: data.termsAcceptedAt
+              ? tsToMillis(data.termsAcceptedAt)
+              : undefined,
             createdBy: typeof data.createdBy === 'string' ? data.createdBy : undefined,
             createdAt: tsToMillis(data.createdAt),
             updatedAt: tsToMillis(data.updatedAt),
@@ -837,7 +881,7 @@ class FirebaseRoomService {
 
     // 6. Notifications listener
     const ntfPath = `rooms/${cleanedCode}/notifications`;
-    const ntfQ = query(collection(db, ntfPath), orderBy('createdAt', 'desc'), limit(100));
+    const ntfQ = query(collection(db, ntfPath), orderBy('createdAt', 'desc'), limit(25));
     const unsubNtfs = onSnapshot(
       ntfQ,
       (snap) => {
@@ -934,7 +978,8 @@ class FirebaseRoomService {
       unsubAgreements,
       unsubNtfs,
       unsubBoardSpaces,
-      detachBoardListeners,
+      unsubBoardState,
+      detachBoardCardsListener,
     ];
   }
 
@@ -997,12 +1042,13 @@ class FirebaseRoomService {
         return {
           code: String(data.code || d.id),
           name: String(settings?.name || 'Monopoly Table'),
-          currencySymbol: String(settings?.currencySymbol || '$'),
+          currencySymbol: String(settings?.currencySymbol || 'LKR'),
           startingCash: Number(settings?.startingCash ?? 15000),
           passGoAmount: Number(settings?.passGoAmount ?? 2000),
           playerCount: members.length,
           isBanker: data.ownerUid ? data.ownerUid === uid : data.bankerId === uid,
           boardEnabled: Boolean(data.boardEnabled),
+          loansEnabled: Boolean(data.loansEnabled),
         };
       });
     } catch (error) {
@@ -1025,12 +1071,13 @@ class FirebaseRoomService {
       return {
         code: String(data.code || cleaned),
         name: String(settings?.name || 'Monopoly Table'),
-        currencySymbol: String(settings?.currencySymbol || '$'),
+        currencySymbol: String(settings?.currencySymbol || 'LKR'),
         startingCash: Number(settings?.startingCash ?? 15000),
         passGoAmount: Number(settings?.passGoAmount ?? 2000),
         playerCount: members.length,
         isBanker: data.ownerUid ? data.ownerUid === uid : data.bankerId === uid,
         boardEnabled: Boolean(data.boardEnabled),
+        loansEnabled: Boolean(data.loansEnabled),
       };
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, path);
@@ -1056,11 +1103,13 @@ class FirebaseRoomService {
 
     const startingCash = Math.max(0, Math.min(1000000, Math.round(params.settings.startingCash ?? 15000)));
     const passGoAmount = Math.max(0, Math.min(100000, Math.round(params.settings.passGoAmount ?? 2000)));
+    const jailBailFine = getJailBailFine(params.settings);
     const settings: RoomSettings = {
       name: (params.settings.name?.trim() || `${trimmedName}'s Table`).slice(0, 40),
-      currencySymbol: (params.settings.currencySymbol || '$').slice(0, 4),
+      currencySymbol: (params.settings.currencySymbol || 'LKR').slice(0, 4),
       startingCash,
       passGoAmount,
+      jailBailFine,
       unlimitedBank: params.settings.unlimitedBank ?? true,
     };
 
@@ -1077,6 +1126,7 @@ class FirebaseRoomService {
       bankerId: uid,
       bankBalance,
       boardEnabled: false,
+      loansEnabled: false,
       memberUids: [uid],
       settings,
       createdAt: serverTimestamp(),
@@ -1093,6 +1143,7 @@ class FirebaseRoomService {
       isBankrupt: false,
       boardPosition: 0,
       inJail: false,
+      jailAttempts: 0,
       jailFreeCards: 0,
       joinedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1188,6 +1239,7 @@ class FirebaseRoomService {
             isBankrupt: false,
             boardPosition: 0,
             inJail: false,
+            jailAttempts: 0,
             jailFreeCards: 0,
             joinedAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -1206,6 +1258,7 @@ class FirebaseRoomService {
             isBankrupt: false,
             boardPosition: 0,
             inJail: false,
+            jailAttempts: 0,
             jailFreeCards: 0,
             updatedAt: serverTimestamp(),
           };
@@ -1339,9 +1392,48 @@ class FirebaseRoomService {
       const prevPlayers = snapshotState.room.players;
       const prevTxs = snapshotState.transactions.items;
 
+      // Pre-fetch borrower's active dynamic Bank loans & boardSpaces if Pass GO
+      const passGoLoanRefs: Array<{ id: string; ref: ReturnType<typeof doc> }> = [];
+      const passGoSpaceRefs: Array<{ index: number; ref: ReturnType<typeof doc> }> = [];
+      if (params.isPassGo) {
+        const activeLoansSnap = await getDocs(
+          query(
+            collection(db, 'rooms', code, 'loans'),
+            where('borrowerId', '==', params.toPlayerId),
+            limit(30)
+          )
+        );
+        for (const d of activeLoansSnap.docs) {
+          const ld = d.data();
+          if (
+            ld.lenderId === 'BANK' &&
+            ld.status === 'active' &&
+            typeof ld.roundsRemaining === 'number' &&
+            ld.roundsRemaining > 0
+          ) {
+            passGoLoanRefs.push({ id: d.id, ref: d.ref });
+          }
+        }
+        if (passGoLoanRefs.length > 0) {
+          const spacesSnap = await getDocs(
+            query(collection(db, 'rooms', code, 'boardSpaces'), limit(40))
+          );
+          for (const s of spacesSnap.docs) {
+            const sd = s.data();
+            if (sd.ownerId === params.toPlayerId && typeof sd.index === 'number') {
+              passGoSpaceRefs.push({ index: sd.index, ref: s.ref });
+            }
+          }
+        }
+      }
+
       await runTransaction(db, async (tx) => {
-        const roomSnap = await tx.get(roomRef);
-        const targetSnap = await tx.get(targetRef);
+        const [roomSnap, targetSnap, loanSnaps, spaceSnaps] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(targetRef),
+          Promise.all(passGoLoanRefs.map((entry) => tx.get(entry.ref))),
+          Promise.all(passGoSpaceRefs.map((entry) => tx.get(entry.ref))),
+        ]);
         if (!roomSnap.exists() || !targetSnap.exists()) {
           throw new GameRuleError('Player or room not found.');
         }
@@ -1400,6 +1492,126 @@ class FirebaseRoomService {
         );
 
         if (params.isPassGo) {
+          // Process active dynamic Bank loan round countdowns (and automatic seizure if due)
+          if (loanSnaps.length > 0) {
+            const txSpaceOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
+            const spaceRefByIndex = new Map<number, ReturnType<typeof doc>>();
+            spaceSnaps.forEach((snap, i) => {
+              if (!snap.exists()) return;
+              const sd = snap.data();
+              const idx = Number(sd.index ?? passGoSpaceRefs[i].index);
+              txSpaceOverrides[idx] = sd as Partial<BoardSpaceOverride>;
+              spaceRefByIndex.set(idx, passGoSpaceRefs[i].ref);
+            });
+            const seizedSpaceIndexes = new Set<number>();
+
+            for (let i = 0; i < loanSnaps.length; i += 1) {
+              const lSnap = loanSnaps[i];
+              if (!lSnap.exists()) continue;
+              const ld = lSnap.data();
+              if (
+                ld.lenderId !== 'BANK' ||
+                ld.status !== 'active' ||
+                typeof ld.roundsRemaining !== 'number' ||
+                ld.roundsRemaining <= 0
+              ) {
+                continue;
+              }
+              const remainingDue = Math.max(
+                0,
+                Number(ld.totalDue ?? 0) - Number(ld.amountRepaid ?? 0)
+              );
+              if (remainingDue <= 0) continue;
+
+              const nextRounds = Math.max(0, Math.round(ld.roundsRemaining) - 1);
+              const lRef = passGoLoanRefs[i].ref;
+
+              if (nextRounds === 0) {
+                const profile = calculatePlayerCreditProfile({
+                  playerId: params.toPlayerId,
+                  playerBalance: Number(targetData.balance ?? 0) + amount,
+                  spaceOverrides: Object.fromEntries(
+                    Object.entries(txSpaceOverrides).filter(
+                      ([k]) => !seizedSpaceIndexes.has(Number(k))
+                    )
+                  ),
+                  loans: [],
+                });
+                const collateralIndexes = Array.isArray(ld.collateralSpaceIndexes)
+                  ? ld.collateralSpaceIndexes.filter((n: unknown): n is number => typeof n === 'number')
+                  : [];
+                const plan = planCollateralSeizure({
+                  remainingDue,
+                  collateralSpaceIndexes: collateralIndexes,
+                  ownedDeeds: profile.ownedDeeds,
+                });
+
+                const seizedNames: string[] = [];
+                for (const deed of plan.seizedDeeds) {
+                  const sRef = spaceRefByIndex.get(deed.spaceIndex);
+                  if (!sRef) continue;
+                  seizedSpaceIndexes.add(deed.spaceIndex);
+                  seizedNames.push(deed.propertyName);
+                  tx.update(sRef, {
+                    ownershipStatus: 'unowned',
+                    ownerId: deleteField(),
+                    ownerName: deleteField(),
+                    houses: 0,
+                    hasHotel: false,
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+
+                tx.update(lRef, {
+                  roundsRemaining: 0,
+                  status: 'defaulted',
+                  seizedPropertyNames: seizedNames,
+                  seizedValue: plan.seizedTotal,
+                  defaultedAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+
+                const defaultNtfId = createSafeId('ntf');
+                const seizedText =
+                  seizedNames.length > 0
+                    ? `Seized to Bank: ${seizedNames.join(', ')} (${formatMoneySimple(curr, plan.seizedTotal)}).`
+                    : 'No owned properties available to seize.';
+                tx.set(
+                  doc(db, 'rooms', code, 'notifications', defaultNtfId),
+                  buildNotificationDoc({
+                    id: defaultNtfId,
+                    category: 'loan',
+                    title: 'Bank Loan Defaulted',
+                    message: `${targetData.name}'s loan defaulted (${formatMoneySimple(curr, remainingDue)} due). ${seizedText}`.slice(0, 200),
+                    amount: remainingDue,
+                    highlight: true,
+                    createdBy: uid,
+                  })
+                );
+              } else {
+                tx.update(lRef, {
+                  roundsRemaining: nextRounds,
+                  updatedAt: serverTimestamp(),
+                });
+                if (nextRounds === 1) {
+                  const warnNtfId = createSafeId('ntf');
+                  tx.set(
+                    doc(db, 'rooms', code, 'notifications', warnNtfId),
+                    buildNotificationDoc({
+                      id: warnNtfId,
+                      category: 'loan',
+                      title: 'Bank Loan Due Next Round',
+                      message: `${targetData.name} has 1 round left to repay ${formatMoneySimple(curr, remainingDue)} to the Bank.`,
+                      amount: remainingDue,
+                      highlight: true,
+                      createdBy: uid,
+                    })
+                  );
+                }
+              }
+            }
+          }
+
           const prevGdp = calculateTableGdp(prevPlayers, prevTxs, settings);
           const syntheticPassGoTx: Transaction = {
             id: txId,
@@ -1675,6 +1887,7 @@ class FirebaseRoomService {
       | 'set_balance'
       | 'send_to_jail'
       | 'release_from_jail'
+      | 'set_jail_attempts'
       | 'grant_jail_free_card';
     amount?: number;
   }): Promise<boolean> {
@@ -1688,6 +1901,7 @@ class FirebaseRoomService {
         params.action === 'remove_player' ||
         params.action === 'send_to_jail' ||
         params.action === 'release_from_jail' ||
+        params.action === 'set_jail_attempts' ||
         params.action === 'grant_jail_free_card';
 
       await runTransaction(db, async (tx) => {
@@ -1826,6 +2040,7 @@ class FirebaseRoomService {
           tx.update(targetRef, {
             boardPosition: 10,
             inJail: true,
+            jailAttempts: 0,
             updatedAt: serverTimestamp(),
           });
           if (boardSnap && boardSnap.exists()) {
@@ -1859,9 +2074,16 @@ class FirebaseRoomService {
           return;
         }
 
-        if (params.action === 'release_from_jail') {
+        if (params.action === 'set_jail_attempts') {
+          if (!targetData.inJail) {
+            throw new GameRuleError(`${targetData.name} is not currently in Jail.`);
+          }
+          const nextAttempts = clampJailAttempts(params.amount);
+          const settings = roomData.settings as RoomSettings;
+          const curr = settings.currencySymbol || '$';
+          const fine = getJailBailFine(settings);
           tx.update(targetRef, {
-            inJail: false,
+            jailAttempts: nextAttempts,
             updatedAt: serverTimestamp(),
           });
           if (boardSnap && boardSnap.exists()) {
@@ -1872,7 +2094,59 @@ class FirebaseRoomService {
               id: createSafeId('act'),
               actorId: uid,
               actorName: 'Banker',
-              summary: `${targetData.name} was released from Jail by the Banker.`.slice(0, 160),
+              summary: `${targetData.name} jail dice attempt marked ${nextAttempts}/3 by the Banker.`.slice(0, 160),
+              kind: 'roll',
+              createdAt: Date.now(),
+            };
+            tx.update(boardStateRef, {
+              activityLog: [entry, ...prevLog].slice(0, 25),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          if (nextAttempts >= 3) {
+            tx.set(
+              ntfRef,
+              buildNotificationDoc({
+                id: ntfId,
+                category: 'room',
+                title: 'Jail Bail Required',
+                message: `${targetData.name} used all 3 dice attempts and must pay ${formatMoneySimple(curr, fine)} bail to be released.`.slice(0, 200),
+                amount: fine,
+                highlight: true,
+                createdBy: uid,
+              })
+            );
+          } else {
+            tx.set(
+              ntfRef,
+              buildNotificationDoc({
+                id: ntfId,
+                category: 'room',
+                title: 'Jail Dice Attempt Marked',
+                message: `Banker marked ${targetData.name}'s Jail dice attempts at ${nextAttempts}/3.`,
+                highlight: false,
+                createdBy: uid,
+              })
+            );
+          }
+          return;
+        }
+
+        if (params.action === 'release_from_jail') {
+          tx.update(targetRef, {
+            inJail: false,
+            jailAttempts: 0,
+            updatedAt: serverTimestamp(),
+          });
+          if (boardSnap && boardSnap.exists()) {
+            const prevLog: BoardActivityEntry[] = Array.isArray(boardSnap.data().activityLog)
+              ? boardSnap.data().activityLog
+              : [];
+            const entry: BoardActivityEntry = {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: 'Banker',
+              summary: `${targetData.name} was released from Jail by the Banker (fine waived).`.slice(0, 160),
               kind: 'move',
               createdAt: Date.now(),
             };
@@ -1887,7 +2161,7 @@ class FirebaseRoomService {
               id: ntfId,
               category: 'room',
               title: 'Released from Jail',
-              message: `${targetData.name} was released from Jail by the Banker.`,
+              message: `${targetData.name} was released from Jail by the Banker (fine waived).`,
               highlight: false,
               createdBy: uid,
             })
@@ -1971,6 +2245,10 @@ class FirebaseRoomService {
             updates.passGoAmount !== undefined
               ? Math.max(0, Math.min(100000, Math.round(updates.passGoAmount)))
               : prev.passGoAmount,
+          jailBailFine:
+            updates.jailBailFine !== undefined
+              ? Math.max(0, Math.min(100000, Math.round(updates.jailBailFine)))
+              : getJailBailFine(prev),
           unlimitedBank:
             updates.unlimitedBank !== undefined ? Boolean(updates.unlimitedBank) : prev.unlimitedBank,
         };
@@ -2003,106 +2281,25 @@ class FirebaseRoomService {
     }, 'updateSettings');
   }
 
-  public async createLoan(params: {
-    lenderId: string;
-    borrowerId: string;
-    principal: number;
-    interestPercent: number;
-    note?: string;
-  }): Promise<boolean> {
+  public async setLoansEnabled(enabled: boolean): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
-      const principal = Math.round(params.principal);
-      const interest = Math.max(0, Math.min(200, Math.round(params.interestPercent)));
-      if (!Number.isFinite(principal) || principal <= 0) {
-        throw new GameRuleError('Loan principal must be greater than zero.');
-      }
-      if (params.lenderId === params.borrowerId) {
-        throw new GameRuleError('Lender and borrower must be different.');
-      }
-
       const roomRef = doc(db, 'rooms', code);
-      const borrowerRef = doc(db, 'rooms', code, 'players', params.borrowerId);
-      const loanId = createSafeId('loan');
-      const loanRef = doc(db, 'rooms', code, 'loans', loanId);
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
 
       await runTransaction(db, async (tx) => {
         const roomSnap = await tx.get(roomRef);
-        const borrowerSnap = await tx.get(borrowerRef);
-        if (!roomSnap.exists() || !borrowerSnap.exists()) {
-          throw new GameRuleError('Borrower or room not found.');
-        }
+        if (!roomSnap.exists()) throw new GameRuleError('Room not found.');
         const roomData = roomSnap.data();
-        const settings = roomData.settings as RoomSettings;
-        const curr = settings.currencySymbol || '$';
-        const borrowerData = borrowerSnap.data();
-        const isBanker = roomData.ownerUid ? roomData.ownerUid === uid : roomData.bankerId === uid;
-
-        let lenderName = 'Bank';
-        let lenderData: Record<string, unknown> | null = null;
-        const lenderRef =
-          params.lenderId !== 'BANK' ? doc(db, 'rooms', code, 'players', params.lenderId) : null;
-
-        if (lenderRef) {
-          const lenderSnap = await tx.get(lenderRef);
-          if (!lenderSnap.exists()) throw new GameRuleError('Lender player not found.');
-          lenderData = lenderSnap.data();
-          lenderName = String(lenderData.name);
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
+          throw new GameRuleError('Only the Banker can enable or disable loans.');
         }
 
-        const totalDue = Math.round(principal * (1 + interest / 100));
-        const canInstantDisburse =
-          (params.lenderId === 'BANK' && isBanker && params.borrowerId === uid) ||
-          (params.lenderId === uid && params.borrowerId === uid) ||
-          (params.lenderId === 'BANK' && isBanker);
-
-        if (canInstantDisburse && params.lenderId === 'BANK') {
-          if (!settings.unlimitedBank) {
-            const bankBal = Number(roomData.bankBalance ?? 0);
-            if (bankBal < principal) {
-              throw new GameRuleError('Insufficient funds in Bank Vault for this loan.');
-            }
-            tx.update(roomRef, {
-              bankBalance: bankBal - principal,
-              updatedAt: serverTimestamp(),
-            });
-          }
-          tx.update(borrowerRef, {
-            balance: Number(borrowerData.balance ?? 0) + principal,
-            updatedAt: serverTimestamp(),
-          });
-
-          const txId = createSafeId('tx');
-          tx.set(doc(db, 'rooms', code, 'transactions', txId), {
-            id: txId,
-            type: 'loan_disburse',
-            fromId: 'BANK',
-            fromName: 'Bank',
-            toId: borrowerData.id,
-            toName: String(borrowerData.name),
-            amount: principal,
-            note: `Loan issued (${interest}% interest)`,
-            createdBy: uid,
-            createdAt: serverTimestamp(),
-          });
-        }
-
-        const status: Loan['status'] = canInstantDisburse ? 'active' : 'pending';
-        tx.set(loanRef, {
-          id: loanId,
-          lenderId: params.lenderId,
-          lenderName,
-          borrowerId: borrowerData.id,
-          borrowerName: String(borrowerData.name),
-          principal,
-          interestPercent: interest,
-          totalDue,
-          amountRepaid: 0,
-          status,
-          note: (params.note || '').slice(0, 120),
-          createdBy: uid,
-          createdAt: serverTimestamp(),
+        tx.update(roomRef, {
+          loansEnabled: enabled,
           updatedAt: serverTimestamp(),
         });
 
@@ -2110,16 +2307,252 @@ class FirebaseRoomService {
           ntfRef,
           buildNotificationDoc({
             id: ntfId,
-            category: canInstantDisburse ? 'bank_payout' : 'loan',
-            title: canInstantDisburse ? 'Bank Loan Issued' : 'Loan Request',
-            message: canInstantDisburse
-              ? `Bank issued a ${formatMoneySimple(curr, principal)} loan to ${borrowerData.name} (${interest}% interest).`
-              : `${borrowerData.name} requested a ${formatMoneySimple(curr, principal)} loan from ${lenderName}.`,
-            amount: principal,
-            highlight: canInstantDisburse,
+            category: 'room',
+            title: enabled ? 'Loans Enabled' : 'Loans Hidden',
+            message: enabled
+              ? 'Banker enabled the Loans section for everyone in this room.'
+              : 'Banker disabled and hid the Loans section for this room.',
+            highlight: enabled,
             createdBy: uid,
           })
         );
+      });
+    }, 'setLoansEnabled');
+  }
+
+  public async createLoan(params: {
+    lenderId: string;
+    principal: number;
+    interestPercent?: number;
+    termRounds?: number;
+    collateralSpaceIndexes?: number[];
+    customTerms?: string;
+    note?: string;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const principal = Math.round(params.principal);
+      if (!Number.isFinite(principal) || principal <= 0) {
+        throw new GameRuleError('Loan amount must be greater than zero.');
+      }
+      if (params.lenderId === uid) {
+        throw new GameRuleError('You must apply to the Bank or another player.');
+      }
+
+      const isBankLoan = params.lenderId === 'BANK';
+      const cleanCustomTerms = (params.customTerms || '').trim().slice(0, MAX_PLAYER_LOAN_RULES_LENGTH);
+      if (!isBankLoan && !cleanCustomTerms) {
+        throw new GameRuleError('Type the loan rules & terms before sending a player loan request.');
+      }
+
+      const roomRef = doc(db, 'rooms', code);
+      const borrowerRef = doc(db, 'rooms', code, 'players', uid);
+      const lenderRef = !isBankLoan ? doc(db, 'rooms', code, 'players', params.lenderId) : null;
+      const loanId = createSafeId('loan');
+      const loanRef = doc(db, 'rooms', code, 'loans', loanId);
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      // Pre-fetch spaces & loans when underwriting a Bank loan
+      const spaceRefs: Array<{ index: number; ref: ReturnType<typeof doc> }> = [];
+      const existingLoanRefs: Array<ReturnType<typeof doc>> = [];
+      if (isBankLoan) {
+        const [spacesSnap, loansSnap] = await Promise.all([
+          getDocs(query(collection(db, 'rooms', code, 'boardSpaces'), limit(40))),
+          getDocs(query(collection(db, 'rooms', code, 'loans'), limit(100))),
+        ]);
+        for (const s of spacesSnap.docs) {
+          const sd = s.data();
+          if (sd.ownerId === uid && typeof sd.index === 'number') {
+            spaceRefs.push({ index: sd.index, ref: s.ref });
+          }
+        }
+        for (const l of loansSnap.docs) {
+          const ld = l.data();
+          if (ld.lenderId === 'BANK' && (ld.status === 'active' || ld.status === 'pending')) {
+            existingLoanRefs.push(l.ref);
+          }
+        }
+      }
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, borrowerSnap, lenderSnap, spaceSnaps, existingLoanSnaps] =
+          await Promise.all([
+            tx.get(roomRef),
+            tx.get(borrowerRef),
+            lenderRef ? tx.get(lenderRef) : Promise.resolve(null),
+            Promise.all(spaceRefs.map((entry) => tx.get(entry.ref))),
+            Promise.all(existingLoanRefs.map((r) => tx.get(r))),
+          ]);
+
+        if (!roomSnap.exists() || !borrowerSnap.exists()) {
+          throw new GameRuleError('Borrower or room not found.');
+        }
+        const roomData = roomSnap.data();
+        if (!roomData.loansEnabled) {
+          throw new GameRuleError('Loans are currently disabled by the Banker.');
+        }
+        const settings = roomData.settings as RoomSettings;
+        const curr = settings.currencySymbol || '$';
+        const borrowerData = borrowerSnap.data();
+
+        let lenderName = 'Bank';
+        if (lenderRef) {
+          if (!lenderSnap || !lenderSnap.exists()) {
+            throw new GameRuleError('Selected lending player not found.');
+          }
+          lenderName = String(lenderSnap.data().name);
+        }
+
+        const baseLoanDoc: Record<string, unknown> = {
+          id: loanId,
+          lenderId: params.lenderId,
+          lenderName,
+          borrowerId: borrowerData.id,
+          borrowerName: String(borrowerData.name),
+          principal,
+          amountRepaid: 0,
+          status: 'pending',
+          note: (params.note || '').trim().slice(0, 120),
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+
+        if (isBankLoan) {
+          const txSpaceOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
+          spaceSnaps.forEach((snap, i) => {
+            if (!snap.exists()) return;
+            const sd = snap.data();
+            txSpaceOverrides[Number(sd.index ?? spaceRefs[i].index)] =
+              sd as Partial<BoardSpaceOverride>;
+          });
+          const txLoans: Loan[] = existingLoanSnaps
+            .filter((s) => s.exists())
+            .map((s) => {
+              const d = s.data();
+              return {
+                id: String(d.id || s.id),
+                lenderId: String(d.lenderId || ''),
+                lenderName: String(d.lenderName || ''),
+                borrowerId: String(d.borrowerId || ''),
+                borrowerName: String(d.borrowerName || ''),
+                principal: Number(d.principal ?? 0),
+                interestPercent: Number(d.interestPercent ?? 0),
+                totalDue: Number(d.totalDue ?? 0),
+                amountRepaid: Number(d.amountRepaid ?? 0),
+                status: d.status as Loan['status'],
+                note: String(d.note || ''),
+                collateralSpaceIndexes: Array.isArray(d.collateralSpaceIndexes)
+                  ? d.collateralSpaceIndexes.filter((n: unknown): n is number => typeof n === 'number')
+                  : undefined,
+                createdAt: 0,
+                updatedAt: 0,
+              };
+            });
+
+          const profile = calculatePlayerCreditProfile({
+            playerId: uid,
+            playerBalance: Number(borrowerData.balance ?? 0),
+            spaceOverrides: txSpaceOverrides,
+            loans: txLoans,
+          });
+
+          if (profile.availableCredit <= 0) {
+            throw new GameRuleError(
+              'No Bank credit available based on your current wealth, properties, and active debt.'
+            );
+          }
+          if (principal > profile.availableCredit) {
+            throw new GameRuleError(
+              `Requested amount exceeds your maximum available Bank credit (${formatMoneySimple(curr, profile.availableCredit)}).`
+            );
+          }
+
+          const uniqueCollateral = Array.from(
+            new Set(
+              (params.collateralSpaceIndexes || []).filter(
+                (n) => Number.isInteger(n) && n >= 0 && n < 40
+              )
+            )
+          );
+          const collateralNames: string[] = [];
+          let collateralValue = 0;
+          for (const idx of uniqueCollateral) {
+            const owned = profile.ownedDeeds.find((d) => d.spaceIndex === idx);
+            if (!owned) {
+              throw new GameRuleError('Selected collateral must be a property you currently own.');
+            }
+            if (owned.isPledgedOnActiveLoan) {
+              throw new GameRuleError(
+                `${owned.propertyName} is already pledged to another active or pending Bank loan.`
+              );
+            }
+            collateralNames.push(owned.propertyName);
+            collateralValue += owned.totalValue;
+          }
+
+          const safeRounds = Math.max(
+            MIN_LOAN_TERM_ROUNDS,
+            Math.min(
+              MAX_LOAN_TERM_ROUNDS,
+              Math.round(params.termRounds ?? DEFAULT_LOAN_TERM_ROUNDS)
+            )
+          );
+          const quote = calculateDynamicBankLoanQuote({
+            principal,
+            termRounds: safeRounds,
+            grossLimit: profile.grossLimit,
+            existingBankDebt: profile.existingActiveBankDebt + profile.pendingBankPrincipal,
+            collateralValue,
+          });
+
+          baseLoanDoc.interestPercent = quote.interestPercent;
+          baseLoanDoc.totalDue = quote.totalDue;
+          baseLoanDoc.isDynamicBankLoan = true;
+          baseLoanDoc.termRounds = quote.termRounds;
+          baseLoanDoc.roundsRemaining = quote.termRounds;
+          baseLoanDoc.riskTier = quote.riskTier;
+          if (uniqueCollateral.length > 0) {
+            baseLoanDoc.collateralSpaceIndexes = uniqueCollateral;
+            baseLoanDoc.collateralNames = collateralNames;
+          }
+
+          tx.set(loanRef, baseLoanDoc);
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'loan',
+              title: 'Bank Loan Application',
+              message: `${borrowerData.name} applied for ${formatMoneySimple(curr, principal)} (${quote.interestPercent}%, ${quote.termRounds} ${quote.termRounds === 1 ? 'round' : 'rounds'}).`,
+              amount: principal,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+        } else {
+          const interest = Math.max(0, Math.min(200, Math.round(params.interestPercent ?? 0)));
+          const totalDue = Math.round(principal * (1 + interest / 100));
+
+          baseLoanDoc.interestPercent = interest;
+          baseLoanDoc.totalDue = totalDue;
+          baseLoanDoc.customTerms = cleanCustomTerms;
+          baseLoanDoc.termsAcceptedByLender = false;
+
+          tx.set(loanRef, baseLoanDoc);
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'loan',
+              title: 'Player Loan Request',
+              message: `${borrowerData.name} requested ${formatMoneySimple(curr, principal)} from ${lenderName} (${interest}% interest).`,
+              amount: principal,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+        }
       });
     }, 'createLoan');
   }
@@ -2127,6 +2560,7 @@ class FirebaseRoomService {
   public async respondLoan(params: {
     loanId: string;
     decision: 'approve' | 'decline';
+    acceptedTerms?: boolean;
   }): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const roomRef = doc(db, 'rooms', code);
@@ -2134,9 +2568,44 @@ class FirebaseRoomService {
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
 
+      // Pre-fetch loan metadata to prepare any Bank underwriting reads before transaction
+      const preLoanSnap = await getDoc(loanRef);
+      if (!preLoanSnap.exists()) {
+        throw new GameRuleError('Loan application not found.');
+      }
+      const preLoan = preLoanSnap.data();
+      const isBankApprove =
+        params.decision === 'approve' && String(preLoan.lenderId) === 'BANK';
+
+      const bankSpaceRefs: Array<{ index: number; ref: ReturnType<typeof doc> }> = [];
+      const bankLoanRefs: Array<ReturnType<typeof doc>> = [];
+      if (isBankApprove) {
+        const [spacesSnap, loansSnap] = await Promise.all([
+          getDocs(query(collection(db, 'rooms', code, 'boardSpaces'), limit(40))),
+          getDocs(query(collection(db, 'rooms', code, 'loans'), limit(100))),
+        ]);
+        for (const s of spacesSnap.docs) {
+          const sd = s.data();
+          if (sd.ownerId === String(preLoan.borrowerId) && typeof sd.index === 'number') {
+            bankSpaceRefs.push({ index: sd.index, ref: s.ref });
+          }
+        }
+        for (const l of loansSnap.docs) {
+          if (l.id === params.loanId) continue;
+          const ld = l.data();
+          if (ld.lenderId === 'BANK' && (ld.status === 'active' || ld.status === 'pending')) {
+            bankLoanRefs.push(l.ref);
+          }
+        }
+      }
+
       await runTransaction(db, async (tx) => {
-        const roomSnap = await tx.get(roomRef);
-        const loanSnap = await tx.get(loanRef);
+        const [roomSnap, loanSnap, spaceSnaps, otherLoanSnaps] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(loanRef),
+          Promise.all(bankSpaceRefs.map((e) => tx.get(e.ref))),
+          Promise.all(bankLoanRefs.map((r) => tx.get(r))),
+        ]);
         if (!roomSnap.exists() || !loanSnap.exists()) {
           throw new GameRuleError('Loan or room not found.');
         }
@@ -2146,29 +2615,24 @@ class FirebaseRoomService {
           throw new GameRuleError('Loan is no longer pending.');
         }
 
-        const isLenderOffer =
-          loanData.lenderId !== 'BANK' && loanData.createdBy === loanData.lenderId;
         const isRoomBanker = roomData.ownerUid
           ? roomData.ownerUid === uid
           : roomData.bankerId === uid;
-        const canApprove = isLenderOffer
-          ? loanData.borrowerId === uid
-          : loanData.lenderId === 'BANK'
-            ? isRoomBanker
-            : loanData.lenderId === uid;
+        const canApprove =
+          loanData.lenderId === 'BANK' ? isRoomBanker : loanData.lenderId === uid;
         const canDecline =
           (loanData.lenderId === 'BANK' ? isRoomBanker : loanData.lenderId === uid) ||
           loanData.borrowerId === uid;
 
         if (params.decision === 'approve' && !canApprove) {
           throw new GameRuleError(
-            isLenderOffer
-              ? 'Only the borrower can accept this loan offer.'
-              : 'Only the lender can approve this loan.'
+            loanData.lenderId === 'BANK'
+              ? 'Only the Banker can approve Bank loan applications.'
+              : 'Only the selected lending player can approve this loan request.'
           );
         }
         if (params.decision === 'decline' && !canDecline) {
-          throw new GameRuleError('Not authorized to decline this loan.');
+          throw new GameRuleError('Not authorized to decline or cancel this loan.');
         }
 
         const settings = roomData.settings as RoomSettings;
@@ -2184,8 +2648,8 @@ class FirebaseRoomService {
             buildNotificationDoc({
               id: ntfId,
               category: 'loan',
-              title: 'Loan Declined',
-              message: `Loan of ${formatMoneySimple(curr, Number(loanData.principal))} for ${loanData.borrowerName} was declined.`,
+              title: loanData.borrowerId === uid ? 'Loan Cancelled' : 'Loan Declined',
+              message: `Loan application of ${formatMoneySimple(curr, Number(loanData.principal))} for ${loanData.borrowerName} was ${loanData.borrowerId === uid ? 'cancelled' : 'declined'}.`,
               highlight: false,
               createdBy: uid,
             })
@@ -2193,11 +2657,23 @@ class FirebaseRoomService {
           return;
         }
 
+        // Approve flow
+        if (loanData.lenderId !== 'BANK' && params.acceptedTerms !== true) {
+          throw new GameRuleError(
+            'You must agree to the loan rules & terms before approving.'
+          );
+        }
+
         const borrowerRef = doc(db, 'rooms', code, 'players', String(loanData.borrowerId));
+        const lenderRef =
+          loanData.lenderId !== 'BANK'
+            ? doc(db, 'rooms', code, 'players', String(loanData.lenderId))
+            : null;
         const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
-        const [borrowerSnap, bsSnap] = await Promise.all([
+        const [borrowerSnap, lenderSnap, bsSnap] = await Promise.all([
           tx.get(borrowerRef),
-          roomData.boardEnabled ? tx.get(boardStateRef) : Promise.resolve(null),
+          lenderRef ? tx.get(lenderRef) : Promise.resolve(null),
+          tx.get(boardStateRef),
         ]);
         if (!borrowerSnap.exists()) throw new GameRuleError('Borrower not found.');
         const borrowerData = borrowerSnap.data();
@@ -2214,66 +2690,311 @@ class FirebaseRoomService {
               updatedAt: serverTimestamp(),
             });
           }
+
+          // Re-verify borrower wealth & dynamic quote atomically upon Banker approval
+          const txSpaceOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
+          spaceSnaps.forEach((snap, i) => {
+            if (!snap.exists()) return;
+            const sd = snap.data();
+            txSpaceOverrides[Number(sd.index ?? bankSpaceRefs[i].index)] =
+              sd as Partial<BoardSpaceOverride>;
+          });
+          const txOtherLoans: Loan[] = otherLoanSnaps
+            .filter((s) => s.exists())
+            .map((s) => {
+              const d = s.data();
+              return {
+                id: String(d.id || s.id),
+                lenderId: String(d.lenderId || ''),
+                lenderName: String(d.lenderName || ''),
+                borrowerId: String(d.borrowerId || ''),
+                borrowerName: String(d.borrowerName || ''),
+                principal: Number(d.principal ?? 0),
+                interestPercent: Number(d.interestPercent ?? 0),
+                totalDue: Number(d.totalDue ?? 0),
+                amountRepaid: Number(d.amountRepaid ?? 0),
+                status: d.status as Loan['status'],
+                note: String(d.note || ''),
+                collateralSpaceIndexes: Array.isArray(d.collateralSpaceIndexes)
+                  ? d.collateralSpaceIndexes.filter((n: unknown): n is number => typeof n === 'number')
+                  : undefined,
+                createdAt: 0,
+                updatedAt: 0,
+              };
+            });
+
+          const profile = calculatePlayerCreditProfile({
+            playerId: String(loanData.borrowerId),
+            playerBalance: Number(borrowerData.balance ?? 0),
+            spaceOverrides: txSpaceOverrides,
+            loans: txOtherLoans,
+            excludeLoanId: params.loanId,
+          });
+          const approvalLimit = Math.max(0, profile.grossLimit - profile.existingActiveBankDebt);
+          if (principal > approvalLimit) {
+            throw new GameRuleError(
+              `Borrower no longer qualifies for ${formatMoneySimple(curr, principal)}. Current max credit is ${formatMoneySimple(curr, approvalLimit)}.`
+            );
+          }
+
+          const colIndexes = Array.isArray(loanData.collateralSpaceIndexes)
+            ? loanData.collateralSpaceIndexes.filter((n: unknown): n is number => typeof n === 'number')
+            : [];
+          let collateralValue = 0;
+          for (const idx of colIndexes) {
+            const owned = profile.ownedDeeds.find((d) => d.spaceIndex === idx);
+            if (owned && !owned.isPledgedOnActiveLoan) {
+              collateralValue += owned.totalValue;
+            }
+          }
+          const quote = calculateDynamicBankLoanQuote({
+            principal,
+            termRounds: Number(loanData.termRounds ?? DEFAULT_LOAN_TERM_ROUNDS),
+            grossLimit: profile.grossLimit,
+            existingBankDebt: profile.existingActiveBankDebt,
+            collateralValue,
+          });
+
+          tx.update(loanRef, {
+            status: 'active',
+            interestPercent: quote.interestPercent,
+            totalDue: quote.totalDue,
+            riskTier: quote.riskTier,
+            updatedAt: serverTimestamp(),
+          });
+
+          const txId = createSafeId('tx');
+          tx.set(doc(db, 'rooms', code, 'transactions', txId), {
+            id: txId,
+            type: 'loan_disburse',
+            fromId: 'BANK',
+            fromName: 'Bank',
+            toId: String(loanData.borrowerId),
+            toName: String(loanData.borrowerName),
+            amount: principal,
+            note: `Bank loan approved (${quote.interestPercent}%, ${quote.termRounds} rds)`,
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'bank_payout',
+              title: 'Bank Loan Approved',
+              message: `Bank disbursed ${formatMoneySimple(curr, principal)} to ${loanData.borrowerName} (${quote.interestPercent}%, ${quote.termRounds} rds).`,
+              amount: principal,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
         } else {
-          const lenderRef = doc(db, 'rooms', code, 'players', String(loanData.lenderId));
-          const lenderSnap = await tx.get(lenderRef);
-          if (!lenderSnap.exists()) throw new GameRuleError('Lender not found.');
+          if (!lenderSnap || !lenderSnap.exists()) {
+            throw new GameRuleError('Lender not found.');
+          }
           const lenderData = lenderSnap.data();
           const lenderBal = Number(lenderData.balance ?? 0);
           if (lenderBal < principal) {
-            throw new GameRuleError('Lender does not have enough funds for this loan.');
+            throw new GameRuleError('You do not have enough funds to approve this loan.');
           }
           this.assertAvailableCashAfterCommittedBid(
-            bsSnap && bsSnap.exists() ? (bsSnap.data() as Record<string, unknown>) : null,
+            bsSnap.exists() ? (bsSnap.data() as Record<string, unknown>) : null,
             String(loanData.lenderId),
             lenderBal,
             principal,
             curr
           );
-          tx.update(lenderRef, {
+          tx.update(lenderRef!, {
             balance: lenderBal - principal,
             updatedAt: serverTimestamp(),
           });
+
+          tx.update(loanRef, {
+            status: 'active',
+            termsAcceptedByLender: true,
+            termsAcceptedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          const txId = createSafeId('tx');
+          tx.set(doc(db, 'rooms', code, 'transactions', txId), {
+            id: txId,
+            type: 'loan_disburse',
+            fromId: String(loanData.lenderId),
+            fromName: String(loanData.lenderName),
+            toId: String(loanData.borrowerId),
+            toName: String(loanData.borrowerName),
+            amount: principal,
+            note: `Player loan approved (${loanData.interestPercent}% interest)`,
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+
+          tx.set(
+            ntfRef,
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'loan',
+              title: 'Player Loan Approved',
+              message: `${loanData.lenderName} accepted rules and disbursed ${formatMoneySimple(curr, principal)} to ${loanData.borrowerName}.`,
+              amount: principal,
+              highlight: false,
+              createdBy: uid,
+            })
+          );
         }
 
         tx.update(borrowerRef, {
           balance: Number(borrowerData.balance ?? 0) + principal,
           updatedAt: serverTimestamp(),
         });
-
-        tx.update(loanRef, {
-          status: 'active',
-          updatedAt: serverTimestamp(),
-        });
-
-        const txId = createSafeId('tx');
-        tx.set(doc(db, 'rooms', code, 'transactions', txId), {
-          id: txId,
-          type: 'loan_disburse',
-          fromId: String(loanData.lenderId),
-          fromName: String(loanData.lenderName),
-          toId: String(loanData.borrowerId),
-          toName: String(loanData.borrowerName),
-          amount: principal,
-          note: `Loan approved (${loanData.interestPercent}% interest)`,
-          createdBy: uid,
-          createdAt: serverTimestamp(),
-        });
-
-        tx.set(
-          ntfRef,
-          buildNotificationDoc({
-            id: ntfId,
-            category: loanData.lenderId === 'BANK' ? 'bank_payout' : 'loan',
-            title: 'Loan Approved',
-            message: `${loanData.lenderName} disbursed ${formatMoneySimple(curr, principal)} to ${loanData.borrowerName}.`,
-            amount: principal,
-            highlight: loanData.lenderId === 'BANK',
-            createdBy: uid,
-          })
-        );
       });
     }, 'respondLoan');
+  }
+
+  public async advanceBankLoanRound(loanId: string): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const roomRef = doc(db, 'rooms', code);
+      const loanRef = doc(db, 'rooms', code, 'loans', loanId);
+
+      const preLoanSnap = await getDoc(loanRef);
+      if (!preLoanSnap.exists()) throw new GameRuleError('Loan not found.');
+      const preLoan = preLoanSnap.data();
+      const borrowerId = String(preLoan.borrowerId);
+
+      const spacesSnap = await getDocs(
+        query(collection(db, 'rooms', code, 'boardSpaces'), limit(40))
+      );
+      const spaceRefs: Array<{ index: number; ref: ReturnType<typeof doc> }> = [];
+      for (const s of spacesSnap.docs) {
+        const sd = s.data();
+        if (sd.ownerId === borrowerId && typeof sd.index === 'number') {
+          spaceRefs.push({ index: sd.index, ref: s.ref });
+        }
+      }
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, loanSnap, spaceSnaps] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(loanRef),
+          Promise.all(spaceRefs.map((e) => tx.get(e.ref))),
+        ]);
+        if (!roomSnap.exists() || !loanSnap.exists()) {
+          throw new GameRuleError('Loan or room not found.');
+        }
+        const roomData = roomSnap.data();
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
+          throw new GameRuleError('Only the Banker can advance Bank loan rounds.');
+        }
+        const ld = loanSnap.data();
+        if (ld.lenderId !== 'BANK' || ld.status !== 'active') {
+          throw new GameRuleError('Only active Bank loans have round countdowns.');
+        }
+        const prevRounds = Number(ld.roundsRemaining ?? 0);
+        if (prevRounds <= 0) {
+          throw new GameRuleError('This loan already has 0 rounds remaining.');
+        }
+
+        const settings = roomData.settings as RoomSettings;
+        const curr = settings.currencySymbol || '$';
+        const remainingDue = Math.max(
+          0,
+          Number(ld.totalDue ?? 0) - Number(ld.amountRepaid ?? 0)
+        );
+        const nextRounds = Math.max(0, Math.round(prevRounds) - 1);
+
+        if (nextRounds === 0 && remainingDue > 0) {
+          const txSpaceOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
+          const spaceRefByIndex = new Map<number, ReturnType<typeof doc>>();
+          spaceSnaps.forEach((snap, i) => {
+            if (!snap.exists()) return;
+            const sd = snap.data();
+            const idx = Number(sd.index ?? spaceRefs[i].index);
+            txSpaceOverrides[idx] = sd as Partial<BoardSpaceOverride>;
+            spaceRefByIndex.set(idx, spaceRefs[i].ref);
+          });
+
+          const profile = calculatePlayerCreditProfile({
+            playerId: borrowerId,
+            playerBalance: 0,
+            spaceOverrides: txSpaceOverrides,
+            loans: [],
+          });
+          const collateralIndexes = Array.isArray(ld.collateralSpaceIndexes)
+            ? ld.collateralSpaceIndexes.filter((n: unknown): n is number => typeof n === 'number')
+            : [];
+          const plan = planCollateralSeizure({
+            remainingDue,
+            collateralSpaceIndexes: collateralIndexes,
+            ownedDeeds: profile.ownedDeeds,
+          });
+
+          const seizedNames: string[] = [];
+          for (const deed of plan.seizedDeeds) {
+            const sRef = spaceRefByIndex.get(deed.spaceIndex);
+            if (!sRef) continue;
+            seizedNames.push(deed.propertyName);
+            tx.update(sRef, {
+              ownershipStatus: 'unowned',
+              ownerId: deleteField(),
+              ownerName: deleteField(),
+              houses: 0,
+              hasHotel: false,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          tx.update(loanRef, {
+            roundsRemaining: 0,
+            status: 'defaulted',
+            seizedPropertyNames: seizedNames,
+            seizedValue: plan.seizedTotal,
+            defaultedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          const ntfId = createSafeId('ntf');
+          const seizedText =
+            seizedNames.length > 0
+              ? `Seized to Bank: ${seizedNames.join(', ')} (${formatMoneySimple(curr, plan.seizedTotal)}).`
+              : 'No owned properties available to seize.';
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'loan',
+              title: 'Bank Loan Defaulted',
+              message: `${ld.borrowerName}'s loan defaulted (${formatMoneySimple(curr, remainingDue)} due). ${seizedText}`.slice(0, 200),
+              amount: remainingDue,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+        } else {
+          tx.update(loanRef, {
+            roundsRemaining: nextRounds,
+            updatedAt: serverTimestamp(),
+          });
+          const ntfId = createSafeId('ntf');
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'loan',
+              title: nextRounds === 1 ? 'Bank Loan Due Next Round' : 'Loan Round Advanced',
+              message: `${ld.borrowerName} has ${nextRounds} ${nextRounds === 1 ? 'round' : 'rounds'} left to repay ${formatMoneySimple(curr, remainingDue)}.`,
+              amount: remainingDue,
+              highlight: nextRounds === 1,
+              createdBy: uid,
+            })
+          );
+        }
+      });
+    }, 'advanceBankLoanRound');
   }
 
   public async repayLoan(params: { loanId: string; amount: number }): Promise<boolean> {
@@ -3403,6 +4124,11 @@ class FirebaseRoomService {
             : roll.freedFromJail
               ? false
               : Boolean(playerData.inJail),
+          jailAttempts: roll.sentToJail || roll.freedFromJail
+            ? 0
+            : roll.stayedInJail
+              ? clampJailAttempts(Number(playerData.jailAttempts ?? 0) + 1)
+              : clampJailAttempts(playerData.jailAttempts),
           updatedAt: serverTimestamp(),
         });
 
@@ -3606,6 +4332,7 @@ class FirebaseRoomService {
           tx.update(playerRef, {
             boardPosition: 10,
             inJail: true,
+            jailAttempts: 0,
             updatedAt: serverTimestamp(),
           });
           const ntfId = createSafeId('ntf');
@@ -4085,6 +4812,158 @@ class FirebaseRoomService {
         });
       });
     }, 'declinePropertyAndStartAuction');
+  }
+
+  public async startBankDeedAuction(params: {
+    spaceIndex: number;
+    durationSeconds?: number;
+    startingBid?: number;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const baseSpace = MONOPOLY_GLOBAL_SPACES[params.spaceIndex];
+      if (!baseSpace || !baseSpace.defaultDeed) {
+        throw new GameRuleError('Selected Title Deed cannot be auctioned.');
+      }
+
+      await this.syncServerClock(false);
+
+      const roomRef = doc(db, 'rooms', code);
+      const playerRef = doc(db, 'rooms', code, 'players', uid);
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, playerSnap, bsSnap, spaceSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(playerRef),
+          tx.get(boardStateRef),
+          tx.get(spaceRef),
+        ]);
+        if (!roomSnap.exists() || !playerSnap.exists()) {
+          throw new GameRuleError('Room or player record not found.');
+        }
+        const roomData = roomSnap.data();
+        const isCreator = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreator) {
+          throw new GameRuleError('Only the Banker can start a live bank deed auction.');
+        }
+        if (bsSnap.exists() && bsSnap.data().turnPhase === 'auction_active') {
+          throw new GameRuleError('Another auction is already live. Wait for it to finish.');
+        }
+        const existingData = spaceSnap.exists() ? spaceSnap.data() : null;
+        if (
+          existingData &&
+          (existingData.ownershipStatus === 'owned' || existingData.ownershipStatus === 'mortgaged') &&
+          existingData.ownerId
+        ) {
+          throw new GameRuleError('Only unowned deeds in the Bank Stack can be auctioned.');
+        }
+
+        const resolved = resolveSpaceDeed(
+          baseSpace,
+          existingData
+            ? {
+                name: typeof existingData.name === 'string' ? existingData.name : undefined,
+                purchasePrice: Number(existingData.purchasePrice ?? 0),
+                configStatus: existingData.configStatus === 'configured' ? 'configured' : 'placeholder',
+              }
+            : undefined
+        );
+        if (!resolved) {
+          throw new GameRuleError('Title Deed details not found.');
+        }
+
+        const playerData = playerSnap.data();
+        const price = Math.max(0, Math.round(resolved.purchasePrice));
+        const minIncrement = price >= 500 ? 50 : 10;
+        const requestedStart =
+          params.startingBid !== undefined && Number.isFinite(Number(params.startingBid))
+            ? Math.round(Number(params.startingBid))
+            : undefined;
+        const startingBid =
+          requestedStart !== undefined && requestedStart >= 1
+            ? Math.min(100000000, requestedStart)
+            : price >= 500
+              ? 50
+              : 10;
+        const durationMs = Math.max(
+          10000,
+          Math.min(120000, Math.round((params.durationSeconds ?? 25) * 1000))
+        );
+        const nowMs = this.getSyncedNowMs();
+
+        const auction: PropertyAuction = {
+          auctionId: createSafeId('auc'),
+          spaceIndex: baseSpace.index,
+          propertyName: resolved.propertyName.slice(0, 48),
+          purchasePrice: price,
+          startingBid,
+          minIncrement,
+          currentBid: 0,
+          highestBidderId: null,
+          highestBidderName: null,
+          startedById: uid,
+          startedByName: String(playerData.name).slice(0, 40),
+          startedAt: nowMs,
+          endsAt: nowMs + durationMs,
+          durationMs,
+          bidCount: 0,
+          passedPlayerIds: [],
+          lastBidAt: nowMs,
+        };
+
+        const entry: BoardActivityEntry = {
+          id: createSafeId('act'),
+          actorId: uid,
+          actorName: String(playerData.name),
+          summary: `${playerData.name} opened a live bank auction for ${auction.propertyName} (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
+          kind: 'config',
+          createdAt: nowMs,
+        };
+
+        const ntfId = createSafeId('ntf');
+        tx.set(
+          doc(db, 'rooms', code, 'notifications', ntfId),
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: 'Bank Auction Started',
+            message: `${playerData.name} opened bidding for ${auction.propertyName} (${Math.round(durationMs / 1000)}s)!`,
+            highlight: true,
+            createdBy: uid,
+          })
+        );
+
+        if (!bsSnap.exists()) {
+          const members: string[] = Array.isArray(roomData.memberUids)
+            ? roomData.memberUids.map((m) => String(m)).filter(Boolean)
+            : [];
+          const turnOrder = [uid, ...members.filter((m) => m !== uid)].slice(0, 16);
+          tx.set(boardStateRef, {
+            id: 'current',
+            currentTurnPlayerId: uid,
+            turnOrder,
+            turnSeq: 1,
+            turnPhase: 'auction_active',
+            activeAuction: auction,
+            activityLog: [entry],
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const prevLog: BoardActivityEntry[] = Array.isArray(bsSnap.data().activityLog)
+            ? bsSnap.data().activityLog
+            : [];
+          tx.update(boardStateRef, {
+            turnPhase: 'auction_active',
+            activeAuction: auction,
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+    }, 'startBankDeedAuction');
   }
 
   public async placeAuctionBid(bidAmount: number): Promise<boolean> {
@@ -5438,6 +6317,8 @@ class FirebaseRoomService {
 
         const propertyName = String(existingData.name || baseSpace.name);
         const mortgageValue = Math.max(0, Math.round(Number(existingData.mortgageValue ?? 0)));
+        const unmortgageCost = getUnmortgageCost(mortgageValue);
+        const unmortgageInterest = Math.max(0, unmortgageCost - mortgageValue);
         const ownerBal = Number(ownerData.balance ?? 0);
         const willMortgage = existingData.ownershipStatus === 'owned';
 
@@ -5472,28 +6353,28 @@ class FirebaseRoomService {
             });
           }
         } else {
-          if (ownerBal < mortgageValue) {
+          if (ownerBal < unmortgageCost) {
             throw new GameRuleError(
-              `Insufficient funds. Need ${formatMoneySimple(curr, mortgageValue)} to unmortgage ${propertyName}.`
+              `Insufficient funds. Need ${formatMoneySimple(curr, unmortgageCost)} (${formatMoneySimple(curr, mortgageValue)} + ${formatMoneySimple(curr, unmortgageInterest)} interest) to unmortgage ${propertyName}.`
             );
           }
-          if (mortgageValue > 0) {
+          if (unmortgageCost > 0) {
             this.assertAvailableCashAfterCommittedBid(
               boardSnap.exists() ? boardSnap.data() : null,
               uid,
               ownerBal,
-              mortgageValue,
+              unmortgageCost,
               curr
             );
           }
-          if (mortgageValue > 0) {
+          if (unmortgageCost > 0) {
             tx.update(ownerRef, {
-              balance: ownerBal - mortgageValue,
+              balance: ownerBal - unmortgageCost,
               updatedAt: serverTimestamp(),
             });
             if (!settings.unlimitedBank) {
               tx.update(roomRef, {
-                bankBalance: Number(roomData.bankBalance ?? 0) + mortgageValue,
+                bankBalance: Number(roomData.bankBalance ?? 0) + unmortgageCost,
                 updatedAt: serverTimestamp(),
               });
             }
@@ -5505,8 +6386,8 @@ class FirebaseRoomService {
               fromName: String(ownerData.name),
               toId: 'BANK',
               toName: 'Bank',
-              amount: mortgageValue,
-              note: `Unmortgaged ${propertyName}`.slice(0, 100),
+              amount: unmortgageCost,
+              note: `Unmortgaged ${propertyName} (incl. 10% interest)`.slice(0, 100),
               createdBy: uid,
               createdAt: serverTimestamp(),
             });
@@ -5522,7 +6403,7 @@ class FirebaseRoomService {
 
         const summaryText = willMortgage
           ? `${ownerData.name} mortgaged ${propertyName} for ${formatMoneySimple(curr, mortgageValue)}.`
-          : `${ownerData.name} unmortgaged ${propertyName} for ${formatMoneySimple(curr, mortgageValue)}.`;
+          : `${ownerData.name} unmortgaged ${propertyName} for ${formatMoneySimple(curr, unmortgageCost)} (incl. 10% interest).`;
 
         const ntfId = createSafeId('ntf');
         tx.set(
@@ -5532,7 +6413,13 @@ class FirebaseRoomService {
             category: willMortgage ? 'bank_payout' : 'bank_collect',
             title: willMortgage ? 'Property Mortgaged' : 'Property Unmortgaged',
             message: summaryText.slice(0, 200),
-            amount: mortgageValue > 0 ? mortgageValue : undefined,
+            amount: willMortgage
+              ? mortgageValue > 0
+                ? mortgageValue
+                : undefined
+              : unmortgageCost > 0
+                ? unmortgageCost
+                : undefined,
             highlight: true,
             createdBy: uid,
           })
@@ -5596,6 +6483,12 @@ class FirebaseRoomService {
         }
         if (Boolean(existingData.hasHotel) || Number(existingData.houses ?? 0) > 0) {
           throw new GameRuleError('Sell all houses or hotels before selling this property to the Bank.');
+        }
+        const pledgedOnSell = getActivePledgedSpaceIndexes(store.getState().loans.items);
+        if (pledgedOnSell.has(spaceIndex)) {
+          throw new GameRuleError(
+            'This property is pledged as Bank loan collateral and cannot be sold until the loan is repaid.'
+          );
         }
 
         const propertyName = String(existingData.name || baseSpace.name);
@@ -5728,6 +6621,12 @@ class FirebaseRoomService {
         }
         if (targetData.isBankrupt) {
           throw new GameRuleError(`${targetData.name} is bankrupt and cannot receive properties.`);
+        }
+        const pledgedOnTransfer = getActivePledgedSpaceIndexes(store.getState().loans.items);
+        if (pledgedOnTransfer.has(params.spaceIndex)) {
+          throw new GameRuleError(
+            'This property is pledged as Bank loan collateral and cannot be transferred until the loan is repaid.'
+          );
         }
 
         const propertyName = String(existingData.name || baseSpace.name);
@@ -5894,6 +6793,7 @@ class FirebaseRoomService {
 
         tx.update(playerRef, {
           inJail: false,
+          jailAttempts: 0,
           jailFreeCards: cards - 1,
           updatedAt: serverTimestamp(),
         });
@@ -5958,28 +6858,31 @@ class FirebaseRoomService {
           throw new GameRuleError('You are not currently in Jail.');
         }
 
-        const bailAmount = Math.max(50, Math.round((Number(settings.passGoAmount || 2000)) * 0.25));
+        const bailAmount = getJailBailFine(settings);
         const playerBal = Number(playerData.balance ?? 0);
         if (playerBal < bailAmount) {
           throw new GameRuleError(
             `Insufficient funds. Bail costs ${formatMoneySimple(curr, bailAmount)}.`
           );
         }
-        this.assertAvailableCashAfterCommittedBid(
-          boardSnap.exists() ? boardSnap.data() : null,
-          uid,
-          playerBal,
-          bailAmount,
-          curr
-        );
+        if (bailAmount > 0) {
+          this.assertAvailableCashAfterCommittedBid(
+            boardSnap.exists() ? boardSnap.data() : null,
+            uid,
+            playerBal,
+            bailAmount,
+            curr
+          );
+        }
 
         tx.update(playerRef, {
           balance: playerBal - bailAmount,
           inJail: false,
+          jailAttempts: 0,
           updatedAt: serverTimestamp(),
         });
 
-        if (!settings.unlimitedBank) {
+        if (bailAmount > 0 && !settings.unlimitedBank) {
           tx.update(roomRef, {
             bankBalance: Number(roomData.bankBalance ?? 0) + bailAmount,
             updatedAt: serverTimestamp(),

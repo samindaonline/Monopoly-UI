@@ -53,17 +53,18 @@ service cloud.firestore {
     function isValidRoomSettings(s) {
       return s is map
         && s.keys().hasAll(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
-        && s.keys().hasOnly(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
+        && s.keys().hasOnly(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'jailBailFine', 'unlimitedBank'])
         && s.name is string && s.name.size() >= 1 && s.name.size() <= 40
         && s.currencySymbol is string && s.currencySymbol.size() >= 1 && s.currencySymbol.size() <= 4
         && s.startingCash is number && s.startingCash >= 0 && s.startingCash <= 1000000
         && s.passGoAmount is number && s.passGoAmount >= 0 && s.passGoAmount <= 100000
+        && (!('jailBailFine' in s) || (s.jailBailFine is number && s.jailBailFine >= 0 && s.jailBailFine <= 100000))
         && s.unlimitedBank is bool;
     }
 
     function isValidRoom(data, roomCode) {
       return data.keys().hasAll(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'boardEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'boardEnabled', 'loansEnabled', 'createdAt', 'updatedAt'])
         && data.code == roomCode
         && isValidRoomCode(data.code)
         && isValidId(data.ownerUid)
@@ -73,13 +74,14 @@ service cloud.firestore {
         && data.memberUids[0] is string && isValidId(data.memberUids[0])
         && isValidRoomSettings(data.settings)
         && (!('boardEnabled' in data) || data.boardEnabled is bool)
+        && (!('loansEnabled' in data) || data.loansEnabled is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidPlayer(data, playerId) {
       return data.keys().hasAll(['id', 'name', 'color', 'balance', 'isBanker', 'isBankrupt', 'joinedAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'jailFreeCards', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'joinedAt', 'updatedAt'])
         && data.id == playerId
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 32
@@ -91,6 +93,7 @@ service cloud.firestore {
         && (!('tokenId' in data) || (data.tokenId is string && data.tokenId.size() >= 1 && data.tokenId.size() <= 32 && data.tokenId.matches('^[a-z0-9_]+$')))
         && (!('boardPosition' in data) || (data.boardPosition is number && data.boardPosition >= 0 && data.boardPosition <= 39))
         && (!('inJail' in data) || data.inJail is bool)
+        && (!('jailAttempts' in data) || (data.jailAttempts is number && data.jailAttempts >= 0 && data.jailAttempts <= 3))
         && (!('jailFreeCards' in data) || (data.jailFreeCards is number && data.jailFreeCards >= 0 && data.jailFreeCards <= 16))
         && data.joinedAt is timestamp
         && data.updatedAt is timestamp;
@@ -114,7 +117,7 @@ service cloud.firestore {
 
     function isValidLoan(data, loanId) {
       return data.keys().hasAll(['id', 'lenderId', 'lenderName', 'borrowerId', 'borrowerName', 'principal', 'interestPercent', 'totalDue', 'amountRepaid', 'status', 'note', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'lenderId', 'lenderName', 'borrowerId', 'borrowerName', 'principal', 'interestPercent', 'totalDue', 'amountRepaid', 'status', 'note', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'lenderId', 'lenderName', 'borrowerId', 'borrowerName', 'principal', 'interestPercent', 'totalDue', 'amountRepaid', 'status', 'note', 'isDynamicBankLoan', 'termRounds', 'roundsRemaining', 'riskTier', 'collateralSpaceIndexes', 'collateralNames', 'seizedPropertyNames', 'seizedValue', 'defaultedAt', 'customTerms', 'termsAcceptedByLender', 'termsAcceptedAt', 'createdBy', 'createdAt', 'updatedAt'])
         && data.id == loanId
         && isValidId(data.id) && data.id.size() <= 64
         && data.lenderId is string && data.lenderId.size() >= 1 && data.lenderId.size() <= 128
@@ -125,8 +128,20 @@ service cloud.firestore {
         && data.interestPercent is number && data.interestPercent >= 0 && data.interestPercent <= 200
         && data.totalDue is number && data.totalDue >= data.principal && data.totalDue <= 300000000
         && data.amountRepaid is number && data.amountRepaid >= 0 && data.amountRepaid <= data.totalDue
-        && data.status in ['pending', 'active', 'repaid', 'declined']
+        && data.status in ['pending', 'active', 'repaid', 'declined', 'defaulted']
         && data.note is string && data.note.size() <= 120
+        && (!('isDynamicBankLoan' in data) || data.isDynamicBankLoan is bool)
+        && (!('termRounds' in data) || (data.termRounds is number && data.termRounds >= 1 && data.termRounds <= 6))
+        && (!('roundsRemaining' in data) || (data.roundsRemaining is number && data.roundsRemaining >= 0 && data.roundsRemaining <= 6))
+        && (!('riskTier' in data) || data.riskTier in ['low', 'moderate', 'elevated', 'high'])
+        && (!('collateralSpaceIndexes' in data) || (data.collateralSpaceIndexes is list && data.collateralSpaceIndexes.size() <= 28))
+        && (!('collateralNames' in data) || (data.collateralNames is list && data.collateralNames.size() <= 28))
+        && (!('seizedPropertyNames' in data) || (data.seizedPropertyNames is list && data.seizedPropertyNames.size() <= 28))
+        && (!('seizedValue' in data) || (data.seizedValue is number && data.seizedValue >= 0 && data.seizedValue <= 100000000))
+        && (!('defaultedAt' in data) || data.defaultedAt is timestamp)
+        && (!('customTerms' in data) || (data.customTerms is string && data.customTerms.size() <= 400))
+        && (!('termsAcceptedByLender' in data) || data.termsAcceptedByLender is bool)
+        && (!('termsAcceptedAt' in data) || data.termsAcceptedAt is timestamp)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -303,6 +318,7 @@ service cloud.firestore {
         && incoming().memberUids.size() == 1
         && incoming().memberUids[0] == request.auth.uid
         && (!('boardEnabled' in incoming()) || incoming().boardEnabled == false)
+        && (!('loansEnabled' in incoming()) || incoming().loansEnabled == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -339,7 +355,7 @@ service cloud.firestore {
           // Action: Room creator (Banker) manages room settings, board activation, or membership
           || (
             existing().ownerUid == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'loansEnabled', 'updatedAt'])
           )
         );
 
@@ -384,14 +400,19 @@ service cloud.firestore {
                 )
                 || (
                   playerId == request.auth.uid
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['boardPosition', 'inJail', 'jailFreeCards', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'updatedAt'])
                 )
                 || (
                   playerId == request.auth.uid
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'inJail', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'inJail', 'jailAttempts', 'updatedAt'])
                   && existing().inJail == true
                   && incoming().inJail == false
-                  && incoming().balance <= existing().balance - 50
+                  && (!('jailAttempts' in incoming()) || incoming().jailAttempts == 0)
+                  && incoming().balance <= existing().balance - (
+                    ('jailBailFine' in get(/databases/$(database)/documents/rooms/$(roomCode)).data.settings)
+                      ? get(/databases/$(database)/documents/rooms/$(roomCode)).data.settings.jailBailFine
+                      : 500
+                  )
                 )
                 || (
                   playerId == request.auth.uid
@@ -413,7 +434,7 @@ service cloud.firestore {
                 )
                 || (
                   isRoomBankerOrOwner(roomCode)
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'jailFreeCards', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'updatedAt'])
                 )
               )
             )
@@ -423,8 +444,9 @@ service cloud.firestore {
               && isRoomMemberAfter(roomCode)
               && incoming().isBanker == false
               && incoming().isBankrupt == false
+              && (!('jailAttempts' in incoming()) || incoming().jailAttempts == 0)
               && (!('jailFreeCards' in incoming()) || incoming().jailFreeCards == 0)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'boardPosition', 'inJail', 'jailFreeCards', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'photoUrl', 'balance', 'isBanker', 'isBankrupt', 'boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'updatedAt'])
             )
           );
 
@@ -459,7 +481,26 @@ service cloud.firestore {
           && isValidId(loanId)
           && isValidLoan(incoming(), loanId)
           && isRoomMember(roomCode)
+          && get(/databases/$(database)/documents/rooms/$(roomCode)).data.loansEnabled == true
           && incoming().createdBy == request.auth.uid
+          && incoming().borrowerId == request.auth.uid
+          && incoming().lenderId != incoming().borrowerId
+          && incoming().status == 'pending'
+          && incoming().amountRepaid == 0
+          && (!('termsAcceptedByLender' in incoming()) || incoming().termsAcceptedByLender == false)
+          && (
+            (
+              incoming().lenderId == 'BANK'
+              && ('isDynamicBankLoan' in incoming()) && incoming().isDynamicBankLoan == true
+              && ('termRounds' in incoming()) && ('roundsRemaining' in incoming())
+              && incoming().roundsRemaining == incoming().termRounds
+              && incoming().interestPercent >= 10 && incoming().interestPercent <= 35
+            )
+            || (
+              incoming().lenderId != 'BANK'
+              && ('customTerms' in incoming()) && incoming().customTerms.size() >= 1
+            )
+          )
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
 
@@ -473,15 +514,50 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && (existing().status == 'pending' || existing().status == 'active')
           && (
+            // Banker approves a pending Bank loan application (with live formula re-check)
             (
               existing().status == 'pending'
-              && incoming().status in ['active', 'declined']
+              && incoming().status == 'active'
+              && existing().lenderId == 'BANK'
+              && isRoomBankerOrOwner(roomCode)
+              && incoming().interestPercent >= 10 && incoming().interestPercent <= 35
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'interestPercent', 'totalDue', 'riskTier', 'updatedAt'])
+            )
+            // Lender player explicitly agrees to typed rules and approves a pending Player loan
+            || (
+              existing().status == 'pending'
+              && incoming().status == 'active'
+              && existing().lenderId != 'BANK'
+              && existing().lenderId == request.auth.uid
+              && incoming().termsAcceptedByLender == true
+              && incoming().termsAcceptedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'termsAcceptedByLender', 'termsAcceptedAt', 'updatedAt'])
+            )
+            // Applicant cancels or lender/Banker declines a pending application
+            || (
+              existing().status == 'pending'
+              && incoming().status == 'declined'
+              && (
+                existing().borrowerId == request.auth.uid
+                || existing().lenderId == request.auth.uid
+                || (existing().lenderId == 'BANK' && isRoomBankerOrOwner(roomCode))
+              )
               && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
             )
+            // Borrower or Banker records repayment on an active loan
             || (
               existing().status == 'active'
               && incoming().status in ['active', 'repaid']
+              && (existing().borrowerId == request.auth.uid || isRoomBankerOrOwner(roomCode))
               && incoming().diff(existing()).affectedKeys().hasOnly(['amountRepaid', 'status', 'updatedAt'])
+            )
+            // Banker advances round countdown or marks overdue Bank loan defaulted with seizure summary
+            || (
+              existing().status == 'active'
+              && existing().lenderId == 'BANK'
+              && isRoomBankerOrOwner(roomCode)
+              && incoming().status in ['active', 'defaulted']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['roundsRemaining', 'status', 'seizedPropertyNames', 'seizedValue', 'defaultedAt', 'updatedAt'])
             )
           );
 
@@ -810,7 +886,7 @@ service cloud.firestore {
                   && (
                     existing().mortgageValue == 0
                     || getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance
-                       <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - existing().mortgageValue
+                       <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - (existing().mortgageValue * 11 / 10)
                   )
                 )
               )

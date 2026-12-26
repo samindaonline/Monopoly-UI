@@ -40,7 +40,7 @@ import {
   setDecisionModalMinimized,
 } from '../store/slices/uiSlice';
 import type { BoardSpaceConfig, CardDeckType, Player, PropertyDeedData } from '../types/monopoly';
-import { formatMoney, formatTimeShort } from '../utils/format';
+import { formatMoney, formatTimeShort, getJailBailFine } from '../utils/format';
 import { playBoardStep, playCardDraw } from '../utils/soundEffects';
 import { DrawnCardModal } from './BoardCardModal';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
@@ -310,10 +310,7 @@ export function MonopolyBoardView() {
     !board?.activeCard;
   const canEndTurn =
     isMyTurn && turnPhase === 'ready_to_end' && !board?.activeCard && !rolling;
-  const jailBailAmount = Math.max(
-    50,
-    Math.round((room.settings?.passGoAmount ?? 2000) * 0.25)
-  );
+  const jailBailAmount = getJailBailFine(room.settings);
   const myJailFreeCards = Math.max(
     0,
     Math.round(Number(currentPlayer?.jailFreeCards ?? 0))
