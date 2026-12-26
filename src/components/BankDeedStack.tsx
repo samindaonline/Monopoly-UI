@@ -37,6 +37,7 @@ import type {
 import { formatMoney, formatTimeShort } from '../utils/format';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { DeedCardModal } from './DeedCardModal';
+import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface ResolvedDeedEntry {
@@ -80,7 +81,7 @@ export function BankDeedStack() {
   // Modal states
   const [sendEntry, setSendEntry] = useState<ResolvedDeedEntry | null>(null);
   const [recipientId, setRecipientId] = useState<string>('');
-  const [paymentMode, setPaymentMode] = useState<'already_paid' | 'collect'>('already_paid');
+  const [paymentMode, setPaymentMode] = useState<'already_paid' | 'collect' | ''>('');
   const [collectAmount, setCollectAmount] = useState<string>('0');
   const [sendingDeed, setSendingDeed] = useState(false);
 
@@ -207,32 +208,44 @@ export function BankDeedStack() {
     }));
   }, [filteredDeeds]);
 
-  const openSendModal = (entry: ResolvedDeedEntry, preferredPlayerId?: string) => {
-    const defaultRecipient =
-      preferredPlayerId ||
-      recentBankPayments[0]?.fromId ||
-      room.players.find((p) => !p.isBanker)?.id ||
-      room.players[0]?.id ||
-      '';
+  const openSendModal = (entry: ResolvedDeedEntry) => {
     setSendEntry(entry);
-    setRecipientId(defaultRecipient);
-    setPaymentMode('already_paid');
+    setRecipientId('');
+    setPaymentMode('');
     setCollectAmount(String(entry.deed.purchasePrice || 0));
   };
 
+  const closeSendModal = () => {
+    if (sendingDeed) return;
+    setSendEntry(null);
+    setRecipientId('');
+    setPaymentMode('');
+  };
+
+  const parsedCollectAmount = Number(collectAmount);
+  const canConfirmSendDeed =
+    Boolean(sendEntry) &&
+    Boolean(recipientId) &&
+    paymentMode !== '' &&
+    (paymentMode !== 'collect' ||
+      (collectAmount.trim() !== '' && Number.isFinite(parsedCollectAmount) && parsedCollectAmount >= 0)) &&
+    !sendingDeed;
+
   const handleConfirmSendDeed = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sendEntry || !recipientId || sendingDeed) return;
+    if (!sendEntry || !recipientId || paymentMode === '' || !canConfirmSendDeed) return;
     setSendingDeed(true);
     try {
       const ok = await roomService.sendDeedToPlayer({
         spaceIndex: sendEntry.space.index,
         playerId: recipientId,
         collectPayment: paymentMode === 'collect',
-        customAmount: paymentMode === 'collect' ? Math.max(0, Number(collectAmount) || 0) : 0,
+        customAmount: paymentMode === 'collect' ? Math.max(0, parsedCollectAmount || 0) : 0,
       });
       if (ok) {
         setSendEntry(null);
+        setRecipientId('');
+        setPaymentMode('');
       }
     } finally {
       setSendingDeed(false);
@@ -448,18 +461,29 @@ export function BankDeedStack() {
             />
           </div>
 
-          <select
-            value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value as 'all' | PropertyColorGroup)}
-            aria-label="Filter deeds by color group"
-            className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            {GROUP_FILTER_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <div className="sm:w-48 shrink-0">
+            <ModernSelect
+              size="sm"
+              align="right"
+              sheetTitle="Filter by Color Group"
+              searchPlaceholder="Search groups..."
+              value={groupFilter}
+              onChange={(val) => setGroupFilter(val as 'all' | PropertyColorGroup)}
+              options={GROUP_FILTER_OPTIONS.map((opt) => ({
+                value: opt.id,
+                label: opt.label,
+                icon:
+                  opt.id === 'all' ? (
+                    <span className="w-3 h-3 rounded-full bg-gradient-to-tr from-emerald-500 via-sky-500 to-amber-500 ring-1 ring-black/10 shrink-0" />
+                  ) : (
+                    <span
+                      className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
+                      style={{ backgroundColor: COLOR_GROUP_META[opt.id].hex }}
+                    />
+                  ),
+              }))}
+            />
+          </div>
         </div>
       </div>
 
@@ -709,7 +733,7 @@ export function BankDeedStack() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
-              onClick={() => !sendingDeed && setSendEntry(null)}
+              onClick={closeSendModal}
             />
             <motion.div
               initial={{ opacity: 0, y: 24, scale: 0.97 }}
@@ -742,7 +766,7 @@ export function BankDeedStack() {
                 <button
                   type="button"
                   disabled={sendingDeed}
-                  onClick={() => setSendEntry(null)}
+                  onClick={closeSendModal}
                   className="min-w-[38px] min-h-[38px] rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center justify-center shrink-0"
                   aria-label="Close"
                 >
@@ -753,9 +777,16 @@ export function BankDeedStack() {
               <form onSubmit={handleConfirmSendDeed} className="p-5 overflow-y-auto space-y-4">
                 {/* Recipient Selection */}
                 <div>
-                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
-                    Select Player
-                  </span>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Select Player
+                    </span>
+                    {!recipientId && (
+                      <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                        Tap a player
+                      </span>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2">
                     {room.players.map((p) => {
                       const active = p.id === recipientId;
@@ -803,25 +834,37 @@ export function BankDeedStack() {
 
                 {/* Payment Mode */}
                 <div className="space-y-2">
-                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    Payment Handling
-                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Payment Handling
+                    </span>
+                    {paymentMode === '' && (
+                      <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                        Choose an option
+                      </span>
+                    )}
+                  </div>
 
                   <div className="grid grid-cols-1 gap-2">
                     <button
                       type="button"
+                      aria-pressed={paymentMode === 'already_paid'}
                       onClick={() => setPaymentMode('already_paid')}
                       className={`p-3 rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
                         paymentMode === 'already_paid'
-                          ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
+                          ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500/40'
                           : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
                       <ShieldCheck
                         size={17}
-                        className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+                        className={`shrink-0 mt-0.5 ${
+                          paymentMode === 'already_paid'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
                       />
-                      <div>
+                      <div className="flex-1 min-w-0">
                         <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
                           Player Already Paid — Send Deed Only
                         </p>
@@ -829,22 +872,30 @@ export function BankDeedStack() {
                           Transfers the Title Deed from the Bank Stack without deducting cash again.
                         </p>
                       </div>
+                      {paymentMode === 'already_paid' && (
+                        <Check size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      )}
                     </button>
 
                     <button
                       type="button"
+                      aria-pressed={paymentMode === 'collect'}
                       onClick={() => setPaymentMode('collect')}
                       className={`p-3 rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
                         paymentMode === 'collect'
-                          ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
+                          ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500/40'
                           : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
                       <ArrowRight
                         size={17}
-                        className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+                        className={`shrink-0 mt-0.5 ${
+                          paymentMode === 'collect'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
                       />
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
                           Collect Price &amp; Send Deed
                         </p>
@@ -852,6 +903,9 @@ export function BankDeedStack() {
                           Deducts the amount below into the Bank and issues the deed in one step.
                         </p>
                       </div>
+                      {paymentMode === 'collect' && (
+                        <Check size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      )}
                     </button>
                   </div>
 
@@ -875,15 +929,15 @@ export function BankDeedStack() {
                   <button
                     type="button"
                     disabled={sendingDeed}
-                    onClick={() => setSendEntry(null)}
+                    onClick={closeSendModal}
                     className="min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={!recipientId || sendingDeed}
-                    className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2"
+                    disabled={!canConfirmSendDeed}
+                    className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center gap-2"
                   >
                     <Send size={15} />
                     {sendingDeed ? 'Sending...' : 'Send Deed'}
@@ -1115,19 +1169,27 @@ export function BankDeedStack() {
                         </p>
                       )}
                       <div className="flex gap-2">
-                        <select
-                          value={resolvedTarget}
-                          onChange={(e) => setTransferTargetId(e.target.value)}
-                          disabled={updatingBuilding || hasBuildings}
-                          aria-label="Select player to transfer Title Deed to"
-                          className="flex-1 min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-slate-100 disabled:opacity-50"
-                        >
-                          {transferablePlayers.map((tp) => (
-                            <option key={tp.id} value={tp.id}>
-                              {tp.name}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex-1 min-w-0">
+                          <ModernSelect
+                            size="sm"
+                            accent="blue"
+                            sheetTitle="Transfer Deed To"
+                            placeholder="Choose player..."
+                            value={resolvedTarget}
+                            disabled={updatingBuilding || hasBuildings}
+                            onChange={(val) => setTransferTargetId(val)}
+                            options={transferablePlayers.map((tp) => ({
+                              value: tp.id,
+                              label: tp.name,
+                              avatar: {
+                                name: tp.name,
+                                color: tp.color,
+                                photoUrl: tp.photoUrl,
+                                isBanker: tp.isBanker,
+                              },
+                            }))}
+                          />
+                        </div>
                         <button
                           type="button"
                           disabled={updatingBuilding || hasBuildings || !resolvedTarget}

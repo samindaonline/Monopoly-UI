@@ -5,6 +5,7 @@ import {
   Edit3,
   Home,
   Landmark,
+  Lock,
   Plane,
   Save,
   ShieldAlert,
@@ -39,6 +40,7 @@ import type {
 } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { ModernSelect } from './ModernSelect';
 
 interface DeedCardModalProps {
   open: boolean;
@@ -66,6 +68,21 @@ export function DeedCardModal({
   const canConfigure = Boolean(isBanker && allowEdit);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
+  const loans = useAppSelector((s) => s.loans.items);
+  const pledgedLoan = useMemo(() => {
+    if (!space) return null;
+    for (const loan of loans) {
+      if (loan.status !== 'active' && loan.status !== 'pending') continue;
+      if (Array.isArray(loan.collateralSpaceIndexes) && loan.collateralSpaceIndexes.includes(space.index)) {
+        return {
+          lenderName: loan.lenderId === 'BANK' ? 'Bank' : loan.lenderName,
+          status: loan.status,
+        };
+      }
+    }
+    return null;
+  }, [loans, space]);
+  const isPledged = Boolean(pledgedLoan);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [buyingBuilding, setBuyingBuilding] = useState(false);
@@ -883,48 +900,72 @@ export function DeedCardModal({
                                     </p>
                                   ) : (
                                     <>
-                                      <label className="block font-semibold text-slate-700 dark:text-slate-200">
-                                        Recipient Player
-                                        <select
+                                      <div className="space-y-1">
+                                        <span className="block font-semibold text-slate-700 dark:text-slate-200">
+                                          Recipient Player
+                                        </span>
+                                        <ModernSelect
+                                          size="sm"
+                                          accent="amber"
+                                          sheetTitle="Recipient Player"
                                           value={buildingTargetPlayerId}
-                                          onChange={(e) => setBuildingTargetPlayerId(e.target.value)}
-                                          className="mt-1 w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
-                                        >
-                                          {otherActivePlayers.map((p) => (
-                                            <option key={p.id} value={p.id}>
-                                              {p.name}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </label>
+                                          onChange={(val) => setBuildingTargetPlayerId(val)}
+                                          options={otherActivePlayers.map((p) => ({
+                                            value: p.id,
+                                            label: p.name,
+                                            avatar: {
+                                              name: p.name,
+                                              color: p.color,
+                                              photoUrl: p.photoUrl,
+                                              isBanker: p.isBanker,
+                                            },
+                                          }))}
+                                        />
+                                      </div>
 
-                                      <label className="block font-semibold text-slate-700 dark:text-slate-200">
-                                        Destination Property
+                                      <div className="space-y-1">
+                                        <span className="block font-semibold text-slate-700 dark:text-slate-200">
+                                          Destination Property
+                                        </span>
                                         {eligibleBuildingDestSpaces.length === 0 ? (
                                           <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 font-medium">
                                             That player has no eligible unmortgaged property to receive a{' '}
                                             {deed.hasHotel ? 'hotel' : 'house'}.
                                           </p>
                                         ) : (
-                                          <select
-                                            value={buildingTargetSpaceIdx ?? ''}
-                                            onChange={(e) =>
-                                              setBuildingTargetSpaceIdx(Number(e.target.value))
+                                          <ModernSelect
+                                            size="sm"
+                                            accent="amber"
+                                            sheetTitle="Destination Property"
+                                            searchPlaceholder="Search properties..."
+                                            value={
+                                              buildingTargetSpaceIdx !== null
+                                                ? String(buildingTargetSpaceIdx)
+                                                : ''
                                             }
-                                            className="mt-1 w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
-                                          >
-                                            {eligibleBuildingDestSpaces.map((item) => (
-                                              <option key={item.space.index} value={item.space.index}>
-                                                {item.deed.propertyName} (
-                                                {item.deed.houses > 0
-                                                  ? `${item.deed.houses}H`
-                                                  : '0H'}
-                                                )
-                                              </option>
-                                            ))}
-                                          </select>
+                                            onChange={(val) =>
+                                              setBuildingTargetSpaceIdx(Number(val))
+                                            }
+                                            options={eligibleBuildingDestSpaces.map((item) => ({
+                                              value: String(item.space.index),
+                                              label: item.deed.propertyName,
+                                              sublabel:
+                                                item.deed.houses > 0
+                                                  ? `${item.deed.houses} ${item.deed.houses === 1 ? 'house' : 'houses'} built`
+                                                  : 'No houses yet',
+                                              icon: (
+                                                <span
+                                                  className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
+                                                  style={{
+                                                    backgroundColor:
+                                                      COLOR_GROUP_META[item.deed.colorGroup].hex,
+                                                  }}
+                                                />
+                                              ),
+                                            }))}
+                                          />
                                         )}
-                                      </label>
+                                      </div>
 
                                       <button
                                         type="button"
@@ -991,6 +1032,15 @@ export function DeedCardModal({
                           )}
                         </div>
 
+                        {pledgedLoan && (
+                          <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
+                            <Lock size={12} className="shrink-0 mt-0.5" />
+                            <span>
+                              Pledged to {pledgedLoan.lenderName} loan ({pledgedLoan.status}). Locked from sell/transfer — you still earn full rent until default.
+                            </span>
+                          </p>
+                        )}
+
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <button
                             type="button"
@@ -1007,7 +1057,7 @@ export function DeedCardModal({
 
                           <button
                             type="button"
-                            disabled={actionBusy || hasAnyBuildings}
+                            disabled={actionBusy || hasAnyBuildings || isPledged}
                             onClick={() => {
                               setSellBuildingMode('none');
                               setDeedActionMode('sell_bank');
@@ -1020,7 +1070,7 @@ export function DeedCardModal({
 
                           <button
                             type="button"
-                            disabled={actionBusy || hasAnyBuildings || otherActivePlayers.length === 0}
+                            disabled={actionBusy || hasAnyBuildings || isPledged || otherActivePlayers.length === 0}
                             onClick={() => {
                               setSellBuildingMode('none');
                               setDeedTransferTargetId(otherActivePlayers[0]?.id || '');
@@ -1082,17 +1132,24 @@ export function DeedCardModal({
                                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                                     Collect cash separately, then choose the player to transfer this Title Deed to.
                                   </p>
-                                  <select
+                                  <ModernSelect
+                                    size="sm"
+                                    accent="blue"
+                                    sheetTitle="Transfer Deed To"
+                                    placeholder="Choose player..."
                                     value={deedTransferTargetId}
-                                    onChange={(e) => setDeedTransferTargetId(e.target.value)}
-                                    className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
-                                  >
-                                    {otherActivePlayers.map((p) => (
-                                      <option key={p.id} value={p.id}>
-                                        {p.name}
-                                      </option>
-                                    ))}
-                                  </select>
+                                    onChange={(val) => setDeedTransferTargetId(val)}
+                                    options={otherActivePlayers.map((p) => ({
+                                      value: p.id,
+                                      label: p.name,
+                                      avatar: {
+                                        name: p.name,
+                                        color: p.color,
+                                        photoUrl: p.photoUrl,
+                                        isBanker: p.isBanker,
+                                      },
+                                    }))}
+                                  />
                                 </>
                               )}
 
@@ -1264,36 +1321,54 @@ export function DeedCardModal({
                       </div>
 
                       <div className="grid grid-cols-2 gap-2.5">
-                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                          Ownership Status
-                          <select
+                        <div className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          <span className="block">Ownership Status</span>
+                          <ModernSelect
+                            size="sm"
+                            sheetTitle="Ownership Status"
                             value={ownershipStatus}
-                            onChange={(e) =>
-                              setOwnershipStatus(e.target.value as PropertyOwnershipStatus)
+                            onChange={(val) =>
+                              setOwnershipStatus(val as PropertyOwnershipStatus)
                             }
-                            className="mt-1 w-full min-h-[40px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
-                          >
-                            <option value="unowned">Unowned</option>
-                            <option value="owned">Owned</option>
-                            <option value="mortgaged">Mortgaged</option>
-                          </select>
-                        </label>
-                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                          Owner
-                          <select
+                            options={[
+                              { value: 'unowned', label: 'Unowned', sublabel: 'Held by the Bank' },
+                              { value: 'owned', label: 'Owned', sublabel: 'Active deed held by player' },
+                              { value: 'mortgaged', label: 'Mortgaged', sublabel: 'Flipped; no rent collected' },
+                            ]}
+                          />
+                        </div>
+                        <div className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          <span className="block">Owner</span>
+                          <ModernSelect
+                            size="sm"
+                            sheetTitle="Select Owner"
+                            searchPlaceholder="Search players..."
                             value={ownerId}
                             disabled={ownershipStatus === 'unowned'}
-                            onChange={(e) => setOwnerId(e.target.value)}
-                            className="mt-1 w-full min-h-[40px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 disabled:opacity-50"
-                          >
-                            <option value="">Bank (Unowned)</option>
-                            {players.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            onChange={(val) => setOwnerId(val)}
+                            options={[
+                              {
+                                value: '',
+                                label: 'Bank (Unowned)',
+                                icon: (
+                                  <span className="w-7 h-7 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-200 inline-flex items-center justify-center">
+                                    <Landmark size={14} />
+                                  </span>
+                                ),
+                              },
+                              ...players.map((p) => ({
+                                value: p.id,
+                                label: p.name,
+                                avatar: {
+                                  name: p.name,
+                                  color: p.color,
+                                  photoUrl: p.photoUrl,
+                                  isBanker: p.isBanker,
+                                },
+                              })),
+                            ]}
+                          />
+                        </div>
                       </div>
 
                       {ownershipStatus === 'owned' && space.type === 'property' && (
@@ -1342,17 +1417,27 @@ export function DeedCardModal({
                     </>
                   )}
 
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Configuration Status
-                    <select
+                  <div className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <span className="block">Configuration Status</span>
+                    <ModernSelect
+                      size="sm"
+                      sheetTitle="Configuration Status"
                       value={configStatus}
-                      onChange={(e) => setConfigStatus(e.target.value as SpaceConfigStatus)}
-                      className="mt-1 w-full min-h-[40px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
-                    >
-                      <option value="placeholder">Placeholder (Awaiting Final Values)</option>
-                      <option value="configured">Configured (Official / Custom Values Set)</option>
-                    </select>
-                  </label>
+                      onChange={(val) => setConfigStatus(val as SpaceConfigStatus)}
+                      options={[
+                        {
+                          value: 'placeholder',
+                          label: 'Placeholder',
+                          sublabel: 'Awaiting final values',
+                        },
+                        {
+                          value: 'configured',
+                          label: 'Configured',
+                          sublabel: 'Official / custom values set',
+                        },
+                      ]}
+                    />
+                  </div>
 
                   <div className="flex items-center justify-end gap-2 pt-2">
                     <button

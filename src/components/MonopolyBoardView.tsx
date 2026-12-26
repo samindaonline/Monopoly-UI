@@ -47,6 +47,7 @@ import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { BoardTokenIcon } from './BoardTokens';
 import { DeedCardModal } from './DeedCardModal';
 import { DicePair } from './DicePair';
+import { ModernSelect } from './ModernSelect';
 
 export function MonopolyBoardView() {
   const dispatch = useAppDispatch();
@@ -1310,18 +1311,24 @@ export function MonopolyBoardView() {
                         exit={{ opacity: 0, height: 0 }}
                         className="overflow-hidden space-y-2 pt-1 border-t border-amber-200/80 dark:border-amber-800/60"
                       >
-                        <select
+                        <ModernSelect
+                          size="sm"
+                          accent="amber"
+                          sheetTitle="Send Get Out of Jail Free Card"
+                          placeholder="Choose player..."
                           value={jailTransferTargetId}
-                          onChange={(e) => setJailTransferTargetId(e.target.value)}
-                          aria-label="Select player to receive Get Out of Jail Free card"
-                          className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
-                        >
-                          {otherTransferPlayers.map((tp) => (
-                            <option key={tp.id} value={tp.id}>
-                              {tp.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => setJailTransferTargetId(val)}
+                          options={otherTransferPlayers.map((tp) => ({
+                            value: tp.id,
+                            label: tp.name,
+                            avatar: {
+                              name: tp.name,
+                              color: tp.color,
+                              photoUrl: tp.photoUrl,
+                              isBanker: tp.isBanker,
+                            },
+                          }))}
+                        />
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
@@ -1733,17 +1740,24 @@ export function MonopolyBoardView() {
                                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                                       Collect cash separately, then choose the player to send this Title Deed to.
                                     </p>
-                                    <select
+                                    <ModernSelect
+                                      size="sm"
+                                      accent="blue"
+                                      sheetTitle="Transfer Deed To"
+                                      placeholder="Choose player..."
                                       value={propTransferTargetId}
-                                      onChange={(e) => setPropTransferTargetId(e.target.value)}
-                                      className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
-                                    >
-                                      {otherTransferPlayers.map((tp) => (
-                                        <option key={tp.id} value={tp.id}>
-                                          {tp.name}
-                                        </option>
-                                      ))}
-                                    </select>
+                                      onChange={(val) => setPropTransferTargetId(val)}
+                                      options={otherTransferPlayers.map((tp) => ({
+                                        value: tp.id,
+                                        label: tp.name,
+                                        avatar: {
+                                          name: tp.name,
+                                          color: tp.color,
+                                          photoUrl: tp.photoUrl,
+                                          isBanker: tp.isBanker,
+                                        },
+                                      }))}
+                                    />
                                   </>
                                 )}
 

@@ -1,6 +1,15 @@
-import { Check, ChevronDown, X } from 'lucide-react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -10,6 +19,7 @@ export interface ModernSelectOption {
   triggerLabel?: string;
   sublabel?: string;
   badge?: string;
+  disabled?: boolean;
   icon?: ReactNode;
   avatar?: {
     name: string;
@@ -27,6 +37,10 @@ interface ModernSelectProps {
   disabled?: boolean;
   placeholder?: string;
   sheetTitle?: string;
+  searchPlaceholder?: string;
+  searchable?: boolean;
+  size?: 'sm' | 'md';
+  align?: 'left' | 'right';
   accent?: 'emerald' | 'amber' | 'blue' | 'violet';
   className?: string;
 }
@@ -52,6 +66,13 @@ const ACCENT_CHECK: Record<NonNullable<ModernSelectProps['accent']>, string> = {
   violet: 'text-violet-600 dark:text-violet-400',
 };
 
+const ACCENT_HIGHLIGHT: Record<NonNullable<ModernSelectProps['accent']>, string> = {
+  emerald: 'ring-1 ring-emerald-500/40 bg-slate-100/90 dark:bg-slate-800/90',
+  amber: 'ring-1 ring-amber-500/40 bg-slate-100/90 dark:bg-slate-800/90',
+  blue: 'ring-1 ring-blue-500/40 bg-slate-100/90 dark:bg-slate-800/90',
+  violet: 'ring-1 ring-violet-500/40 bg-slate-100/90 dark:bg-slate-800/90',
+};
+
 export function ModernSelect({
   id,
   value,
@@ -60,6 +81,10 @@ export function ModernSelect({
   disabled = false,
   placeholder = 'Select...',
   sheetTitle = 'Choose an option',
+  searchPlaceholder = 'Search options...',
+  searchable,
+  size = 'md',
+  align = 'left',
   accent = 'emerald',
   className = '',
 }: ModernSelectProps) {
@@ -67,9 +92,14 @@ export function ModernSelect({
   const controlId = id || generatedId;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const popoverListRef = useRef<HTMLDivElement | null>(null);
   const mobileSheetRef = useRef<HTMLDivElement | null>(null);
+  const mobileListRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [coords, setCoords] = useState<{
     top?: number;
     bottom?: number;
@@ -78,48 +108,146 @@ export function ModernSelect({
     openUpward: boolean;
   } | null>(null);
 
+  const showSearch = searchable ?? options.length >= 8;
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(q) ||
+        (opt.sublabel && opt.sublabel.toLowerCase().includes(q)) ||
+        (opt.triggerLabel && opt.triggerLabel.toLowerCase().includes(q))
+    );
+  }, [options, query]);
+
   const selected = options.find((opt) => opt.value === value) || null;
 
-  const updatePosition = () => {
+  const updatePosition = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
-    const estimatedHeight = Math.min(options.length * 52 + 16, 260);
+    const estimatedHeight = Math.min(
+      filteredOptions.length * 48 + (showSearch ? 56 : 16),
+      300
+    );
     const openUpward = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
-    const minWidth = Math.max(rect.width, 190);
-    const left = Math.min(rect.left, Math.max(12, window.innerWidth - minWidth - 12));
+    const desiredWidth = Math.min(Math.max(rect.width, 200), window.innerWidth - 24);
+    const rawLeft = align === 'right' ? rect.right - desiredWidth : rect.left;
+    const left = Math.max(12, Math.min(rawLeft, window.innerWidth - desiredWidth - 12));
 
     setCoords({
       top: openUpward ? undefined : rect.bottom + 6,
       bottom: openUpward ? window.innerHeight - rect.top + 6 : undefined,
       left,
-      width: Math.max(rect.width, minWidth),
+      width: desiredWidth,
       openUpward,
     });
-  };
+  }, [align, filteredOptions.length, showSearch]);
 
   useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
-  }, [open, options.length]);
+  }, [open, updatePosition]);
+
+  // Reset search & highlight on open/close, and scroll active item into view
+  useEffect(() => {
+    if (!open) {
+      setQuery('');
+      setHighlightedIndex(-1);
+      return;
+    }
+
+    const activeIdx = options.findIndex((o) => o.value === value && !o.disabled);
+    setHighlightedIndex(activeIdx >= 0 ? activeIdx : options.findIndex((o) => !o.disabled));
+
+    const raf = requestAnimationFrame(() => {
+      const container = window.innerWidth < 640 ? mobileListRef.current : popoverListRef.current;
+      const activeEl = container?.querySelector<HTMLElement>('[aria-selected="true"]');
+      activeEl?.scrollIntoView({ block: 'nearest' });
+
+      if (showSearch && window.innerWidth >= 640) {
+        searchInputRef.current?.focus({ preventScroll: true });
+      }
+    });
+
+    return () => cancelAnimationFrame(raf);
+  }, [open, showSearch, options, value]);
+
+  // Keep highlighted item inside bounds when filtering
+  useEffect(() => {
+    if (!open) return;
+    if (filteredOptions.length === 0) {
+      setHighlightedIndex(-1);
+      return;
+    }
+    setHighlightedIndex((prev) => {
+      if (prev >= 0 && prev < filteredOptions.length && !filteredOptions[prev]?.disabled) {
+        return prev;
+      }
+      return filteredOptions.findIndex((o) => !o.disabled);
+    });
+  }, [filteredOptions, open]);
+
+  const handleSelect = useCallback(
+    (nextValue: string) => {
+      onChange(nextValue);
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+    },
+    [onChange]
+  );
 
   useEffect(() => {
     if (!open) return;
 
+    const findNextEnabled = (start: number, step: 1 | -1) => {
+      if (filteredOptions.length === 0) return -1;
+      for (let i = 1; i <= filteredOptions.length; i += 1) {
+        const idx = (start + step * i + filteredOptions.length) % filteredOptions.length;
+        if (!filteredOptions[idx].disabled) return idx;
+      }
+      return -1;
+    };
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpen(false);
-        triggerRef.current?.focus();
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        if (options.length === 0) return;
-        const idx = options.findIndex((o) => o.value === value);
-        const nextIdx =
-          e.key === 'ArrowDown'
-            ? (idx + 1) % options.length
-            : (idx - 1 + options.length) % options.length;
-        onChange(options[nextIdx].value);
+        setOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setHighlightedIndex((prev) => {
+          const next = findNextEnabled(prev, 1);
+          if (next >= 0) {
+            const container =
+              window.innerWidth < 640 ? mobileListRef.current : popoverListRef.current;
+            container
+              ?.querySelectorAll<HTMLElement>('[role="option"]')
+              ?.[next]?.scrollIntoView({ block: 'nearest' });
+          }
+          return next;
+        });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setHighlightedIndex((prev) => {
+          const next = findNextEnabled(prev < 0 ? 0 : prev, -1);
+          if (next >= 0) {
+            const container =
+              window.innerWidth < 640 ? mobileListRef.current : popoverListRef.current;
+            container
+              ?.querySelectorAll<HTMLElement>('[role="option"]')
+              ?.[next]?.scrollIntoView({ block: 'nearest' });
+          }
+          return next;
+        });
+      } else if (e.key === 'Enter' && highlightedIndex >= 0) {
+        const opt = filteredOptions[highlightedIndex];
+        if (opt && !opt.disabled) {
+          e.preventDefault();
+          handleSelect(opt.value);
+        }
       }
     };
 
@@ -135,19 +263,28 @@ export function ModernSelect({
       setOpen(false);
     };
 
-    const handleReposition = () => updatePosition();
+    const handleScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (popoverRef.current?.contains(target) || mobileSheetRef.current?.contains(target))
+      ) {
+        return;
+      }
+      updatePosition();
+    };
 
     window.addEventListener('keydown', handleKey);
     window.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('resize', handleReposition);
-    window.addEventListener('scroll', handleReposition, true);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', handleScroll, true);
     return () => {
       window.removeEventListener('keydown', handleKey);
       window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('resize', handleReposition);
-      window.removeEventListener('scroll', handleReposition, true);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', handleScroll, true);
     };
-  }, [open, options, value, onChange]);
+  }, [open, filteredOptions, highlightedIndex, handleSelect, updatePosition]);
 
   const renderLeading = (opt: ModernSelectOption, compact = false) => {
     if (opt.avatar) {
@@ -161,7 +298,9 @@ export function ModernSelect({
         />
       );
     }
-    if (opt.icon) return opt.icon;
+    if (opt.icon) {
+      return <span className="shrink-0 inline-flex items-center justify-center">{opt.icon}</span>;
+    }
     if (opt.badge) {
       return (
         <span
@@ -176,9 +315,91 @@ export function ModernSelect({
     return null;
   };
 
-  const handleSelect = (nextValue: string) => {
-    onChange(nextValue);
-    setOpen(false);
+  const sizeClass =
+    size === 'sm' ? 'min-h-[40px] px-2.5 py-1.5 text-xs' : 'min-h-[46px] px-3 py-2 text-sm';
+
+  const renderSearchBar = () =>
+    showSearch ? (
+      <div className="relative shrink-0 mb-1.5">
+        <Search
+          size={14}
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+        />
+        <input
+          ref={searchInputRef}
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={searchPlaceholder}
+          className="w-full pl-8 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            aria-label="Clear search"
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+          >
+            <X size={13} />
+          </button>
+        )}
+      </div>
+    ) : null;
+
+  const renderOptions = (isMobile: boolean) => {
+    if (filteredOptions.length === 0) {
+      return (
+        <div className="py-6 px-3 text-center text-xs text-slate-400 dark:text-slate-500">
+          No matching options
+        </div>
+      );
+    }
+
+    return filteredOptions.map((opt, idx) => {
+      const isSelected = opt.value === value;
+      const isHighlighted = idx === highlightedIndex && !isSelected && !opt.disabled;
+      return (
+        <button
+          key={opt.value}
+          type="button"
+          role="option"
+          disabled={opt.disabled}
+          aria-selected={isSelected}
+          onMouseEnter={() => {
+            if (!opt.disabled) setHighlightedIndex(idx);
+          }}
+          onClick={() => {
+            if (!opt.disabled) handleSelect(opt.value);
+          }}
+          className={`w-full ${
+            isMobile ? 'min-h-[50px] px-3.5 py-2.5' : 'min-h-[42px] px-3 py-2'
+          } rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors ${
+            opt.disabled
+              ? 'opacity-45 cursor-not-allowed text-slate-400 dark:text-slate-500'
+              : isSelected
+              ? ACCENT_ACTIVE_ROW[accent]
+              : isHighlighted
+              ? ACCENT_HIGHLIGHT[accent] + ' text-slate-900 dark:text-slate-100'
+              : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
+          }`}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            {renderLeading(opt, !isMobile)}
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold truncate">{opt.label}</span>
+              {opt.sublabel && (
+                <span className="block text-[11px] text-slate-400 dark:text-slate-500 truncate leading-tight">
+                  {opt.sublabel}
+                </span>
+              )}
+            </span>
+          </span>
+          {isSelected && (
+            <Check size={isMobile ? 18 : 16} className={`${ACCENT_CHECK[accent]} shrink-0`} />
+          )}
+        </button>
+      );
+    });
   };
 
   return (
@@ -193,7 +414,7 @@ export function ModernSelect({
         onClick={() => {
           if (!disabled) setOpen((prev) => !prev);
         }}
-        className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors focus:outline-none focus-visible:ring-2 ${
+        className={`w-full ${sizeClass} rounded-xl border text-left flex items-center justify-between gap-2 transition-colors focus:outline-none focus-visible:ring-2 ${
           disabled
             ? 'bg-slate-100 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-500 opacity-70 cursor-not-allowed'
             : open
@@ -209,12 +430,16 @@ export function ModernSelect({
               }`
         } ${className}`}
       >
-        <span className="flex items-center gap-2.5 min-w-0 flex-1">
+        <span className="flex items-center gap-2 min-w-0 flex-1">
           {selected ? (
             <>
               {renderLeading(selected, true)}
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                <span
+                  className={`block font-semibold text-slate-900 dark:text-slate-100 truncate ${
+                    size === 'sm' ? 'text-xs' : 'text-sm'
+                  }`}
+                >
                   {selected.triggerLabel || selected.label}
                 </span>
                 {selected.sublabel && (
@@ -225,14 +450,18 @@ export function ModernSelect({
               </span>
             </>
           ) : (
-            <span className="text-sm text-slate-400 dark:text-slate-500 truncate">
+            <span
+              className={`text-slate-400 dark:text-slate-500 truncate ${
+                size === 'sm' ? 'text-xs' : 'text-sm'
+              }`}
+            >
               {placeholder}
             </span>
           )}
         </span>
 
         <ChevronDown
-          size={16}
+          size={size === 'sm' ? 14 : 16}
           className={`text-slate-400 dark:text-slate-500 shrink-0 transition-transform duration-200 ${
             open ? 'rotate-180 text-slate-700 dark:text-slate-200' : ''
           }`}
@@ -282,41 +511,12 @@ export function ModernSelect({
                         <X size={18} />
                       </button>
                     </div>
-                    <div className="overflow-y-auto pt-2 space-y-1">
-                      {options.map((opt) => {
-                        const isSelected = opt.value === value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            role="option"
-                            aria-selected={isSelected}
-                            onClick={() => handleSelect(opt.value)}
-                            className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors ${
-                              isSelected
-                                ? ACCENT_ACTIVE_ROW[accent]
-                                : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
-                            }`}
-                          >
-                            <span className="flex items-center gap-3 min-w-0">
-                              {renderLeading(opt, false)}
-                              <span className="min-w-0">
-                                <span className="block text-sm font-semibold truncate">
-                                  {opt.label}
-                                </span>
-                                {opt.sublabel && (
-                                  <span className="block text-xs text-slate-400 dark:text-slate-500 truncate">
-                                    {opt.sublabel}
-                                  </span>
-                                )}
-                              </span>
-                            </span>
-                            {isSelected && (
-                              <Check size={18} className={`${ACCENT_CHECK[accent]} shrink-0`} />
-                            )}
-                          </button>
-                        );
-                      })}
+                    {showSearch && <div className="pt-3">{renderSearchBar()}</div>}
+                    <div
+                      ref={mobileListRef}
+                      className="overflow-y-auto overscroll-contain scrollbar-thin-clean pt-2 space-y-1 pr-0.5"
+                    >
+                      {renderOptions(true)}
                     </div>
                   </motion.div>
                 </div>
@@ -345,43 +545,14 @@ export function ModernSelect({
                       left: coords.left,
                       width: coords.width,
                     }}
-                    className="hidden sm:block fixed z-[70] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_14px_36px_-10px_rgba(15,23,42,0.18)] dark:shadow-[0_14px_36px_-10px_rgba(0,0,0,0.65)] p-1.5 max-h-64 overflow-y-auto"
+                    className="hidden sm:flex flex-col fixed z-[70] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_14px_36px_-10px_rgba(15,23,42,0.18)] dark:shadow-[0_14px_36px_-10px_rgba(0,0,0,0.65)] p-1.5 max-h-72"
                   >
-                    <div className="space-y-0.5">
-                      {options.map((opt) => {
-                        const isSelected = opt.value === value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            role="option"
-                            aria-selected={isSelected}
-                            onClick={() => handleSelect(opt.value)}
-                            className={`w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors ${
-                              isSelected
-                                ? ACCENT_ACTIVE_ROW[accent]
-                                : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
-                            }`}
-                          >
-                            <span className="flex items-center gap-2.5 min-w-0">
-                              {renderLeading(opt, true)}
-                              <span className="min-w-0">
-                                <span className="block text-sm font-semibold truncate">
-                                  {opt.label}
-                                </span>
-                                {opt.sublabel && (
-                                  <span className="block text-[11px] text-slate-400 dark:text-slate-500 truncate leading-tight">
-                                    {opt.sublabel}
-                                  </span>
-                                )}
-                              </span>
-                            </span>
-                            {isSelected && (
-                              <Check size={16} className={`${ACCENT_CHECK[accent]} shrink-0`} />
-                            )}
-                          </button>
-                        );
-                      })}
+                    {renderSearchBar()}
+                    <div
+                      ref={popoverListRef}
+                      className="overflow-y-auto overscroll-contain scrollbar-thin-clean space-y-0.5 pr-0.5"
+                    >
+                      {renderOptions(false)}
                     </div>
                   </motion.div>
                 )}

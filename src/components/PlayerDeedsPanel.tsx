@@ -1,5 +1,4 @@
 import {
-  ArrowRightLeft,
   Banknote,
   Building2,
   Check,
@@ -7,14 +6,12 @@ import {
   Eye,
   Home,
   KeyRound,
-  Landmark,
   Layers,
   Lock,
   Minus,
   Plus,
   Search,
   Send,
-  ShieldCheck,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useState } from 'react';
@@ -25,7 +22,6 @@ import {
   doesOwnerHoldFullColorGroup,
   getColorGroupSpaces,
   getCurrentDeedRent,
-  getUnmortgageCost,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
@@ -34,6 +30,7 @@ import type { BoardSpaceConfig, PropertyColorGroup, PropertyDeedData } from '../
 import { formatMoney, getJailBailFine } from '../utils/format';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { DeedCardModal } from './DeedCardModal';
+import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface ResolvedOwnedDeed {
@@ -104,9 +101,8 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
 
   const [propAction, setPropAction] = useState<{
     spaceIndex: number;
-    mode: 'transfer' | 'mortgage' | 'sell_bank' | 'pay_rent';
+    mode: 'pay_rent';
   } | null>(null);
-  const [transferTargetId, setTransferTargetId] = useState<string>('');
   const [propBusy, setPropBusy] = useState(false);
 
   const [jailBusy, setJailBusy] = useState(false);
@@ -337,16 +333,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
     setPropBusy(true);
     try {
       let ok = false;
-      if (propAction.mode === 'transfer' && transferTargetId) {
-        ok = await roomService.transferPropertyToPlayer({
-          spaceIndex: propAction.spaceIndex,
-          targetPlayerId: transferTargetId,
-        });
-      } else if (propAction.mode === 'mortgage') {
-        ok = await roomService.togglePropertyMortgage(propAction.spaceIndex);
-      } else if (propAction.mode === 'sell_bank') {
-        ok = await roomService.sellPropertyToBank(propAction.spaceIndex);
-      } else if (propAction.mode === 'pay_rent') {
+      if (propAction.mode === 'pay_rent') {
         const targetEntry = allIssuedDeeds.find((e) => e.space.index === propAction.spaceIndex);
         if (
           targetEntry &&
@@ -503,18 +490,26 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                 exit={{ opacity: 0, height: 0 }}
                 className="overflow-hidden pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
               >
-                <select
-                  value={jailTransferTargetId}
-                  onChange={(e) => setJailTransferTargetId(e.target.value)}
-                  aria-label="Select player to send Get Out of Jail Free card"
-                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100"
-                >
-                  {otherTransferPlayers.map((tp) => (
-                    <option key={tp.id} value={tp.id}>
-                      {tp.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex-1 min-w-0">
+                  <ModernSelect
+                    size="sm"
+                    accent="amber"
+                    sheetTitle="Send Get Out of Jail Free Card"
+                    placeholder="Choose player..."
+                    value={jailTransferTargetId}
+                    onChange={(val) => setJailTransferTargetId(val)}
+                    options={otherTransferPlayers.map((tp) => ({
+                      value: tp.id,
+                      label: tp.name,
+                      avatar: {
+                        name: tp.name,
+                        color: tp.color,
+                        photoUrl: tp.photoUrl,
+                        isBanker: tp.isBanker,
+                      },
+                    }))}
+                  />
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -700,39 +695,64 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                   />
                 </div>
 
-                <select
-                  value={groupFilter}
-                  onChange={(e) => setGroupFilter(e.target.value as 'all' | PropertyColorGroup)}
-                  aria-label="Filter deeds by group"
-                  className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                >
-                  <option value="all">All Groups</option>
-                  {COLOR_GROUP_SORT_ORDER.map((g) => (
-                    <option key={g} value={g}>
-                      {g === 'railroad'
-                        ? 'Airports'
-                        : g === 'utility'
-                          ? 'Utilities'
-                          : COLOR_GROUP_META[g].label}
-                    </option>
-                  ))}
-                </select>
+                <div className="sm:w-44 shrink-0">
+                  <ModernSelect
+                    size="sm"
+                    sheetTitle="Filter by Color Group"
+                    searchPlaceholder="Search groups..."
+                    value={groupFilter}
+                    onChange={(val) => setGroupFilter(val as 'all' | PropertyColorGroup)}
+                    options={[
+                      {
+                        value: 'all',
+                        label: 'All Groups',
+                        icon: (
+                          <span className="w-3 h-3 rounded-full bg-gradient-to-tr from-emerald-500 via-sky-500 to-amber-500 ring-1 ring-black/10 shrink-0" />
+                        ),
+                      },
+                      ...COLOR_GROUP_SORT_ORDER.map((g) => ({
+                        value: g,
+                        label:
+                          g === 'railroad'
+                            ? 'Airports'
+                            : g === 'utility'
+                              ? 'Utilities'
+                              : COLOR_GROUP_META[g].label,
+                        icon: (
+                          <span
+                            className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
+                            style={{ backgroundColor: COLOR_GROUP_META[g].hex }}
+                          />
+                        ),
+                      })),
+                    ]}
+                  />
+                </div>
 
                 {viewTab === 'all_issued' && (
-                  <select
-                    value={ownerFilterId}
-                    onChange={(e) => setOwnerFilterId(e.target.value)}
-                    aria-label="Filter deeds by owner"
-                    className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    <option value="all">All Owners</option>
-                    {room.players.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                        {p.id === currentPlayer.id ? ' (You)' : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="sm:w-44 shrink-0">
+                    <ModernSelect
+                      size="sm"
+                      align="right"
+                      sheetTitle="Filter by Owner"
+                      searchPlaceholder="Search players..."
+                      value={ownerFilterId}
+                      onChange={(val) => setOwnerFilterId(val)}
+                      options={[
+                        { value: 'all', label: 'All Owners' },
+                        ...room.players.map((p) => ({
+                          value: p.id,
+                          label: `${p.name}${p.id === currentPlayer.id ? ' (You)' : ''}`,
+                          avatar: {
+                            name: p.name,
+                            color: p.color,
+                            photoUrl: p.photoUrl,
+                            isBanker: p.isBanker,
+                          },
+                        })),
+                      ]}
+                    />
+                  </div>
                 )}
               </div>
             </div>
@@ -1058,87 +1078,16 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                         )}
 
                         {isSelf ? (
-                          <div className="grid grid-cols-2 gap-2">
-                            <motion.button
-                              whileTap={{ scale: 0.97 }}
-                              type="button"
-                              disabled={
-                                propBusy ||
-                                hasBuildings ||
-                                isPledged ||
-                                otherTransferPlayers.length === 0
-                              }
-                              onClick={() => {
-                                setTransferTargetId(otherTransferPlayers[0]?.id || '');
-                                setPropAction((prev) =>
-                                  prev?.spaceIndex === space.index && prev.mode === 'transfer'
-                                    ? null
-                                    : { spaceIndex: space.index, mode: 'transfer' }
-                                );
-                              }}
-                              className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
-                                isConfirming && propAction.mode === 'transfer'
-                                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
-                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
-                              }`}
-                            >
-                              <ArrowRightLeft size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                              Transfer
-                            </motion.button>
-
-                            <motion.button
-                              whileTap={{ scale: 0.97 }}
-                              type="button"
-                              disabled={propBusy || hasBuildings}
-                              onClick={() =>
-                                setPropAction((prev) =>
-                                  prev?.spaceIndex === space.index && prev.mode === 'mortgage'
-                                    ? null
-                                    : { spaceIndex: space.index, mode: 'mortgage' }
-                                )
-                              }
-                              className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
-                                isConfirming && propAction.mode === 'mortgage'
-                                  ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
-                              }`}
-                            >
-                              <ShieldCheck size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
-                              {isMortgaged ? 'Unmortgage' : 'Mortgage'}
-                            </motion.button>
-
-                            <motion.button
-                              whileTap={{ scale: 0.97 }}
-                              type="button"
-                              disabled={propBusy || hasBuildings || isPledged}
-                              onClick={() =>
-                                setPropAction((prev) =>
-                                  prev?.spaceIndex === space.index && prev.mode === 'sell_bank'
-                                    ? null
-                                    : { spaceIndex: space.index, mode: 'sell_bank' }
-                                )
-                              }
-                              className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
-                                isConfirming && propAction.mode === 'sell_bank'
-                                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
-                              }`}
-                            >
-                              <Landmark size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-                              {isMortgaged ? 'Return Deed' : 'Sell to Bank'}
-                            </motion.button>
-
-                            <motion.button
-                              whileTap={{ scale: 0.97 }}
-                              type="button"
-                              onClick={() => setInspectSpaceIndex(space.index)}
-                              className="min-h-[42px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-                              aria-label={`View ${deed.propertyName} deed`}
-                            >
-                              <Eye size={14} className="shrink-0" />
-                              View Deed
-                            </motion.button>
-                          </div>
+                          <motion.button
+                            whileTap={{ scale: 0.97 }}
+                            type="button"
+                            onClick={() => setInspectSpaceIndex(space.index)}
+                            className="w-full min-h-[42px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+                            aria-label={`View ${deed.propertyName} deed`}
+                          >
+                            <Eye size={14} className="shrink-0" />
+                            View Deed
+                          </motion.button>
                         ) : !isMortgaged ? (
                           <div className="grid grid-cols-2 gap-2">
                             <motion.button
@@ -1193,7 +1142,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                         )}
 
                         <AnimatePresence>
-                          {isConfirming && (isSelf || propAction.mode === 'pay_rent') && (
+                          {isConfirming && propAction.mode === 'pay_rent' && (
                             <motion.div
                               initial={{ opacity: 0, height: 0 }}
                               animate={{ opacity: 1, height: 'auto' }}
@@ -1201,86 +1150,20 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               transition={{ duration: 0.16 }}
                               className="overflow-hidden border-t border-slate-200/80 dark:border-slate-800 pt-2.5 space-y-2.5 text-xs"
                             >
-                              {propAction.mode === 'transfer' && (
-                                <>
-                                  <p className="font-bold text-slate-900 dark:text-slate-100">
-                                    Transfer {deed.propertyName}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                    Collect payment separately, then select who receives this deed.
-                                  </p>
-                                  <select
-                                    value={transferTargetId}
-                                    onChange={(e) => setTransferTargetId(e.target.value)}
-                                    className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                                  >
-                                    {otherTransferPlayers.map((tp) => (
-                                      <option key={tp.id} value={tp.id}>
-                                        {tp.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </>
-                              )}
-
-                              {propAction.mode === 'mortgage' && (() => {
-                                const unmortgageCost = getUnmortgageCost(deed.mortgageValue);
-                                const unmortgageInterest = Math.max(0, unmortgageCost - deed.mortgageValue);
-                                return (
-                                  <>
-                                    <p className="font-bold text-slate-900 dark:text-slate-100">
-                                      {isMortgaged
-                                        ? `Unmortgage ${deed.propertyName}?`
-                                        : `Mortgage ${deed.propertyName}?`}
-                                    </p>
-                                    <p className="text-slate-600 dark:text-slate-300 font-num tabular-nums">
-                                      {isMortgaged
-                                        ? `Pay ${formatMoney(unmortgageCost, currency)} (${formatMoney(deed.mortgageValue, currency)} + ${formatMoney(unmortgageInterest, currency)} 10% interest) to restore rent.`
-                                        : `Receive ${formatMoney(deed.mortgageValue, currency)} from the Bank.`}
-                                    </p>
-                                    {isMortgaged &&
-                                      Number(currentPlayer.balance ?? 0) < unmortgageCost && (
-                                        <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 font-num tabular-nums">
-                                          Insufficient cash ({formatMoney(currentPlayer.balance ?? 0, currency)} available).
-                                        </p>
-                                      )}
-                                  </>
-                                );
-                              })()}
-
-                              {propAction.mode === 'sell_bank' && (
-                                <>
-                                  <p className="font-bold text-slate-900 dark:text-slate-100">
-                                    {isMortgaged
-                                      ? `Return ${deed.propertyName} to Bank?`
-                                      : `Sell ${deed.propertyName} to Bank?`}
-                                  </p>
-                                  <p className="text-slate-600 dark:text-slate-300 font-num tabular-nums">
-                                    {deed.ownershipStatus === 'owned'
-                                      ? `Receive ${formatMoney(deed.mortgageValue, currency)} and return deed to Bank Stack.`
-                                      : 'Return this mortgaged Title Deed to the Bank Stack.'}
-                                  </p>
-                                </>
-                              )}
-
-                              {propAction.mode === 'pay_rent' && (
-                                <>
-                                  <p className="font-bold text-slate-900 dark:text-slate-100">
-                                    Pay Rent for {deed.propertyName}?
-                                  </p>
-                                  <p className="text-slate-600 dark:text-slate-300 font-num tabular-nums">
-                                    Send{' '}
-                                    <span className="font-bold text-slate-900 dark:text-slate-100">
-                                      {formatMoney(rentInfo.amount, currency)}
-                                    </span>{' '}
-                                    ({rentInfo.tierLabel}) to{' '}
-                                    <span className="font-semibold">
-                                      {ownerPlayer?.name || deed.ownerName || 'Owner'}
-                                    </span>
-                                    .
-                                  </p>
-                                </>
-                              )}
+                              <p className="font-bold text-slate-900 dark:text-slate-100">
+                                Pay Rent for {deed.propertyName}?
+                              </p>
+                              <p className="text-slate-600 dark:text-slate-300 font-num tabular-nums">
+                                Send{' '}
+                                <span className="font-bold text-slate-900 dark:text-slate-100">
+                                  {formatMoney(rentInfo.amount, currency)}
+                                </span>{' '}
+                                ({rentInfo.tierLabel}) to{' '}
+                                <span className="font-semibold">
+                                  {ownerPlayer?.name || deed.ownerName || 'Owner'}
+                                </span>
+                                .
+                              </p>
 
                               <div className="grid grid-cols-2 gap-2">
                                 <button
@@ -1293,23 +1176,12 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={
-                                    propBusy ||
-                                    (propAction.mode === 'transfer' && !transferTargetId) ||
-                                    (propAction.mode === 'mortgage' &&
-                                      isMortgaged &&
-                                      Number(currentPlayer.balance ?? 0) < getUnmortgageCost(deed.mortgageValue)) ||
-                                    (propAction.mode === 'pay_rent' && !canPayRent)
-                                  }
+                                  disabled={propBusy || !canPayRent}
                                   onClick={() => void handleConfirmPropAction()}
                                   className="min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
                                 >
                                   <Check size={14} />
-                                  {propBusy
-                                    ? 'Processing...'
-                                    : propAction.mode === 'pay_rent'
-                                      ? 'Confirm Pay'
-                                      : 'Confirm'}
+                                  {propBusy ? 'Processing...' : 'Confirm Pay'}
                                 </button>
                               </div>
                             </motion.div>

@@ -23,6 +23,7 @@ import type {
   CardDeckType,
   DrawnCardState,
 } from '../types/monopoly';
+import { ModernSelect } from './ModernSelect';
 
 interface DrawnCardModalProps {
   drawnCard: DrawnCardState | null;
@@ -337,21 +338,23 @@ export function CardDeckManagerModal({
                       required
                       className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
                     />
-                    <select
+                    <ModernSelect
+                      size="sm"
+                      sheetTitle="Card Category"
                       value={editingCard.category}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setEditingCard({
                           ...editingCard,
-                          category: e.target.value as BoardCardCategory,
+                          category: val as BoardCardCategory,
                         })
                       }
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
-                    >
-                      <option value="cash">Cash Event</option>
-                      <option value="move">Board Movement</option>
-                      <option value="jail">Jail / Detention</option>
-                      <option value="special">Special Rule</option>
-                    </select>
+                      options={[
+                        { value: 'cash', label: 'Cash Event', sublabel: 'Pay or receive money' },
+                        { value: 'move', label: 'Board Movement', sublabel: 'Advance or jump to a space' },
+                        { value: 'jail', label: 'Jail / Detention', sublabel: 'Send to or free from jail' },
+                        { value: 'special', label: 'Special Rule', sublabel: 'Custom card effect' },
+                      ]}
+                    />
                   </div>
                   <textarea
                     placeholder="Card description / instruction text"

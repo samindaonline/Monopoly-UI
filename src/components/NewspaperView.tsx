@@ -260,7 +260,7 @@ export function NewspaperView() {
       </section>
 
       {/* Interactive Section Filter Tabs */}
-      <div className="px-4 sm:px-7 lg:px-9 py-3 border-b border-[#D6CEBE] dark:border-stone-800 flex items-center justify-between gap-3 overflow-x-auto">
+      <div className="px-4 sm:px-7 lg:px-9 py-3 border-b border-[#D6CEBE] dark:border-stone-800 flex items-center justify-between gap-3 overflow-x-auto scrollbar-subtle-x">
         <div
           className="inline-flex items-center gap-1 p-1 bg-[#EBE6DF] dark:bg-stone-900 rounded-md"
           role="tablist"

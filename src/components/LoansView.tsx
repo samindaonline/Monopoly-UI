@@ -290,7 +290,7 @@ export function LoansView() {
       )}
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-subtle-x pb-1">
         {FILTER_OPTIONS.map((tab) => {
           const active = filterStatus === tab.id;
           return (

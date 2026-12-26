@@ -649,22 +649,39 @@ export function SettingsView() {
                 />
               </div>
 
-              <select
-                value={spaceFilter}
-                onChange={(e) =>
-                  setSpaceFilter(
-                    e.target.value as 'all' | 'deeds' | 'special' | PropertyColorGroup
-                  )
-                }
-                aria-label="Filter board spaces"
-                className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                {SPACE_GROUP_FILTERS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              <div className="sm:w-52 shrink-0">
+                <ModernSelect
+                  size="sm"
+                  align="right"
+                  sheetTitle="Filter Board Spaces"
+                  searchPlaceholder="Search groups..."
+                  value={spaceFilter}
+                  onChange={(val) =>
+                    setSpaceFilter(
+                      val as 'all' | 'deeds' | 'special' | PropertyColorGroup
+                    )
+                  }
+                  options={SPACE_GROUP_FILTERS.map((opt) => {
+                    const isColorGroup =
+                      opt.id !== 'all' && opt.id !== 'deeds' && opt.id !== 'special';
+                    return {
+                      value: opt.id,
+                      label: opt.label,
+                      icon: isColorGroup ? (
+                        <span
+                          className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
+                          style={{
+                            backgroundColor:
+                              COLOR_GROUP_META[opt.id as PropertyColorGroup].hex,
+                          }}
+                        />
+                      ) : opt.id === 'all' ? (
+                        <span className="w-3 h-3 rounded-full bg-gradient-to-tr from-emerald-500 via-sky-500 to-amber-500 ring-1 ring-black/10 shrink-0" />
+                      ) : undefined,
+                    };
+                  })}
+                />
+              </div>
             </div>
 
             {filteredConfigSpaces.length === 0 ? (
@@ -672,7 +689,7 @@ export function SettingsView() {
                 No board spaces match your search or filter.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto scrollbar-thin-clean pr-1">
                 {filteredConfigSpaces.map(({ space, deed, displayName, configStatus }) => {
                   const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
                   const isConfigured = configStatus === 'configured';

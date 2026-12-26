@@ -41,7 +41,6 @@ export function MoneyTabView() {
 
   const [recipientId, setRecipientId] = useState<string>('');
   const [amountInput, setAmountInput] = useState<string>('');
-  const [noteInput, setNoteInput] = useState<string>('');
   const [sending, setSending] = useState(false);
   const [payingBail, setPayingBail] = useState(false);
   const [usingJailCard, setUsingJailCard] = useState(false);
@@ -189,12 +188,11 @@ export function MoneyTabView() {
       const ok = await roomService.transferMoney({
         toId: recipientId,
         amount: parsedAmount,
-        note: noteInput.trim() || (recipientId === 'BANK' ? 'Payment to Bank' : 'Transfer'),
+        note: recipientId === 'BANK' ? 'Payment to Bank' : 'Transfer',
       });
       if (ok) {
         setRecipientId('');
         setAmountInput('');
-        setNoteInput('');
       }
     } finally {
       setSending(false);
@@ -751,16 +749,6 @@ export function MoneyTabView() {
               )}
             </div>
 
-            <input
-              id="send-note"
-              type="text"
-              value={noteInput}
-              onChange={(e) => setNoteInput(e.target.value)}
-              placeholder="Note (optional)"
-              maxLength={80}
-              className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
-            />
-
             <motion.button
               whileTap={{ scale: 0.985 }}
               type="submit"
@@ -870,7 +858,6 @@ export function MoneyTabView() {
         initialAmount={amountInput}
         onPaymentSuccess={(paidRecipientId) => {
           setRecipientId(paidRecipientId);
-          setNoteInput('');
         }}
       />
     </div>
