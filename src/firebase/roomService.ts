@@ -53,6 +53,7 @@ import {
   setRoomError,
   setRoomMeta,
   setSessionCredentials,
+  setStandaloneDice,
 } from '../store/slices/roomSlice';
 import { setTransactionsList } from '../store/slices/transactionsSlice';
 import { setActionBannerError } from '../store/slices/uiSlice';
@@ -76,6 +77,8 @@ import {
   type RoomSettings,
   type RoomSummary,
   type SessionCredentials,
+  type StandaloneDiceRollEntry,
+  type StandaloneDiceState,
   type Transaction,
   type TransactionType,
   type TurnPhase,
@@ -217,6 +220,7 @@ class FirebaseRoomService {
     count: 0,
     lastAt: 0,
   };
+  private standaloneDiceRollInFlight = false;
 
   public getSyncedNowMs(): number {
     return Date.now() + this.serverClockOffsetMs;
@@ -626,6 +630,63 @@ class FirebaseRoomService {
       }
     );
 
+    // 7b. Standalone sidebar 3D dice state listener (dedicated compact doc for atomic rolls & low write cost)
+    const diceStatePath = `rooms/${cleanedCode}/diceState/current`;
+    const unsubDiceState = onSnapshot(
+      doc(db, 'rooms', cleanedCode, 'diceState', 'current'),
+      (snap) => {
+        if (this.activeRoomCode !== cleanedCode) return;
+        if (!snap.exists()) {
+          store.dispatch(setStandaloneDice(null));
+          return;
+        }
+        const rawDice = snap.data() as Record<string, unknown>;
+        const parsedDice: StandaloneDiceState | null =
+          Number.isFinite(Number(rawDice.rollSeq)) &&
+          Number(rawDice.die1) >= 1 &&
+          Number(rawDice.die2) >= 1
+            ? {
+                rollSeq: Number(rawDice.rollSeq),
+                die1: Number(rawDice.die1),
+                die2: Number(rawDice.die2),
+                total: Number(rawDice.total ?? Number(rawDice.die1) + Number(rawDice.die2)),
+                isDoubles: Boolean(rawDice.isDoubles ?? Number(rawDice.die1) === Number(rawDice.die2)),
+                rolledById: String(rawDice.rolledById || ''),
+                rolledByName: String(rawDice.rolledByName || 'Player'),
+                rolledByColor: String(rawDice.rolledByColor || '#10B981'),
+                rolledAt: tsToMillis(rawDice.rolledAt),
+                turnPhase:
+                  rawDice.turnPhase === 'ready_to_end' ? 'ready_to_end' : 'awaiting_roll',
+                nextTurnPlayerId:
+                  typeof rawDice.nextTurnPlayerId === 'string' && rawDice.nextTurnPlayerId
+                    ? rawDice.nextTurnPlayerId
+                    : undefined,
+                recentRolls: Array.isArray(rawDice.recentRolls)
+                  ? rawDice.recentRolls
+                      .slice(0, 10)
+                      .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+                      .map((entry) => ({
+                        rollSeq: Number(entry.rollSeq ?? 0),
+                        die1: Number(entry.die1 ?? 1),
+                        die2: Number(entry.die2 ?? 1),
+                        total: Number(entry.total ?? 2),
+                        isDoubles: Boolean(entry.isDoubles),
+                        rolledById: String(entry.rolledById || ''),
+                        rolledByName: String(entry.rolledByName || 'Player'),
+                        rolledByColor: String(entry.rolledByColor || '#10B981'),
+                        rolledAt: tsToMillis(entry.rolledAt),
+                      }))
+                      .filter((entry) => entry.rollSeq >= 1)
+                  : [],
+              }
+            : null;
+        store.dispatch(setStandaloneDice(parsedDice));
+      },
+      (err) => {
+        void handleSubError(err, diceStatePath, OperationType.GET);
+      }
+    );
+
     // 1. Room metadata listener
     const roomRef = doc(db, 'rooms', cleanedCode);
     const unsubRoom = onSnapshot(
@@ -665,6 +726,11 @@ class FirebaseRoomService {
             bankBalance: Number(data.bankBalance ?? 0),
             bankerId: String(data.ownerUid || data.bankerId || ''),
             boardEnabled,
+            diceEnabled: Boolean(data.diceEnabled) && !boardEnabled,
+            diceOrderEnabled: Boolean(data.diceOrderEnabled),
+            diceTurnOrder: Array.isArray(data.diceTurnOrder)
+              ? data.diceTurnOrder.map((id: unknown) => String(id)).filter(Boolean)
+              : [],
             loansEnabled: Boolean(data.loansEnabled),
           })
         );
@@ -988,6 +1054,7 @@ class FirebaseRoomService {
       unsubNtfs,
       unsubBoardSpaces,
       unsubBoardState,
+      unsubDiceState,
       detachBoardCardsListener,
     ];
   }
@@ -1057,6 +1124,7 @@ class FirebaseRoomService {
           playerCount: members.length,
           isBanker: data.ownerUid ? data.ownerUid === uid : data.bankerId === uid,
           boardEnabled: Boolean(data.boardEnabled),
+          diceEnabled: Boolean(data.diceEnabled),
           loansEnabled: Boolean(data.loansEnabled),
         };
       });
@@ -1086,6 +1154,7 @@ class FirebaseRoomService {
         playerCount: members.length,
         isBanker: data.ownerUid ? data.ownerUid === uid : data.bankerId === uid,
         boardEnabled: Boolean(data.boardEnabled),
+        diceEnabled: Boolean(data.diceEnabled),
         loansEnabled: Boolean(data.loansEnabled),
       };
     } catch (error) {
@@ -1135,6 +1204,9 @@ class FirebaseRoomService {
       bankerId: uid,
       bankBalance,
       boardEnabled: false,
+      diceEnabled: false,
+      diceOrderEnabled: false,
+      diceTurnOrder: [],
       loansEnabled: false,
       memberUids: [uid],
       settings,
@@ -4111,10 +4183,15 @@ class FirebaseRoomService {
         }
 
         const boardSnap = await tx.get(boardStateRef);
-        tx.update(roomRef, {
+        const roomUpdate: Record<string, unknown> = {
           boardEnabled: enabled,
           updatedAt: serverTimestamp(),
-        });
+        };
+        // Mutual exclusion: enabling the full board automatically turns off standalone sidebar dice
+        if (enabled && roomData.diceEnabled) {
+          roomUpdate.diceEnabled = false;
+        }
+        tx.update(roomRef, roomUpdate);
 
         const safeOrder = turnOrder.length > 0 ? turnOrder : [uid];
         if (enabled && !boardSnap.exists()) {
@@ -4202,6 +4279,632 @@ class FirebaseRoomService {
         });
       }
     }, 'setBoardEnabled');
+  }
+
+  public async setDiceEnabled(enabled: boolean): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const roomRef = doc(db, 'rooms', code);
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      await runTransaction(db, async (tx) => {
+        const roomSnap = await tx.get(roomRef);
+        if (!roomSnap.exists()) {
+          throw new GameRuleError('Room not found.');
+        }
+        const roomData = roomSnap.data();
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
+          throw new GameRuleError('Only the room creator (Banker) can enable or disable Sidebar Roll Dice.');
+        }
+        if (enabled && roomData.boardEnabled) {
+          throw new GameRuleError('Disable the Monopoly Board first before enabling Sidebar Roll Dice.');
+        }
+
+        tx.update(roomRef, {
+          diceEnabled: enabled,
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: enabled ? 'Sidebar Roll Dice Enabled' : 'Sidebar Roll Dice Disabled',
+            message: enabled
+              ? 'Everyone in this room can now roll shared 3D dice from the sidebar.'
+              : 'The Banker disabled Sidebar Roll Dice for this room.',
+            highlight: enabled,
+            createdBy: uid,
+          })
+        );
+      });
+    }, 'setDiceEnabled');
+  }
+
+  public async setDiceTurnOrder(
+    orderEnabled: boolean,
+    order: string[],
+    resetToFirst = false
+  ): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const roomRef = doc(db, 'rooms', code);
+      const diceRef = doc(db, 'rooms', code, 'diceState', 'current');
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, diceSnap] = await Promise.all([tx.get(roomRef), tx.get(diceRef)]);
+        if (!roomSnap.exists()) {
+          throw new GameRuleError('Room not found.');
+        }
+        const roomData = roomSnap.data();
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
+          throw new GameRuleError('Only the Banker can configure the Roll Dice turn order.');
+        }
+
+        const members: string[] = Array.isArray(roomData.memberUids)
+          ? roomData.memberUids.map((m: unknown) => String(m)).filter(Boolean)
+          : [];
+        const uniqueValid: string[] = [];
+        for (const id of order) {
+          if (members.includes(id) && !uniqueValid.includes(id) && uniqueValid.length < 16) {
+            uniqueValid.push(id);
+          }
+        }
+        for (const id of members) {
+          if (!uniqueValid.includes(id) && uniqueValid.length < 16) {
+            uniqueValid.push(id);
+          }
+        }
+
+        tx.update(roomRef, {
+          diceOrderEnabled: orderEnabled && uniqueValid.length > 0,
+          diceTurnOrder: orderEnabled ? uniqueValid : [],
+          updatedAt: serverTimestamp(),
+        });
+
+        if (diceSnap.exists()) {
+          const prevDice = diceSnap.data() as Record<string, unknown>;
+          if (orderEnabled && uniqueValid.length > 0) {
+            const prevNext =
+              typeof prevDice.nextTurnPlayerId === 'string' ? prevDice.nextTurnPlayerId : '';
+            const nextTurnId =
+              resetToFirst || !uniqueValid.includes(prevNext) ? uniqueValid[0] : prevNext;
+            tx.update(diceRef, {
+              turnPhase: resetToFirst
+                ? 'awaiting_roll'
+                : prevDice.turnPhase === 'ready_to_end'
+                  ? 'ready_to_end'
+                  : 'awaiting_roll',
+              nextTurnPlayerId: nextTurnId,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            tx.update(diceRef, {
+              turnPhase: 'awaiting_roll',
+              nextTurnPlayerId: deleteField(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: orderEnabled ? 'Dice Roll Order Updated' : 'Free Roll Mode Enabled',
+            message: orderEnabled
+              ? resetToFirst
+                ? 'The Banker updated the roll order and restarted from #1.'
+                : 'The Banker updated the player turn order for Sidebar Roll Dice.'
+              : 'Roll order turned off. Any player can now roll the 3D dice anytime.',
+            highlight: orderEnabled,
+            createdBy: uid,
+          })
+        );
+      });
+    }, 'setDiceTurnOrder');
+  }
+
+  public async skipStandaloneDiceTurn(): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const roomRef = doc(db, 'rooms', code);
+      const diceRef = doc(db, 'rooms', code, 'diceState', 'current');
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, diceSnap] = await Promise.all([tx.get(roomRef), tx.get(diceRef)]);
+        if (!roomSnap.exists()) {
+          throw new GameRuleError('Room not found.');
+        }
+        const roomData = roomSnap.data();
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        if (!isCreatorBanker) {
+          throw new GameRuleError('Only the Banker can skip a dice roll turn.');
+        }
+        if (!roomData.diceOrderEnabled) return;
+
+        const members: string[] = Array.isArray(roomData.memberUids)
+          ? roomData.memberUids.map((m: unknown) => String(m)).filter(Boolean)
+          : [];
+        const rawOrder: string[] = Array.isArray(roomData.diceTurnOrder)
+          ? roomData.diceTurnOrder.map((id: unknown) => String(id)).filter((id) => members.includes(id))
+          : [];
+        const effectiveOrder = rawOrder.length > 0 ? rawOrder : members;
+        if (effectiveOrder.length === 0) return;
+
+        if (!diceSnap.exists()) {
+          throw new GameRuleError('Roll once before skipping to the next player.');
+        }
+        const prevDice = diceSnap.data() as Record<string, unknown>;
+        const prevRolledById =
+          typeof prevDice.rolledById === 'string' ? prevDice.rolledById : '';
+        const prevNextId =
+          typeof prevDice.nextTurnPlayerId === 'string' ? prevDice.nextTurnPlayerId : '';
+        const anchorId =
+          prevDice.turnPhase === 'ready_to_end' && effectiveOrder.includes(prevRolledById)
+            ? prevRolledById
+            : effectiveOrder.includes(prevNextId)
+              ? prevNextId
+              : effectiveOrder[0];
+        const idx = effectiveOrder.indexOf(anchorId);
+        const nextTurnPlayerId = effectiveOrder[(idx + 1) % effectiveOrder.length];
+
+        tx.update(diceRef, {
+          turnPhase: 'awaiting_roll',
+          nextTurnPlayerId,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }, 'skipStandaloneDiceTurn');
+  }
+
+  public async endStandaloneDiceRoll(): Promise<boolean> {
+    const code = this.activeRoomCode;
+    const uid = auth.currentUser?.uid;
+    if (!code || !uid) {
+      store.dispatch(setActionBannerError('No active room session.'));
+      return false;
+    }
+
+    const roomRef = doc(db, 'rooms', code);
+    const diceRef = doc(db, 'rooms', code, 'diceState', 'current');
+    try {
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, diceSnap] = await Promise.all([tx.get(roomRef), tx.get(diceRef)]);
+        if (!roomSnap.exists()) {
+          throw new GameRuleError('Room not found.');
+        }
+        const roomData = roomSnap.data();
+        if (roomData.boardEnabled) {
+          throw new GameRuleError('Disable the Monopoly Board first to use Sidebar Roll Dice.');
+        }
+        if (!roomData.diceEnabled) {
+          throw new GameRuleError('Sidebar Roll Dice is currently disabled by the Banker.');
+        }
+        if (!diceSnap.exists()) {
+          return;
+        }
+
+        const prevDice = diceSnap.data() as Record<string, unknown>;
+        const prevPhase = prevDice.turnPhase === 'ready_to_end' ? 'ready_to_end' : 'awaiting_roll';
+        if (prevPhase !== 'ready_to_end') {
+          return;
+        }
+
+        const members: string[] = Array.isArray(roomData.memberUids)
+          ? roomData.memberUids.map((m: unknown) => String(m)).filter(Boolean)
+          : [];
+        const isCreatorBanker = roomData.ownerUid
+          ? roomData.ownerUid === uid
+          : roomData.bankerId === uid;
+        const rolledById = typeof prevDice.rolledById === 'string' ? prevDice.rolledById : '';
+        if (rolledById !== uid && !isCreatorBanker && members.includes(rolledById)) {
+          throw new GameRuleError(
+            `Only ${String(prevDice.rolledByName || 'the player who rolled')} or the Banker can end this roll.`
+          );
+        }
+
+        const orderEnabled = Boolean(roomData.diceOrderEnabled);
+        const rawOrder: string[] = Array.isArray(roomData.diceTurnOrder)
+          ? roomData.diceTurnOrder.map((id: unknown) => String(id)).filter((id) => members.includes(id))
+          : [];
+        const effectiveOrder = [...rawOrder];
+        for (const m of members) {
+          if (!effectiveOrder.includes(m)) effectiveOrder.push(m);
+        }
+
+        if (orderEnabled && effectiveOrder.length > 0) {
+          const prevNextId =
+            typeof prevDice.nextTurnPlayerId === 'string' ? prevDice.nextTurnPlayerId : '';
+          const anchorId = effectiveOrder.includes(rolledById)
+            ? rolledById
+            : effectiveOrder.includes(prevNextId)
+              ? prevNextId
+              : effectiveOrder[0];
+          const curIdx = effectiveOrder.indexOf(anchorId);
+          tx.update(diceRef, {
+            turnPhase: 'awaiting_roll',
+            nextTurnPlayerId: effectiveOrder[(curIdx + 1) % effectiveOrder.length],
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.update(diceRef, {
+            turnPhase: 'awaiting_roll',
+            nextTurnPlayerId: deleteField(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof GameRuleError) {
+        store.dispatch(setActionBannerError(error.message));
+        return false;
+      }
+      const errCode = (error as { code?: string })?.code;
+      if (errCode === 'permission-denied') {
+        const latestDice = store.getState().room.standaloneDice;
+        if (!latestDice || latestDice.turnPhase !== 'ready_to_end') {
+          return true;
+        }
+        store.dispatch(
+          setActionBannerError('Wait for the active player or Banker to finish this roll.')
+        );
+        return false;
+      }
+      logFirestoreError(error, OperationType.WRITE, `rooms/${code}/diceState/current/endRoll`);
+      store.dispatch(setActionBannerError('Could not end the roll right now. Please try again.'));
+      return false;
+    }
+  }
+
+  public async rollStandaloneDice(expectedRollSeq?: number): Promise<{
+    ok: boolean;
+    contested?: boolean;
+    winnerName?: string;
+    roll?: StandaloneDiceRollEntry;
+  }> {
+    if (this.standaloneDiceRollInFlight) {
+      return { ok: false };
+    }
+
+    const code = this.activeRoomCode;
+    const uid = auth.currentUser?.uid;
+    if (!code || !uid) {
+      store.dispatch(setActionBannerError('No active room session.'));
+      return { ok: false };
+    }
+
+    const state = store.getState();
+    const room = state.room;
+    const player = room.players.find((p) => p.id === uid);
+    if (!player) {
+      store.dispatch(setActionBannerError('Player record not found in this room.'));
+      return { ok: false };
+    }
+    if (room.boardEnabled) {
+      store.dispatch(
+        setActionBannerError('Disable the Monopoly Board first to use Sidebar Roll Dice.')
+      );
+      return { ok: false };
+    }
+    if (!room.diceEnabled) {
+      store.dispatch(
+        setActionBannerError('Sidebar Roll Dice is currently disabled by the Banker.')
+      );
+      return { ok: false };
+    }
+
+    this.standaloneDiceRollInFlight = true;
+    try {
+      // Pre-generate cryptographic roll outside the transaction so retries stay side-effect free
+      let die1 = 0;
+      let die2 = 0;
+      try {
+        const apiRes = await this.callBoardApi<{
+          ok: boolean;
+          die1: number;
+          die2: number;
+          serverNowMs?: number;
+        }>('/api/board/roll-standalone-dice', {
+          roomCode: code,
+          boardEnabled: room.boardEnabled,
+          diceEnabled: room.diceEnabled,
+        });
+        if (
+          Number.isInteger(apiRes.die1) &&
+          apiRes.die1 >= 1 &&
+          apiRes.die1 <= 6 &&
+          Number.isInteger(apiRes.die2) &&
+          apiRes.die2 >= 1 &&
+          apiRes.die2 <= 6
+        ) {
+          die1 = apiRes.die1;
+          die2 = apiRes.die2;
+        }
+        if (typeof apiRes.serverNowMs === 'number' && Number.isFinite(apiRes.serverNowMs)) {
+          this.serverClockOffsetMs = apiRes.serverNowMs - Date.now();
+          this.lastServerClockSyncAt = Date.now();
+        }
+      } catch (apiErr) {
+        if (!(apiErr instanceof BoardServerUnavailableError)) {
+          throw apiErr;
+        }
+      }
+      if (die1 < 1 || die2 < 1) {
+        die1 = secureRandomInt(1, 7);
+        die2 = secureRandomInt(1, 7);
+      }
+
+      const safeName = (player.name || 'Player').trim().slice(0, 32) || 'Player';
+      const safeColor = /^#[0-9A-Fa-f]{6}$/.test(player.color || '') ? player.color : '#10B981';
+      const roomRef = doc(db, 'rooms', code);
+      const diceRef = doc(db, 'rooms', code, 'diceState', 'current');
+
+      let raceWinner: string | null = null;
+      let committedRoll: StandaloneDiceRollEntry | null = null;
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, diceSnap] = await Promise.all([tx.get(roomRef), tx.get(diceRef)]);
+        if (!roomSnap.exists()) {
+          throw new GameRuleError('Room not found.');
+        }
+        const roomData = roomSnap.data();
+        if (roomData.boardEnabled) {
+          throw new GameRuleError('Disable the Monopoly Board first to use Sidebar Roll Dice.');
+        }
+        if (!roomData.diceEnabled) {
+          throw new GameRuleError('Sidebar Roll Dice is currently disabled by the Banker.');
+        }
+
+        const prev = diceSnap.exists() ? (diceSnap.data() as Record<string, unknown>) : undefined;
+        const prevSeq =
+          prev && Number.isFinite(Number(prev.rollSeq)) ? Number(prev.rollSeq) : 0;
+        const prevPhase =
+          prev && prev.turnPhase === 'ready_to_end' ? 'ready_to_end' : 'awaiting_roll';
+        const prevRolledById =
+          prev && typeof prev.rolledById === 'string' ? prev.rolledById : '';
+        const prevName =
+          prev && typeof prev.rolledByName === 'string'
+            ? prev.rolledByName
+            : 'Another player';
+
+        // Guard 1: If a roll is still open (awaiting End Roll), lock out new rolls until ended
+        if (prevPhase === 'ready_to_end') {
+          if (prevRolledById === uid) {
+            throw new GameRuleError('Click End Roll first to finish your current roll.');
+          }
+          raceWinner = prevName;
+          return;
+        }
+
+        // Enforce optional Banker-configured turn order when enabled
+        const orderEnabled = Boolean(roomData.diceOrderEnabled);
+        const members: string[] = Array.isArray(roomData.memberUids)
+          ? roomData.memberUids.map((m: unknown) => String(m)).filter(Boolean)
+          : [];
+        const rawOrder: string[] = Array.isArray(roomData.diceTurnOrder)
+          ? roomData.diceTurnOrder.map((id: unknown) => String(id)).filter((id) => members.includes(id))
+          : [];
+        const effectiveOrder = [...rawOrder];
+        for (const m of members) {
+          if (!effectiveOrder.includes(m)) effectiveOrder.push(m);
+        }
+
+        if (orderEnabled && effectiveOrder.length > 0) {
+          const prevNextId =
+            prev && typeof prev.nextTurnPlayerId === 'string' ? prev.nextTurnPlayerId : '';
+          const expectedRollerId = effectiveOrder.includes(prevNextId)
+            ? prevNextId
+            : effectiveOrder[0];
+
+          if (expectedRollerId !== uid) {
+            const expectedPlayer = store
+              .getState()
+              .room.players.find((p) => p.id === expectedRollerId);
+            throw new GameRuleError(
+              `It's ${expectedPlayer?.name || 'another player'}'s turn to roll right now.`
+            );
+          }
+        }
+
+        // Guard 2: Only report a race conflict if someone else rolled since this click started
+        if (
+          expectedRollSeq !== undefined &&
+          prevSeq !== expectedRollSeq &&
+          prevRolledById &&
+          prevRolledById !== uid
+        ) {
+          raceWinner = prevName;
+          return;
+        }
+
+        const safeDie1 = Math.max(1, Math.min(6, Math.round(die1)));
+        const safeDie2 = Math.max(1, Math.min(6, Math.round(die2)));
+        const nextSeq = Math.max(1, Math.round(prevSeq) + 1);
+        const total = safeDie1 + safeDie2;
+        const isDoubles = safeDie1 === safeDie2;
+        const syncedNow = Math.max(0, Math.round(this.getSyncedNowMs()));
+        const entry: StandaloneDiceRollEntry = {
+          rollSeq: nextSeq,
+          die1: safeDie1,
+          die2: safeDie2,
+          total,
+          isDoubles,
+          rolledById: uid,
+          rolledByName: safeName,
+          rolledByColor: safeColor,
+          rolledAt: syncedNow,
+        };
+
+        const prevHistory: StandaloneDiceRollEntry[] =
+          prev && Array.isArray(prev.recentRolls)
+            ? prev.recentRolls
+                .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+                .map((item) => {
+                  const d1 = Math.max(1, Math.min(6, Math.round(Number(item.die1 ?? 1))));
+                  const d2 = Math.max(1, Math.min(6, Math.round(Number(item.die2 ?? 1))));
+                  const seq = Math.max(1, Math.round(Number(item.rollSeq ?? 0)));
+                  const rawColor = typeof item.rolledByColor === 'string' ? item.rolledByColor : '';
+                  const rawId = typeof item.rolledById === 'string' ? item.rolledById : '';
+                  const rawName = typeof item.rolledByName === 'string' ? item.rolledByName.trim().slice(0, 32) : '';
+                  return {
+                    rollSeq: seq,
+                    die1: d1,
+                    die2: d2,
+                    total: d1 + d2,
+                    isDoubles: d1 === d2,
+                    rolledById: rawId || uid,
+                    rolledByName: rawName || 'Player',
+                    rolledByColor: /^#[0-9A-Fa-f]{6}$/.test(rawColor) ? rawColor : '#10B981',
+                    rolledAt: Math.max(0, Math.round(tsToMillis(item.rolledAt))),
+                  };
+                })
+                .filter((item) => Number.isFinite(item.rollSeq) && item.rollSeq >= 1)
+                .slice(0, 9)
+            : [];
+
+        const nextDiceDoc: Record<string, unknown> = {
+          rollSeq: nextSeq,
+          die1: safeDie1,
+          die2: safeDie2,
+          total,
+          isDoubles,
+          rolledById: uid,
+          rolledByName: safeName,
+          rolledByColor: safeColor,
+          rolledAt: syncedNow,
+          turnPhase: 'ready_to_end',
+          nextTurnPlayerId: uid,
+          recentRolls: [entry, ...prevHistory],
+          updatedAt: serverTimestamp(),
+        };
+
+        tx.set(diceRef, nextDiceDoc);
+        committedRoll = entry;
+      });
+
+      if (raceWinner !== null) {
+        store.dispatch(
+          pushToast({
+            id: createSafeId('toast'),
+            category: 'room',
+            title: 'Roll in progress',
+            message: `${raceWinner} is currently on their roll — wait for them to click End Roll.`,
+            highlight: false,
+            createdAt: Date.now(),
+          })
+        );
+        return { ok: false, contested: true, winnerName: raceWinner };
+      }
+
+      return { ok: true, roll: committedRoll ?? undefined };
+    } catch (error) {
+      const errCode = (error as { code?: string })?.code;
+      if (errCode === 'permission-denied') {
+        try {
+          const [freshRoomSnap, freshDiceSnap] = await Promise.all([
+            getDocFromServer(doc(db, 'rooms', code)),
+            getDocFromServer(doc(db, 'rooms', code, 'diceState', 'current')),
+          ]);
+          if (!freshRoomSnap.exists()) {
+            store.dispatch(setActionBannerError('This room no longer exists.'));
+            return { ok: false };
+          }
+          const fd = freshRoomSnap.data();
+          const freshMembers: string[] = Array.isArray(fd.memberUids)
+            ? fd.memberUids.map((m: unknown) => String(m))
+            : [];
+          if (!freshMembers.includes(uid)) {
+            store.dispatch(setActionBannerError('You are no longer a member of this room.'));
+            return { ok: false };
+          }
+          if (fd.boardEnabled) {
+            store.dispatch(
+              setActionBannerError('Disable the Monopoly Board first to use Sidebar Roll Dice.')
+            );
+            return { ok: false };
+          }
+          if (!fd.diceEnabled) {
+            store.dispatch(
+              setActionBannerError('Sidebar Roll Dice is currently disabled by the Banker.')
+            );
+            return { ok: false };
+          }
+          const freshDice = freshDiceSnap.exists()
+            ? (freshDiceSnap.data() as Record<string, unknown>)
+            : undefined;
+          const freshPhase =
+            freshDice && freshDice.turnPhase === 'ready_to_end' ? 'ready_to_end' : 'awaiting_roll';
+          const freshRolledById =
+            freshDice && typeof freshDice.rolledById === 'string' ? freshDice.rolledById : '';
+          const freshRolledByName =
+            freshDice && typeof freshDice.rolledByName === 'string'
+              ? freshDice.rolledByName
+              : 'Another player';
+          if (freshPhase === 'ready_to_end') {
+            if (freshRolledById === uid) {
+              store.dispatch(
+                setActionBannerError('Click End Roll first to finish your current roll.')
+              );
+              return { ok: false };
+            }
+            store.dispatch(
+              pushToast({
+                id: createSafeId('toast'),
+                category: 'room',
+                title: 'Roll in progress',
+                message: `${freshRolledByName} is currently on their roll — wait for them to click End Roll.`,
+                highlight: false,
+                createdAt: Date.now(),
+              })
+            );
+            return { ok: false, contested: true, winnerName: freshRolledByName };
+          }
+          if (fd.diceOrderEnabled && Array.isArray(fd.diceTurnOrder) && fd.diceTurnOrder.length > 0) {
+            const freshNext =
+              freshDice && typeof freshDice.nextTurnPlayerId === 'string'
+                ? freshDice.nextTurnPlayerId
+                : '';
+            if (freshNext && freshNext !== uid && freshMembers.includes(freshNext)) {
+              const expectedPlayer = store
+                .getState()
+                .room.players.find((p) => p.id === freshNext);
+              store.dispatch(
+                setActionBannerError(
+                  `It's ${expectedPlayer?.name || 'another player'}'s turn to roll right now.`
+                )
+              );
+              return { ok: false };
+            }
+          }
+        } catch {
+          // Ignore secondary diagnostic read failure
+        }
+        logFirestoreError(error, OperationType.WRITE, `rooms/${code}/diceState/current`);
+        store.dispatch(setActionBannerError('Could not roll dice right now. Please try again.'));
+        return { ok: false };
+      }
+      if (error instanceof GameRuleError) {
+        store.dispatch(setActionBannerError(error.message));
+        return { ok: false };
+      }
+      logFirestoreError(error, OperationType.WRITE, `rooms/${code}/diceState/current`);
+      store.dispatch(setActionBannerError('Could not roll dice right now. Please try again.'));
+      return { ok: false };
+    } finally {
+      this.standaloneDiceRollInFlight = false;
+    }
   }
 
   public async selectBoardToken(tokenId: string): Promise<boolean> {

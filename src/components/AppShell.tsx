@@ -3,6 +3,7 @@ import {
   BookOpen,
   Check,
   Copy,
+  Dices,
   FileText,
   Gavel,
   HandCoins,
@@ -40,6 +41,7 @@ interface AppShellProps {
 const NAV_ACCENTS: Record<SidebarView, string> = {
   workspace: 'bg-blue-600',
   board: 'bg-emerald-600',
+  dice: 'bg-orange-600',
   bank: 'bg-emerald-600',
   history: 'bg-indigo-600',
   agreements: 'bg-violet-600',
@@ -53,6 +55,7 @@ const NAV_ACCENTS: Record<SidebarView, string> = {
 const MOBILE_ACTIVE_TEXT: Record<SidebarView, string> = {
   workspace: 'text-blue-600 dark:text-blue-400',
   board: 'text-emerald-600 dark:text-emerald-400',
+  dice: 'text-orange-600 dark:text-orange-400',
   bank: 'text-emerald-600 dark:text-emerald-400',
   history: 'text-indigo-600 dark:text-indigo-400',
   agreements: 'text-violet-600 dark:text-violet-400',
@@ -133,6 +136,16 @@ export function AppShell({ children }: AppShellProps) {
           },
         ]
       : []),
+    ...(!room.boardEnabled && room.diceEnabled
+      ? [
+          {
+            id: 'dice' as const,
+            label: 'Roll Dice',
+            mobileLabel: 'Dice',
+            icon: Dices,
+          },
+        ]
+      : []),
     ...(isBanker
       ? [
           {
@@ -201,17 +214,25 @@ export function AppShell({ children }: AppShellProps) {
       : navItems.filter((item) =>
           ['workspace', 'board', 'history', 'agreements', 'settings'].includes(item.id)
         )
-    : isBanker
-      ? navItems.filter((item) =>
-          room.loansEnabled
-            ? ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
-            : ['workspace', 'bank', 'history', 'agreements', 'newspaper'].includes(item.id)
-        )
-      : navItems.filter((item) =>
-          room.loansEnabled
-            ? ['workspace', 'history', 'agreements', 'loans', 'settings'].includes(item.id)
-            : ['workspace', 'history', 'agreements', 'newspaper', 'settings'].includes(item.id)
-        );
+    : room.diceEnabled
+      ? isBanker
+        ? navItems.filter((item) =>
+            ['workspace', 'dice', 'bank', 'history', 'agreements'].includes(item.id)
+          )
+        : navItems.filter((item) =>
+            ['workspace', 'dice', 'history', 'agreements', 'settings'].includes(item.id)
+          )
+      : isBanker
+        ? navItems.filter((item) =>
+            room.loansEnabled
+              ? ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
+              : ['workspace', 'bank', 'history', 'agreements', 'newspaper'].includes(item.id)
+          )
+        : navItems.filter((item) =>
+            room.loansEnabled
+              ? ['workspace', 'history', 'agreements', 'loans', 'settings'].includes(item.id)
+              : ['workspace', 'history', 'agreements', 'newspaper', 'settings'].includes(item.id)
+          );
 
   const handleCopyCode = async () => {
     if (!room.code) return;

@@ -1106,6 +1106,7 @@ export function MonopolyBoardView() {
                             rolling={rolling}
                             canRoll={canRoll}
                             onRoll={handleRollDice}
+                            rollTrigger={board?.lastRoll?.rollId}
                             rolledByName={board?.lastRoll?.rolledByName}
                             helperText={
                               currentPlayer?.isBankrupt

@@ -62,9 +62,61 @@ service cloud.firestore {
         && s.unlimitedBank is bool;
     }
 
+    function isValidStandaloneDiceEntry(e) {
+      return e is map
+        && e.keys().hasAll(['rollSeq', 'die1', 'die2', 'total', 'isDoubles', 'rolledById', 'rolledByName', 'rolledByColor', 'rolledAt'])
+        && e.keys().hasOnly(['rollSeq', 'die1', 'die2', 'total', 'isDoubles', 'rolledById', 'rolledByName', 'rolledByColor', 'rolledAt'])
+        && e.rollSeq is number && e.rollSeq >= 1 && e.rollSeq <= 1000000
+        && e.die1 is number && e.die1 >= 1 && e.die1 <= 6
+        && e.die2 is number && e.die2 >= 1 && e.die2 <= 6
+        && e.total == e.die1 + e.die2
+        && e.isDoubles is bool
+        && isValidId(e.rolledById)
+        && e.rolledByName is string && e.rolledByName.size() >= 1 && e.rolledByName.size() <= 32
+        && e.rolledByColor is string && e.rolledByColor.size() == 7 && e.rolledByColor.matches('^#[0-9A-Fa-f]{6}$')
+        && e.rolledAt is number && e.rolledAt >= 0;
+    }
+
+    function isValidStandaloneDice(d) {
+      return d is map
+        && d.keys().hasAll(['rollSeq', 'die1', 'die2', 'total', 'isDoubles', 'rolledById', 'rolledByName', 'rolledByColor', 'rolledAt'])
+        && d.keys().hasOnly(['rollSeq', 'die1', 'die2', 'total', 'isDoubles', 'rolledById', 'rolledByName', 'rolledByColor', 'rolledAt', 'turnPhase', 'nextTurnPlayerId', 'recentRolls'])
+        && d.rollSeq is number && d.rollSeq >= 1 && d.rollSeq <= 1000000
+        && d.die1 is number && d.die1 >= 1 && d.die1 <= 6
+        && d.die2 is number && d.die2 >= 1 && d.die2 <= 6
+        && d.total == d.die1 + d.die2
+        && d.isDoubles is bool
+        && isValidId(d.rolledById)
+        && d.rolledByName is string && d.rolledByName.size() >= 1 && d.rolledByName.size() <= 32
+        && d.rolledByColor is string && d.rolledByColor.size() == 7 && d.rolledByColor.matches('^#[0-9A-Fa-f]{6}$')
+        && ((d.rolledAt is number && d.rolledAt >= 0) || d.rolledAt is timestamp)
+        && (!('turnPhase' in d) || d.turnPhase in ['awaiting_roll', 'ready_to_end'])
+        && (!('nextTurnPlayerId' in d) || isValidId(d.nextTurnPlayerId))
+        && (!('recentRolls' in d) || (d.recentRolls is list && d.recentRolls.size() <= 10 && (d.recentRolls.size() == 0 || isValidStandaloneDiceEntry(d.recentRolls[0]))));
+    }
+
+    function isValidStandaloneDiceDoc(d, diceId) {
+      return diceId == 'current'
+        && d.keys().hasAll(['rollSeq', 'die1', 'die2', 'total', 'isDoubles', 'rolledById', 'rolledByName', 'rolledByColor', 'rolledAt', 'updatedAt'])
+        && d.keys().hasOnly(['rollSeq', 'die1', 'die2', 'total', 'isDoubles', 'rolledById', 'rolledByName', 'rolledByColor', 'rolledAt', 'turnPhase', 'nextTurnPlayerId', 'recentRolls', 'updatedAt'])
+        && d.rollSeq is number && d.rollSeq >= 1 && d.rollSeq <= 1000000
+        && d.die1 is number && d.die1 >= 1 && d.die1 <= 6
+        && d.die2 is number && d.die2 >= 1 && d.die2 <= 6
+        && d.total == d.die1 + d.die2
+        && d.isDoubles is bool
+        && isValidId(d.rolledById)
+        && d.rolledByName is string && d.rolledByName.size() >= 1 && d.rolledByName.size() <= 32
+        && d.rolledByColor is string && d.rolledByColor.size() == 7 && d.rolledByColor.matches('^#[0-9A-Fa-f]{6}$')
+        && d.rolledAt is number && d.rolledAt >= 0
+        && (!('turnPhase' in d) || d.turnPhase in ['awaiting_roll', 'ready_to_end'])
+        && (!('nextTurnPlayerId' in d) || isValidId(d.nextTurnPlayerId))
+        && (!('recentRolls' in d) || (d.recentRolls is list && d.recentRolls.size() <= 10 && (d.recentRolls.size() == 0 || isValidStandaloneDiceEntry(d.recentRolls[0]))))
+        && d.updatedAt is timestamp;
+    }
+
     function isValidRoom(data, roomCode) {
       return data.keys().hasAll(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'boardEnabled', 'loansEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'standaloneDice', 'createdAt', 'updatedAt'])
         && data.code == roomCode
         && isValidRoomCode(data.code)
         && isValidId(data.ownerUid)
@@ -74,7 +126,12 @@ service cloud.firestore {
         && data.memberUids[0] is string && isValidId(data.memberUids[0])
         && isValidRoomSettings(data.settings)
         && (!('boardEnabled' in data) || data.boardEnabled is bool)
+        && (!('diceEnabled' in data) || data.diceEnabled is bool)
+        && (!('diceOrderEnabled' in data) || data.diceOrderEnabled is bool)
+        && (!('diceTurnOrder' in data) || (data.diceTurnOrder is list && data.diceTurnOrder.size() <= 16 && (data.diceTurnOrder.size() == 0 || isValidId(data.diceTurnOrder[0]))))
+        && !(('boardEnabled' in data && data.boardEnabled == true) && ('diceEnabled' in data && data.diceEnabled == true))
         && (!('loansEnabled' in data) || data.loansEnabled is bool)
+        && (!('standaloneDice' in data) || isValidStandaloneDice(data.standaloneDice))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -322,6 +379,10 @@ service cloud.firestore {
         && incoming().memberUids.size() == 1
         && incoming().memberUids[0] == request.auth.uid
         && (!('boardEnabled' in incoming()) || incoming().boardEnabled == false)
+        && (!('diceEnabled' in incoming()) || incoming().diceEnabled == false)
+        && (!('diceOrderEnabled' in incoming()) || incoming().diceOrderEnabled == false)
+        && (!('diceTurnOrder' in incoming()) || incoming().diceTurnOrder.size() == 0)
+        && !('standaloneDice' in incoming())
         && (!('loansEnabled' in incoming()) || incoming().loansEnabled == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -356,10 +417,80 @@ service cloud.firestore {
             request.auth.uid in existing().memberUids
             && incoming().diff(existing()).affectedKeys().hasOnly(['bankBalance', 'updatedAt'])
           )
-          // Action: Room creator (Banker) manages room settings, board activation, or membership
+          // Action: Room creator (Banker) manages room settings, board/dice/loans activation, roll order, or membership
           || (
             existing().ownerUid == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'loansEnabled', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'standaloneDice', 'updatedAt'])
+          )
+          // Action: Active member rolls standalone sidebar dice (atomic turnPhase + rollSeq lock)
+          || (
+            request.auth.uid in existing().memberUids
+            && (!('boardEnabled' in existing()) || existing().boardEnabled == false)
+            && ('diceEnabled' in existing()) && existing().diceEnabled == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['standaloneDice', 'updatedAt'])
+            && (
+              !('standaloneDice' in existing())
+              || existing().standaloneDice == null
+              || !('turnPhase' in existing().standaloneDice)
+              || existing().standaloneDice.turnPhase == null
+              || existing().standaloneDice.turnPhase == 'awaiting_roll'
+            )
+            && incoming().standaloneDice.turnPhase == 'ready_to_end'
+            && incoming().standaloneDice.rolledById == request.auth.uid
+            && incoming().standaloneDice.rolledAt is number && incoming().standaloneDice.rolledAt >= 0
+            && incoming().standaloneDice.nextTurnPlayerId == request.auth.uid
+            && (
+              !('diceOrderEnabled' in existing())
+              || existing().diceOrderEnabled == false
+              || !('diceTurnOrder' in existing())
+              || existing().diceTurnOrder.size() == 0
+              || !('standaloneDice' in existing())
+              || existing().standaloneDice == null
+              || !('nextTurnPlayerId' in existing().standaloneDice)
+              || existing().standaloneDice.nextTurnPlayerId == null
+              || existing().standaloneDice.nextTurnPlayerId == request.auth.uid
+              || !(existing().standaloneDice.nextTurnPlayerId in existing().memberUids)
+            )
+            && (
+              (
+                (!('standaloneDice' in existing()) || existing().standaloneDice == null || !('rollSeq' in existing().standaloneDice) || existing().standaloneDice.rollSeq == null)
+                && incoming().standaloneDice.rollSeq == 1
+              )
+              || (
+                ('standaloneDice' in existing())
+                && existing().standaloneDice != null
+                && ('rollSeq' in existing().standaloneDice)
+                && existing().standaloneDice.rollSeq is number
+                && incoming().standaloneDice.rollSeq == existing().standaloneDice.rollSeq + 1
+              )
+            )
+          )
+          // Action: Active roller (or room owner/Banker) ends the current standalone dice roll
+          || (
+            request.auth.uid in existing().memberUids
+            && (!('boardEnabled' in existing()) || existing().boardEnabled == false)
+            && ('diceEnabled' in existing()) && existing().diceEnabled == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['standaloneDice', 'updatedAt'])
+            && ('standaloneDice' in existing())
+            && existing().standaloneDice != null
+            && ('turnPhase' in existing().standaloneDice)
+            && existing().standaloneDice.turnPhase == 'ready_to_end'
+            && incoming().standaloneDice.turnPhase == 'awaiting_roll'
+            && (
+              existing().standaloneDice.rolledById == request.auth.uid
+              || !(existing().standaloneDice.rolledById in existing().memberUids)
+              || existing().ownerUid == request.auth.uid
+            )
+            && incoming().standaloneDice.rollSeq == existing().standaloneDice.rollSeq
+            && incoming().standaloneDice.die1 == existing().standaloneDice.die1
+            && incoming().standaloneDice.die2 == existing().standaloneDice.die2
+            && incoming().standaloneDice.total == existing().standaloneDice.total
+            && incoming().standaloneDice.isDoubles == existing().standaloneDice.isDoubles
+            && incoming().standaloneDice.rolledById == existing().standaloneDice.rolledById
+            && incoming().standaloneDice.rolledByName == existing().standaloneDice.rolledByName
+            && incoming().standaloneDice.rolledByColor == existing().standaloneDice.rolledByColor
+            && incoming().standaloneDice.rolledAt == existing().standaloneDice.rolledAt
+            && (!('recentRolls' in existing().standaloneDice) || incoming().standaloneDice.recentRolls == existing().standaloneDice.recentRolls)
           )
         );
 
@@ -942,6 +1073,94 @@ service cloud.firestore {
 
         allow delete: if isVerified()
           && isValidId(cardId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+
+      // Dedicated standalone sidebar 3D dice state subcollection (doc ID: current)
+      match /diceState/{diceId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create: if isVerified()
+          && diceId == 'current'
+          && isRoomMember(roomCode)
+          && isValidStandaloneDiceDoc(incoming(), diceId)
+          && (!('boardEnabled' in get(/databases/$(database)/documents/rooms/$(roomCode)).data) || get(/databases/$(database)/documents/rooms/$(roomCode)).data.boardEnabled == false)
+          && ('diceEnabled' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+          && get(/databases/$(database)/documents/rooms/$(roomCode)).data.diceEnabled == true
+          && incoming().rollSeq == 1
+          && incoming().turnPhase == 'ready_to_end'
+          && incoming().rolledById == request.auth.uid
+          && incoming().nextTurnPlayerId == request.auth.uid
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && diceId == 'current'
+          && isRoomMember(roomCode)
+          && isValidStandaloneDiceDoc(incoming(), diceId)
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Room creator (Banker) updates turn order or skips turn without altering roll face values
+            (
+              isRoomBankerOrOwner(roomCode)
+              && incoming().rollSeq == existing().rollSeq
+              && incoming().die1 == existing().die1
+              && incoming().die2 == existing().die2
+              && incoming().total == existing().total
+              && incoming().isDoubles == existing().isDoubles
+              && incoming().rolledById == existing().rolledById
+              && incoming().rolledByName == existing().rolledByName
+              && incoming().rolledByColor == existing().rolledByColor
+              && incoming().rolledAt == existing().rolledAt
+              && incoming().diff(existing()).affectedKeys().hasOnly(['turnPhase', 'nextTurnPlayerId', 'updatedAt'])
+            )
+            // Action: Active member rolls standalone sidebar 3D dice (atomic turnPhase + rollSeq lock)
+            || (
+              (!('boardEnabled' in get(/databases/$(database)/documents/rooms/$(roomCode)).data) || get(/databases/$(database)/documents/rooms/$(roomCode)).data.boardEnabled == false)
+              && ('diceEnabled' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.diceEnabled == true
+              && (!('turnPhase' in existing()) || existing().turnPhase == null || existing().turnPhase == 'awaiting_roll')
+              && incoming().turnPhase == 'ready_to_end'
+              && incoming().rolledById == request.auth.uid
+              && incoming().nextTurnPlayerId == request.auth.uid
+              && incoming().rollSeq == existing().rollSeq + 1
+              && (
+                !('diceOrderEnabled' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+                || get(/databases/$(database)/documents/rooms/$(roomCode)).data.diceOrderEnabled == false
+                || !('diceTurnOrder' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+                || get(/databases/$(database)/documents/rooms/$(roomCode)).data.diceTurnOrder.size() == 0
+                || !('nextTurnPlayerId' in existing())
+                || existing().nextTurnPlayerId == null
+                || existing().nextTurnPlayerId == request.auth.uid
+                || !(existing().nextTurnPlayerId in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids)
+              )
+            )
+            // Action: Active roller (or room owner/Banker or departed roller) ends the current roll
+            || (
+              (!('boardEnabled' in get(/databases/$(database)/documents/rooms/$(roomCode)).data) || get(/databases/$(database)/documents/rooms/$(roomCode)).data.boardEnabled == false)
+              && ('diceEnabled' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+              && get(/databases/$(database)/documents/rooms/$(roomCode)).data.diceEnabled == true
+              && ('turnPhase' in existing()) && existing().turnPhase == 'ready_to_end'
+              && incoming().turnPhase == 'awaiting_roll'
+              && (
+                existing().rolledById == request.auth.uid
+                || !(existing().rolledById in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberUids)
+                || isRoomBankerOrOwner(roomCode)
+              )
+              && incoming().rollSeq == existing().rollSeq
+              && incoming().die1 == existing().die1
+              && incoming().die2 == existing().die2
+              && incoming().total == existing().total
+              && incoming().isDoubles == existing().isDoubles
+              && incoming().rolledById == existing().rolledById
+              && incoming().rolledByName == existing().rolledByName
+              && incoming().rolledByColor == existing().rolledByColor
+              && incoming().rolledAt == existing().rolledAt
+              && incoming().diff(existing()).affectedKeys().hasOnly(['turnPhase', 'nextTurnPlayerId', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified()
+          && diceId == 'current'
           && isRoomBankerOrOwner(roomCode);
       }
     }

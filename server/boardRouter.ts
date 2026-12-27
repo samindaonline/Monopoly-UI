@@ -611,5 +611,38 @@ export function createBoardRouter() {
     });
   });
 
+  // Server-authoritative cryptographic dice roll for standalone sidebar dice mode
+  router.post('/roll-standalone-dice', (req: AuthenticatedRequest, res: Response) => {
+    const uid = req.authUid!;
+    const { roomCode, boardEnabled, diceEnabled } = req.body ?? {};
+
+    if (!isValidRoomCode(roomCode)) {
+      res.status(400).json({ error: 'Invalid room code.' });
+      return;
+    }
+    if (boardEnabled) {
+      res.status(403).json({ error: 'Disable the Monopoly Board first to use Sidebar Roll Dice.' });
+      return;
+    }
+    if (!diceEnabled) {
+      res.status(403).json({ error: 'Sidebar Roll Dice is disabled by the Banker.' });
+      return;
+    }
+
+    const die1 = crypto.randomInt(1, 7);
+    const die2 = crypto.randomInt(1, 7);
+    const total = die1 + die2;
+
+    res.json({
+      ok: true,
+      die1,
+      die2,
+      total,
+      isDoubles: die1 === die2,
+      rolledById: uid,
+      serverNowMs: Date.now(),
+    });
+  });
+
   return router;
 }

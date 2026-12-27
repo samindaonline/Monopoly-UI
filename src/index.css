@@ -177,3 +177,30 @@
 .dark .scrollbar-subtle-x::-webkit-scrollbar-thumb:hover {
   background-color: rgba(100, 116, 139, 0.72);
 }
+
+/* 3D Dice Cube helpers */
+.dice3d-scene {
+  perspective: 720px;
+  perspective-origin: 50% 42%;
+}
+
+.dice3d-cube {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.dice3d-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.dice3d-core-face {
+  position: absolute;
+  backface-visibility: visible;
+  -webkit-backface-visibility: visible;
+}
+
+

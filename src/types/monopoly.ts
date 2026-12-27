@@ -149,6 +149,35 @@ export interface RoomSettings {
   unlimitedBank: boolean;
 }
 
+export interface StandaloneDiceRollEntry {
+  rollSeq: number;
+  die1: number;
+  die2: number;
+  total: number;
+  isDoubles: boolean;
+  rolledById: string;
+  rolledByName: string;
+  rolledByColor: string;
+  rolledAt: number;
+}
+
+export type StandaloneDiceTurnPhase = 'awaiting_roll' | 'ready_to_end';
+
+export interface StandaloneDiceState {
+  rollSeq: number;
+  die1: number;
+  die2: number;
+  total: number;
+  isDoubles: boolean;
+  rolledById: string;
+  rolledByName: string;
+  rolledByColor: string;
+  rolledAt: number;
+  turnPhase?: StandaloneDiceTurnPhase;
+  nextTurnPlayerId?: string;
+  recentRolls: StandaloneDiceRollEntry[];
+}
+
 export interface RoomSummary {
   code: string;
   name: string;
@@ -158,6 +187,7 @@ export interface RoomSummary {
   playerCount: number;
   isBanker: boolean;
   boardEnabled?: boolean;
+  diceEnabled?: boolean;
   loansEnabled?: boolean;
 }
 
@@ -168,7 +198,11 @@ export interface RoomState {
   bankBalance: number;
   bankerId: string;
   boardEnabled: boolean;
+  diceEnabled: boolean;
+  diceOrderEnabled: boolean;
+  diceTurnOrder: string[];
   loansEnabled: boolean;
+  standaloneDice: StandaloneDiceState | null;
   createdAt: number;
   players: Player[];
   transactions: Transaction[];
@@ -183,7 +217,11 @@ export interface RoomEventPayload {
   bankBalance?: number;
   bankerId?: string;
   boardEnabled?: boolean;
+  diceEnabled?: boolean;
+  diceOrderEnabled?: boolean;
+  diceTurnOrder?: string[];
   loansEnabled?: boolean;
+  standaloneDice?: StandaloneDiceState | null;
   transaction?: Transaction;
   loan?: Loan;
   agreement?: Agreement;
@@ -199,6 +237,7 @@ export interface SessionCredentials {
 export type SidebarView =
   | 'workspace'
   | 'board'
+  | 'dice'
   | 'bank'
   | 'history'
   | 'agreements'

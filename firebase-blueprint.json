@@ -24,7 +24,29 @@
         "bankerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "bankBalance": { "type": "number" },
         "boardEnabled": { "type": "boolean" },
+        "diceEnabled": { "type": "boolean" },
+        "diceOrderEnabled": { "type": "boolean", "description": "Whether standalone sidebar dice enforce a custom turn order (false by default)." },
+        "diceTurnOrder": { "type": "array", "description": "Banker-configured player UID sequence for standalone sidebar dice (max 16)." },
         "loansEnabled": { "type": "boolean" },
+        "standaloneDice": {
+          "type": "object",
+          "description": "Latest standalone sidebar dice roll synced across all room members with atomic rollSeq race-condition protection.",
+          "properties": {
+            "rollSeq": { "type": "number" },
+            "die1": { "type": "number" },
+            "die2": { "type": "number" },
+            "total": { "type": "number" },
+            "isDoubles": { "type": "boolean" },
+            "rolledById": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+            "rolledByName": { "type": "string", "minLength": 1, "maxLength": 32 },
+            "rolledByColor": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+            "rolledAt": { "type": "number", "description": "Epoch milliseconds of the roll." },
+            "turnPhase": { "type": "string", "enum": ["awaiting_roll", "ready_to_end"], "description": "Whether the tray is open to roll or waiting for the active roller to click End Roll." },
+            "nextTurnPlayerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+            "recentRolls": { "type": "array", "description": "Last 10 standalone dice rolls." }
+          },
+          "required": ["rollSeq", "die1", "die2", "total", "isDoubles", "rolledById", "rolledByName", "rolledByColor", "rolledAt"]
+        },
         "memberUids": { "type": "array", "description": "Active player UIDs in the room (max 16)." },
         "settings": { "type": "object", "$ref": "#/entities/RoomSettings" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -232,6 +254,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "deck", "title", "description", "category", "actionSummary", "isPlaceholder", "updatedAt"]
+    },
+    "StandaloneDiceDoc": {
+      "title": "StandaloneDiceDoc",
+      "description": "Dedicated live state document for shared sidebar 3D dice rolls, End Roll lock, and last 10 roll history entries.",
+      "type": "object",
+      "properties": {
+        "rollSeq": { "type": "number" },
+        "die1": { "type": "number" },
+        "die2": { "type": "number" },
+        "total": { "type": "number" },
+        "isDoubles": { "type": "boolean" },
+        "rolledById": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rolledByName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "rolledByColor": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "rolledAt": { "type": "number", "description": "Epoch milliseconds of the roll." },
+        "turnPhase": { "type": "string", "enum": ["awaiting_roll", "ready_to_end"] },
+        "nextTurnPlayerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recentRolls": { "type": "array", "description": "Last 10 standalone dice rolls." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rollSeq", "die1", "die2", "total", "isDoubles", "rolledById", "rolledByName", "rolledByColor", "rolledAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -270,6 +313,10 @@
     "/rooms/{roomCode}/boardCards/{cardId}": {
       "schema": { "$ref": "#/entities/BoardCard" },
       "description": "Room-specific Chance and Community Chest card definitions."
+    },
+    "/rooms/{roomCode}/diceState/{diceId}": {
+      "schema": { "$ref": "#/entities/StandaloneDiceDoc" },
+      "description": "Live standalone sidebar 3D dice state, End Roll lock, and roll history (doc ID: current)."
     }
   }
 }

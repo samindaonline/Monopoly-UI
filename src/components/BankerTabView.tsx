@@ -163,6 +163,17 @@ export function BankerTabView() {
               <span>Open Board</span>
             </motion.button>
           )}
+          {!room.boardEnabled && room.diceEnabled && (
+            <motion.button
+              whileTap={{ scale: 0.96 }}
+              type="button"
+              onClick={() => dispatch(setActiveView('dice'))}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+            >
+              <Dices size={16} />
+              <span>Open Dice</span>
+            </motion.button>
+          )}
 
           <motion.button
             whileTap={{ scale: 0.96 }}

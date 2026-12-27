@@ -12,6 +12,7 @@ import { LobbyView } from './components/LobbyView';
 import { MoneyTabView } from './components/MoneyTabView';
 import { MonopolyBoardView } from './components/MonopolyBoardView';
 import { NewspaperView } from './components/NewspaperView';
+import { RollDiceView } from './components/RollDiceView';
 import {
   NotificationSidebar,
   NotificationToastStack,
@@ -36,6 +37,7 @@ export default function App() {
   const roomCode = useAppSelector((s) => s.room.code);
   const ownerUid = useAppSelector((s) => s.room.ownerUid);
   const boardEnabled = useAppSelector((s) => s.room.boardEnabled);
+  const diceEnabled = useAppSelector((s) => s.room.diceEnabled);
   const loansEnabled = useAppSelector((s) => s.room.loansEnabled);
   const players = useAppSelector((s) => s.room.players);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
@@ -95,10 +97,13 @@ export default function App() {
     if (playersCount > 0 && !boardEnabled && activeView === 'board') {
       dispatch(setActiveView('workspace'));
     }
+    if (playersCount > 0 && (!diceEnabled || boardEnabled) && activeView === 'dice') {
+      dispatch(setActiveView('workspace'));
+    }
     if (playersCount > 0 && !loansEnabled && activeView === 'loans') {
       dispatch(setActiveView('workspace'));
     }
-  }, [activeView, boardEnabled, dispatch, isBanker, loansEnabled, playersCount]);
+  }, [activeView, boardEnabled, diceEnabled, dispatch, isBanker, loansEnabled, playersCount]);
 
   // Global sound feedback for balance changes across any screen
   useEffect(() => {
@@ -254,6 +259,8 @@ export default function App() {
         return isBanker ? <BankerTabView /> : <MoneyTabView />;
       case 'board':
         return boardEnabled ? <MonopolyBoardView /> : <MoneyTabView />;
+      case 'dice':
+        return !boardEnabled && diceEnabled ? <RollDiceView /> : <MoneyTabView />;
       case 'settings':
         return <SettingsView />;
       case 'history':
