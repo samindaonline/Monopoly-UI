@@ -104,7 +104,7 @@ export function AppShell({ children }: AppShellProps) {
   }, [activeAuction?.auctionId]);
 
   const auctionSecondsLeft = activeAuction
-    ? Math.max(0, Math.ceil((activeAuction.endsAt - auctionClockMs) / 1000))
+    ? Math.max(0, Math.ceil(roomService.getAuctionRemainingMs(activeAuction, auctionClockMs) / 1000))
     : 0;
 
   const pendingLoansCount = loans.filter((l) => l.status === 'pending').length;

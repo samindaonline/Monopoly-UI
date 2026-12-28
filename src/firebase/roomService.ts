@@ -215,6 +215,7 @@ class FirebaseRoomService {
   private unsubscribers: Unsubscribe[] = [];
   private serverClockOffsetMs = 0;
   private lastServerClockSyncAt = 0;
+  private clockSyncInFlight: Promise<void> | null = null;
   private permRetryTimer: number | null = null;
   private permRetryState: { code: string; count: number; lastAt: number } = {
     code: '',
@@ -225,6 +226,21 @@ class FirebaseRoomService {
 
   public getSyncedNowMs(): number {
     return Date.now() + this.serverClockOffsetMs;
+  }
+
+  public getAuctionRemainingMs(
+    auction: PropertyAuction | null | undefined,
+    nowMs?: number
+  ): number {
+    if (!auction) return 0;
+    const effectiveNow = nowMs ?? this.getSyncedNowMs();
+    const rawRemaining = Math.max(0, Number(auction.endsAt) - effectiveNow);
+    const totalWindow = Math.max(
+      Number(auction.durationMs || 0),
+      Number(auction.endsAt || 0) - Number(auction.startedAt || 0),
+      1000
+    );
+    return Math.min(totalWindow, rawRemaining);
   }
 
   private updateClockOffset(serverNowMs: unknown, rttHalfMs = 0): void {
@@ -240,28 +256,65 @@ class FirebaseRoomService {
     if (!force && this.lastServerClockSyncAt > 0 && Date.now() - this.lastServerClockSyncAt < 30000) {
       return;
     }
-    const user = auth.currentUser;
-    if (!user) return;
-    try {
-      const idToken = await user.getIdToken();
-      const t0 = Date.now();
-      const res = await fetch('/api/board/time', {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
-      const t1 = Date.now();
-      if (!res.ok) return;
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) return;
-      const json = (await res.json().catch(() => null)) as { ok?: boolean; serverNowMs?: unknown } | null;
-      if (json && typeof json.serverNowMs === 'number') {
-        this.updateClockOffset(json.serverNowMs, Math.round((t1 - t0) / 2));
-      }
-    } catch {
-      // Non-critical if offline or running without board backend
+    if (this.clockSyncInFlight && !force) {
+      return this.clockSyncInFlight;
     }
+
+    const runSync = async () => {
+      // Primary: fast unauthenticated /api/time endpoint (no auth token refresh delay)
+      try {
+        const t0 = Date.now();
+        const res = await fetch('/api/time', {
+          method: 'GET',
+          cache: 'no-store',
+        });
+        const t1 = Date.now();
+        if (res.ok) {
+          const contentType = res.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            const json = (await res.json().catch(() => null)) as { ok?: boolean; serverNowMs?: unknown } | null;
+            if (json && typeof json.serverNowMs === 'number') {
+              this.updateClockOffset(json.serverNowMs, Math.round((t1 - t0) / 2));
+              return;
+            }
+          }
+        }
+      } catch {
+        // Fall through to authenticated endpoint if needed
+      }
+
+      const user = auth.currentUser;
+      if (!user) return;
+      try {
+        const idToken = await user.getIdToken();
+        const t0 = Date.now();
+        const res = await fetch('/api/board/time', {
+          method: 'GET',
+          cache: 'no-store',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        });
+        const t1 = Date.now();
+        if (!res.ok) return;
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) return;
+        const json = (await res.json().catch(() => null)) as { ok?: boolean; serverNowMs?: unknown } | null;
+        if (json && typeof json.serverNowMs === 'number') {
+          this.updateClockOffset(json.serverNowMs, Math.round((t1 - t0) / 2));
+        }
+      } catch {
+        // Non-critical if offline or running without board backend
+      }
+    };
+
+    const p = runSync().finally(() => {
+      if (this.clockSyncInFlight === p) {
+        this.clockSyncInFlight = null;
+      }
+    });
+    this.clockSyncInFlight = p;
+    return p;
   }
 
   private assertAvailableCashAfterCommittedBid(
@@ -609,17 +662,6 @@ class FirebaseRoomService {
           activityLog,
           updatedAt: tsToMillis(data.updatedAt),
         };
-        if (
-          this.lastServerClockSyncAt === 0 &&
-          !snap.metadata.fromCache &&
-          !snap.metadata.hasPendingWrites &&
-          data.updatedAt instanceof Timestamp
-        ) {
-          const drift = data.updatedAt.toMillis() - Date.now();
-          if (Math.abs(drift) > 3000) {
-            this.serverClockOffsetMs = Math.round(drift);
-          }
-        }
         if (boardState.turnPhase === 'auction_active') {
           void this.syncServerClock(false);
         }
@@ -737,18 +779,8 @@ class FirebaseRoomService {
               ? raw.returnPhase
               : undefined,
         };
-        if (
-          this.lastServerClockSyncAt === 0 &&
-          !snap.metadata.fromCache &&
-          !snap.metadata.hasPendingWrites &&
-          raw.updatedAt instanceof Timestamp
-        ) {
-          const drift = raw.updatedAt.toMillis() - Date.now();
-          if (Math.abs(drift) > 3000) {
-            this.serverClockOffsetMs = Math.round(drift);
-          }
-        }
-        void this.syncServerClock(false);
+        const prevAuctionId = store.getState().board.activeAuction?.auctionId;
+        void this.syncServerClock(prevAuctionId !== parsedAuction.auctionId);
         store.dispatch(setActiveAuction(parsedAuction));
       },
       (err) => {

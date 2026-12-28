@@ -146,7 +146,9 @@ export function PropertyAuctionModal() {
   // Live countdown ticker while auction is active
   useEffect(() => {
     if (!activeAuction) return;
-    void roomService.syncServerClock(false);
+    void roomService.syncServerClock(true).finally(() => {
+      setNowMs(roomService.getSyncedNowMs());
+    });
     setNowMs(roomService.getSyncedNowMs());
     const interval = window.setInterval(() => {
       setNowMs(roomService.getSyncedNowMs());
@@ -184,7 +186,7 @@ export function PropertyAuctionModal() {
   }, [activeAuction?.auctionId, minRequiredBid]);
 
   const remainingMs = activeAuction
-    ? Math.max(0, activeAuction.endsAt - nowMs)
+    ? roomService.getAuctionRemainingMs(activeAuction, nowMs)
     : 0;
 
   // Staggered automatic settlement when timer reaches 0 (retries safely on clock drift)

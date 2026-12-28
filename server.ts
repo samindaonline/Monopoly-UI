@@ -16,6 +16,11 @@ async function bootstrap() {
     res.json({ ok: true });
   });
 
+  app.get('/api/time', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, serverNowMs: Date.now() });
+  });
+
   app.use('/api/board', createBoardRouter());
 
   const server = http.createServer(app);
