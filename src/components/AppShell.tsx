@@ -86,10 +86,7 @@ export function AppShell({ children }: AppShellProps) {
     (n) => !notifications.readIds.includes(n.id)
   ).length;
 
-  const activeAuction =
-    board?.turnPhase === 'auction_active' && board.activeAuction
-      ? board.activeAuction
-      : null;
+  const activeAuction = useAppSelector((s) => s.board.activeAuction);
   const isMyPurchaseDecision = Boolean(
     room.boardEnabled &&
       board?.turnPhase === 'awaiting_purchase_decision' &&

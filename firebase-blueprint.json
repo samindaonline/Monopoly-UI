@@ -275,6 +275,34 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["rollSeq", "die1", "die2", "total", "isDoubles", "rolledById", "rolledByName", "rolledByColor", "rolledAt", "updatedAt"]
+    },
+    "AuctionStateDoc": {
+      "title": "AuctionStateDoc",
+      "description": "Dedicated flat live state document for timed property auctions (Bank Deed Stack and board turn auctions).",
+      "type": "object",
+      "properties": {
+        "auctionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "settled", "cancelled"] },
+        "spaceIndex": { "type": "number" },
+        "propertyName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "purchasePrice": { "type": "number" },
+        "startingBid": { "type": "number" },
+        "minIncrement": { "type": "number" },
+        "currentBid": { "type": "number" },
+        "highestBidderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "highestBidderName": { "type": "string", "maxLength": 40 },
+        "startedById": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "startedByName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "startedAt": { "type": "number" },
+        "endsAt": { "type": "number" },
+        "durationMs": { "type": "number" },
+        "bidCount": { "type": "number" },
+        "passedPlayerIds": { "type": "array", "description": "Active player UIDs who have passed (max 16)." },
+        "lastBidAt": { "type": "number" },
+        "returnPhase": { "type": "string", "enum": ["awaiting_roll", "awaiting_card", "awaiting_purchase_decision", "ready_to_end"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["auctionId", "status", "spaceIndex", "propertyName", "purchasePrice", "startingBid", "minIncrement", "currentBid", "startedById", "startedByName", "startedAt", "endsAt", "durationMs", "bidCount", "passedPlayerIds", "updatedAt"]
     }
   },
   "firestore": {
@@ -317,6 +345,10 @@
     "/rooms/{roomCode}/diceState/{diceId}": {
       "schema": { "$ref": "#/entities/StandaloneDiceDoc" },
       "description": "Live standalone sidebar 3D dice state, End Roll lock, and roll history (doc ID: current)."
+    },
+    "/rooms/{roomCode}/auctionState/{auctionDocId}": {
+      "schema": { "$ref": "#/entities/AuctionStateDoc" },
+      "description": "Dedicated live property auction state for Bank Deed Stack and board turn auctions (doc ID: current)."
     }
   }
 }

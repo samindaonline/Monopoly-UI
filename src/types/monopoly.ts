@@ -377,6 +377,7 @@ export type TurnPhase =
 
 export interface PropertyAuction {
   auctionId: string;
+  status?: 'active' | 'settled' | 'cancelled';
   spaceIndex: number;
   propertyName: string;
   purchasePrice: number;

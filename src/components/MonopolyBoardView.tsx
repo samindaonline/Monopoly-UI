@@ -438,10 +438,7 @@ export function MonopolyBoardView() {
     Math.round(Number(currentPlayer?.jailFreeCards ?? 0))
   );
 
-  const activeAuction =
-    turnPhase === 'auction_active' && board?.activeAuction
-      ? board.activeAuction
-      : null;
+  const activeAuction = useAppSelector((s) => s.board.activeAuction);
 
   const landedPurchaseSpace =
     turnPhase === 'awaiting_purchase_decision' &&

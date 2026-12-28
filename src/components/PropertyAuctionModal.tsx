@@ -35,6 +35,7 @@ export function PropertyAuctionModal() {
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
   const board = useAppSelector((s) => s.board.gameState);
+  const activeAuction = useAppSelector((s) => s.board.activeAuction);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const decisionMinimized = useAppSelector((s) => s.ui.decisionModalMinimized);
   const auctionMinimized = useAppSelector((s) => s.ui.auctionModalMinimized);
@@ -49,7 +50,6 @@ export function PropertyAuctionModal() {
   );
 
   const turnPhase = board?.turnPhase || 'awaiting_roll';
-  const activeAuction = board?.activeAuction || null;
   const lastRoll = board?.lastRoll || null;
 
   const [auctionDurationSec, setAuctionDurationSec] = useState<number>(25);
@@ -145,14 +145,14 @@ export function PropertyAuctionModal() {
 
   // Live countdown ticker while auction is active
   useEffect(() => {
-    if (!activeAuction || turnPhase !== 'auction_active') return;
+    if (!activeAuction) return;
     void roomService.syncServerClock(false);
     setNowMs(roomService.getSyncedNowMs());
     const interval = window.setInterval(() => {
       setNowMs(roomService.getSyncedNowMs());
     }, 100);
     return () => window.clearInterval(interval);
-  }, [activeAuction?.auctionId, turnPhase]);
+  }, [activeAuction?.auctionId]);
 
   // Keep custom bid input synced to at least minRequiredBid without clobbering higher typed bids
   const minRequiredBid = useMemo(() => {
@@ -190,7 +190,7 @@ export function PropertyAuctionModal() {
   // Staggered automatic settlement when timer reaches 0 (retries safely on clock drift)
   const autoSettleAttemptRef = useRef<{ auctionId: string; attempts: number } | null>(null);
   useEffect(() => {
-    if (!activeAuction || turnPhase !== 'auction_active') {
+    if (!activeAuction) {
       autoSettleAttemptRef.current = null;
       return;
     }
@@ -234,7 +234,6 @@ export function PropertyAuctionModal() {
     };
   }, [
     activeAuction,
-    turnPhase,
     remainingMs,
     currentPlayerId,
     isBanker,
@@ -303,8 +302,7 @@ export function PropertyAuctionModal() {
   );
 
   const showAuctionModal = Boolean(
-    turnPhase === 'auction_active' &&
-      activeAuction &&
+    activeAuction &&
       auctionSpace &&
       !auctionMinimized
   );

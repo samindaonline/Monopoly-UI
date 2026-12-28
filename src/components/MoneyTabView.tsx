@@ -27,15 +27,14 @@ const QUICK_CHIPS = [10, 20, 50, 100, 500, 1000];
 
 export function MoneyTabView() {
   const room = useAppSelector((s) => s.room);
-  const board = useAppSelector((s) => s.board.gameState);
+  const activeAuction = useAppSelector((s) => s.board.activeAuction);
   const currency = room.settings?.currencySymbol || 'LKR';
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
   const otherPlayers = room.players.filter((p) => p.id !== room.currentPlayerId);
   const myBalance = currentPlayer?.balance ?? 0;
   const reservedAuctionBid =
-    board?.turnPhase === 'auction_active' &&
-    board.activeAuction?.highestBidderId === currentPlayer?.id
-      ? Math.max(0, Math.round(Number(board.activeAuction?.currentBid ?? 0)))
+    activeAuction?.highestBidderId === currentPlayer?.id
+      ? Math.max(0, Math.round(Number(activeAuction?.currentBid ?? 0)))
       : 0;
   const spendableBalance = Math.max(0, myBalance - reservedAuctionBid);
 

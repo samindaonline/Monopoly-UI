@@ -62,14 +62,12 @@ const GROUP_FILTER_OPTIONS: Array<{ id: 'all' | PropertyColorGroup; label: strin
 export function BankDeedStack() {
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
-  const boardState = useAppSelector((s) => s.board.gameState);
+  const activeAuction = useAppSelector((s) => s.board.activeAuction);
   const transactions = useAppSelector((s) => s.transactions.items);
 
   const currency = room.settings?.currencySymbol || 'LKR';
   const boardEnabled = room.boardEnabled;
-  const hasActiveAuction = Boolean(
-    boardState?.turnPhase === 'auction_active' && boardState.activeAuction
-  );
+  const hasActiveAuction = Boolean(activeAuction);
   const currentPlayer =
     room.players.find((p) => p.id === room.currentPlayerId) || null;
   const isBanker = Boolean(currentPlayer?.isBanker);

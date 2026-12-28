@@ -3,11 +3,13 @@ import type {
   BoardCard,
   BoardGameState,
   BoardSpaceOverride,
+  PropertyAuction,
 } from '../../types/monopoly';
 import { clearRoomState } from '../actions';
 
 export interface BoardSliceState {
   gameState: BoardGameState | null;
+  activeAuction: PropertyAuction | null;
   spaceOverrides: Record<number, BoardSpaceOverride>;
   customCards: BoardCard[];
   rolling: boolean;
@@ -16,6 +18,7 @@ export interface BoardSliceState {
 
 const initialState: BoardSliceState = {
   gameState: null,
+  activeAuction: null,
   spaceOverrides: {},
   customCards: [],
   rolling: false,
@@ -28,6 +31,9 @@ const boardSlice = createSlice({
   reducers: {
     setBoardGameState(state, action: PayloadAction<BoardGameState | null>) {
       state.gameState = action.payload;
+    },
+    setActiveAuction(state, action: PayloadAction<PropertyAuction | null>) {
+      state.activeAuction = action.payload;
     },
     setBoardSpaceOverrides(
       state,
@@ -52,6 +58,7 @@ const boardSlice = createSlice({
 
 export const {
   setBoardGameState,
+  setActiveAuction,
   setBoardSpaceOverrides,
   setBoardCustomCards,
   setBoardRolling,

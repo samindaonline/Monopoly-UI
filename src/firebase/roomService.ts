@@ -35,6 +35,7 @@ import { store } from '../store';
 import { clearRoomState } from '../store/actions';
 import { setAgreementsList } from '../store/slices/agreementsSlice';
 import {
+  setActiveAuction,
   setBoardCustomCards,
   setBoardDrawingCard,
   setBoardGameState,
@@ -264,21 +265,20 @@ class FirebaseRoomService {
   }
 
   private assertAvailableCashAfterCommittedBid(
-    bsData: Record<string, unknown> | null | undefined,
+    auctionData: Record<string, unknown> | null | undefined,
     spenderId: string,
     currentBalance: number,
     spendAmount: number,
     curr: string
   ): void {
-    if (!bsData || bsData.turnPhase !== 'auction_active' || !bsData.activeAuction) return;
-    const auction = bsData.activeAuction as PropertyAuction;
-    if (auction.highestBidderId !== spenderId) return;
-    const committedBid = Math.max(0, Math.round(Number(auction.currentBid ?? 0)));
+    if (!auctionData || auctionData.status !== 'active') return;
+    if (auctionData.highestBidderId !== spenderId) return;
+    const committedBid = Math.max(0, Math.round(Number(auctionData.currentBid ?? 0)));
     if (committedBid <= 0) return;
     if (currentBalance - spendAmount < committedBid) {
       const spendable = Math.max(0, currentBalance - committedBid);
       throw new GameRuleError(
-        `${formatMoneySimple(curr, committedBid)} is reserved for your leading bid on ${auction.propertyName} (${formatMoneySimple(curr, spendable)} spendable).`
+        `${formatMoneySimple(curr, committedBid)} is reserved for your leading bid on ${String(auctionData.propertyName || 'this property')} (${formatMoneySimple(curr, spendable)} spendable).`
       );
     }
   }
@@ -687,6 +687,75 @@ class FirebaseRoomService {
       }
     );
 
+    // 7c. Dedicated live property auction state listener (flat doc independent of boardEnabled)
+    const auctionStatePath = `rooms/${cleanedCode}/auctionState/current`;
+    const unsubAuctionState = onSnapshot(
+      doc(db, 'rooms', cleanedCode, 'auctionState', 'current'),
+      (snap) => {
+        if (this.activeRoomCode !== cleanedCode) return;
+        if (!snap.exists()) {
+          store.dispatch(setActiveAuction(null));
+          return;
+        }
+        const raw = snap.data() as Record<string, unknown>;
+        if (raw.status !== 'active') {
+          store.dispatch(setActiveAuction(null));
+          return;
+        }
+        const parsedAuction: PropertyAuction = {
+          auctionId: String(raw.auctionId || ''),
+          status: 'active',
+          spaceIndex: Number(raw.spaceIndex ?? 0),
+          propertyName: String(raw.propertyName || 'Property'),
+          purchasePrice: Number(raw.purchasePrice ?? 0),
+          startingBid: Number(raw.startingBid ?? 10),
+          minIncrement: Number(raw.minIncrement ?? 10),
+          currentBid: Number(raw.currentBid ?? 0),
+          highestBidderId:
+            typeof raw.highestBidderId === 'string' && raw.highestBidderId
+              ? raw.highestBidderId
+              : null,
+          highestBidderName:
+            typeof raw.highestBidderName === 'string' && raw.highestBidderName
+              ? raw.highestBidderName
+              : null,
+          startedById: String(raw.startedById || ''),
+          startedByName: String(raw.startedByName || 'Banker'),
+          startedAt: Number(raw.startedAt ?? 0),
+          endsAt: Number(raw.endsAt ?? 0),
+          durationMs: Number(raw.durationMs ?? 25000),
+          bidCount: Number(raw.bidCount ?? 0),
+          passedPlayerIds: Array.isArray(raw.passedPlayerIds)
+            ? raw.passedPlayerIds.map((id) => String(id)).filter(Boolean)
+            : [],
+          lastBidAt: raw.lastBidAt !== undefined ? Number(raw.lastBidAt) : undefined,
+          returnPhase:
+            raw.returnPhase === 'awaiting_roll' ||
+            raw.returnPhase === 'awaiting_card' ||
+            raw.returnPhase === 'awaiting_purchase_decision' ||
+            raw.returnPhase === 'ready_to_end'
+              ? raw.returnPhase
+              : undefined,
+        };
+        if (
+          this.lastServerClockSyncAt === 0 &&
+          !snap.metadata.fromCache &&
+          !snap.metadata.hasPendingWrites &&
+          raw.updatedAt instanceof Timestamp
+        ) {
+          const drift = raw.updatedAt.toMillis() - Date.now();
+          if (Math.abs(drift) > 3000) {
+            this.serverClockOffsetMs = Math.round(drift);
+          }
+        }
+        void this.syncServerClock(false);
+        store.dispatch(setActiveAuction(parsedAuction));
+      },
+      (err) => {
+        void handleSubError(err, auctionStatePath, OperationType.GET);
+      }
+    );
+
     // 1. Room metadata listener
     const roomRef = doc(db, 'rooms', cleanedCode);
     const unsubRoom = onSnapshot(
@@ -1055,6 +1124,7 @@ class FirebaseRoomService {
       unsubBoardSpaces,
       unsubBoardState,
       unsubDiceState,
+      unsubAuctionState,
       detachBoardCardsListener,
     ];
   }
@@ -2000,17 +2070,17 @@ class FirebaseRoomService {
 
       const roomRef = doc(db, 'rooms', code);
       const senderRef = doc(db, 'rooms', code, 'players', uid);
-      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const txId = createSafeId('tx');
       const txRef = doc(db, 'rooms', code, 'transactions', txId);
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, senderSnap, boardSnap] = await Promise.all([
+        const [roomSnap, senderSnap, auctionSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(senderRef),
-          tx.get(boardStateRef),
+          tx.get(auctionStateRef),
         ]);
         if (!roomSnap.exists() || !senderSnap.exists()) {
           throw new GameRuleError('Player or room not found.');
@@ -2029,7 +2099,7 @@ class FirebaseRoomService {
           throw new GameRuleError(`Insufficient funds (${formatMoneySimple(curr, senderBal)} available).`);
         }
         this.assertAvailableCashAfterCommittedBid(
-          boardSnap.exists() ? boardSnap.data() : null,
+          auctionSnap.exists() ? (auctionSnap.data() as Record<string, unknown>) : null,
           uid,
           senderBal,
           amount,
@@ -2137,6 +2207,7 @@ class FirebaseRoomService {
       const roomRef = doc(db, 'rooms', code);
       const targetRef = doc(db, 'rooms', code, 'players', params.targetPlayerId);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
       const needsBoard =
@@ -2147,10 +2218,11 @@ class FirebaseRoomService {
         params.action === 'grant_jail_free_card';
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, targetSnap, boardSnap] = await Promise.all([
+        const [roomSnap, targetSnap, boardSnap, auctionSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(targetRef),
           needsBoard ? tx.get(boardStateRef) : Promise.resolve(null),
+          params.action === 'remove_player' ? tx.get(auctionStateRef) : Promise.resolve(null),
         ]);
         if (!roomSnap.exists() || !targetSnap.exists()) {
           throw new GameRuleError('Player or room not found.');
@@ -2214,12 +2286,19 @@ class FirebaseRoomService {
               const nextTurnId = wasActiveTurn
                 ? fallbackOrder[Math.max(0, removedIdx) % fallbackOrder.length]
                 : String(bs.currentTurnPlayerId || fallbackOrder[0]);
-              const activeAuc = bs.activeAuction as PropertyAuction | undefined;
+              const aucData = auctionSnap && auctionSnap.exists() ? auctionSnap.data() : null;
+              const aucIsActive = aucData?.status === 'active';
               const keepActiveAuction =
-                bs.turnPhase === 'auction_active' &&
-                Boolean(activeAuc) &&
-                Boolean(activeAuc?.highestBidderId) &&
-                activeAuc?.highestBidderId !== targetData.id;
+                aucIsActive &&
+                typeof aucData?.highestBidderId === 'string' &&
+                Boolean(aucData.highestBidderId) &&
+                aucData.highestBidderId !== targetData.id;
+              if (aucIsActive && !keepActiveAuction && (wasActiveTurn || aucData?.highestBidderId === targetData.id)) {
+                tx.update(auctionStateRef, {
+                  status: 'cancelled',
+                  updatedAt: serverTimestamp(),
+                });
+              }
               tx.update(boardStateRef, {
                 turnOrder: fallbackOrder,
                 currentTurnPlayerId: nextTurnId,
@@ -2239,6 +2318,16 @@ class FirebaseRoomService {
                 updatedAt: serverTimestamp(),
               });
             }
+          } else if (
+            auctionSnap &&
+            auctionSnap.exists() &&
+            auctionSnap.data().status === 'active' &&
+            auctionSnap.data().highestBidderId === targetData.id
+          ) {
+            tx.update(auctionStateRef, {
+              status: 'cancelled',
+              updatedAt: serverTimestamp(),
+            });
           }
           tx.set(
             ntfRef,
@@ -2922,11 +3011,11 @@ class FirebaseRoomService {
           loanData.lenderId !== 'BANK'
             ? doc(db, 'rooms', code, 'players', String(loanData.lenderId))
             : null;
-        const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
-        const [borrowerSnap, lenderSnap, bsSnap] = await Promise.all([
+        const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
+        const [borrowerSnap, lenderSnap, auctionSnap] = await Promise.all([
           tx.get(borrowerRef),
           lenderRef ? tx.get(lenderRef) : Promise.resolve(null),
-          tx.get(boardStateRef),
+          tx.get(auctionStateRef),
         ]);
         if (!borrowerSnap.exists()) throw new GameRuleError('Borrower not found.');
         const borrowerData = borrowerSnap.data();
@@ -3062,7 +3151,7 @@ class FirebaseRoomService {
             throw new GameRuleError('You do not have enough funds to approve this loan.');
           }
           this.assertAvailableCashAfterCommittedBid(
-            bsSnap.exists() ? (bsSnap.data() as Record<string, unknown>) : null,
+            auctionSnap.exists() ? (auctionSnap.data() as Record<string, unknown>) : null,
             String(loanData.lenderId),
             lenderBal,
             principal,
@@ -3395,15 +3484,15 @@ class FirebaseRoomService {
 
       const roomRef = doc(db, 'rooms', code);
       const loanRef = doc(db, 'rooms', code, 'loans', params.loanId);
-      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const ntfId = createSafeId('ntf');
       const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, loanSnap, boardSnap] = await Promise.all([
+        const [roomSnap, loanSnap, auctionSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(loanRef),
-          tx.get(boardStateRef),
+          tx.get(auctionStateRef),
         ]);
         if (!roomSnap.exists() || !loanSnap.exists()) {
           throw new GameRuleError('Loan or room not found.');
@@ -3437,7 +3526,7 @@ class FirebaseRoomService {
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
         this.assertAvailableCashAfterCommittedBid(
-          boardSnap.exists() ? boardSnap.data() : null,
+          auctionSnap.exists() ? (auctionSnap.data() as Record<string, unknown>) : null,
           String(loanData.borrowerId),
           borrowerBal,
           amount,
@@ -3989,11 +4078,11 @@ class FirebaseRoomService {
             agr.cashDirection === 'proposer_pays' ? String(agr.counterpartyId) : String(agr.proposerId);
           const payerRef = doc(db, 'rooms', code, 'players', payerId);
           const receiverRef = doc(db, 'rooms', code, 'players', receiverId);
-          const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
-          const [payerSnap, receiverSnap, bsSnap] = await Promise.all([
+          const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
+          const [payerSnap, receiverSnap, auctionSnap] = await Promise.all([
             tx.get(payerRef),
             tx.get(receiverRef),
-            roomData.boardEnabled ? tx.get(boardStateRef) : Promise.resolve(null),
+            tx.get(auctionStateRef),
           ]);
           if (!payerSnap.exists() || !receiverSnap.exists()) {
             throw new GameRuleError('Agreement player not found.');
@@ -4005,7 +4094,7 @@ class FirebaseRoomService {
             throw new GameRuleError(`${payerData.name} does not have enough funds to settle this deal.`);
           }
           this.assertAvailableCashAfterCommittedBid(
-            bsSnap && bsSnap.exists() ? (bsSnap.data() as Record<string, unknown>) : null,
+            auctionSnap.exists() ? (auctionSnap.data() as Record<string, unknown>) : null,
             payerId,
             payerBal,
             amount,
@@ -5445,7 +5534,7 @@ class FirebaseRoomService {
         if (board.turnPhase === 'awaiting_purchase_decision') {
           throw new GameRuleError('Buy the landed property or decline it to start the auction first.');
         }
-        if (board.turnPhase === 'auction_active') {
+        if (board.turnPhase === 'auction_active' || Boolean(state.board.activeAuction)) {
           throw new GameRuleError('Wait for the active property auction to finish before ending your turn.');
         }
       }
@@ -5738,102 +5827,129 @@ class FirebaseRoomService {
       const roomRef = doc(db, 'rooms', code);
       const playerRef = doc(db, 'rooms', code, 'players', uid);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
 
-      await runTransaction(db, async (tx) => {
-        const [roomSnap, playerSnap, bsSnap, spaceSnap] = await Promise.all([
-          tx.get(roomRef),
-          tx.get(playerRef),
-          tx.get(boardStateRef),
-          tx.get(spaceRef),
-        ]);
-        if (!roomSnap.exists() || !playerSnap.exists() || !bsSnap.exists()) {
-          throw new GameRuleError('Room or board state not found.');
-        }
-        const bsData = bsSnap.data();
-        if (bsData.currentTurnPlayerId !== uid || bsData.turnPhase !== 'awaiting_purchase_decision') {
-          throw new GameRuleError('Only the active turn player can decline and open this auction.');
-        }
-        const existingData = spaceSnap.exists() ? spaceSnap.data() : null;
-        if (
-          existingData &&
-          (existingData.ownershipStatus === 'owned' || existingData.ownershipStatus === 'mortgaged') &&
-          existingData.ownerId
-        ) {
-          throw new GameRuleError('This property is already owned.');
-        }
+      try {
+        await runTransaction(db, async (tx) => {
+          const [roomSnap, playerSnap, bsSnap, aucSnap, spaceSnap] = await Promise.all([
+            tx.get(roomRef),
+            tx.get(playerRef),
+            tx.get(boardStateRef),
+            tx.get(auctionStateRef),
+            tx.get(spaceRef),
+          ]);
+          if (!roomSnap.exists() || !playerSnap.exists() || !bsSnap.exists()) {
+            throw new GameRuleError('Room or board state not found.');
+          }
+          const bsData = bsSnap.data();
+          if (bsData.currentTurnPlayerId !== uid || bsData.turnPhase !== 'awaiting_purchase_decision') {
+            throw new GameRuleError('Only the active turn player can decline and open this auction.');
+          }
+          if (aucSnap.exists() && aucSnap.data().status === 'active') {
+            throw new GameRuleError('Another auction is already live. Wait for it to finish.');
+          }
+          const existingData = spaceSnap.exists() ? spaceSnap.data() : null;
+          if (
+            existingData &&
+            (existingData.ownershipStatus === 'owned' || existingData.ownershipStatus === 'mortgaged') &&
+            existingData.ownerId
+          ) {
+            throw new GameRuleError('This property is already owned.');
+          }
 
-        const resolved = resolveSpaceDeed(
-          baseSpace,
-          existingData
-            ? {
-                name: typeof existingData.name === 'string' ? existingData.name : undefined,
-                purchasePrice: Number(existingData.purchasePrice ?? 0),
-                configStatus: existingData.configStatus === 'configured' ? 'configured' : 'placeholder',
-              }
-            : undefined
-        );
-        if (!resolved) throw new GameRuleError('Title Deed details not found.');
+          const resolved = resolveSpaceDeed(
+            baseSpace,
+            existingData
+              ? {
+                  name: typeof existingData.name === 'string' ? existingData.name : undefined,
+                  purchasePrice: Number(existingData.purchasePrice ?? 0),
+                  configStatus: existingData.configStatus === 'configured' ? 'configured' : 'placeholder',
+                }
+              : undefined
+          );
+          if (!resolved) throw new GameRuleError('Title Deed details not found.');
 
-        const playerData = playerSnap.data();
-        const price = Math.max(0, Math.min(10000000, Math.round(resolved.purchasePrice)));
-        const minIncrement = price >= 500 ? 50 : 10;
-        const startingBid = price >= 500 ? 50 : 10;
-        const durationMs = Math.max(10000, Math.min(120000, Math.round(durationSeconds * 1000)));
-        const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
-        const safeActorName = (String(playerData.name || 'Player').trim() || 'Player').slice(0, 40);
+          const playerData = playerSnap.data();
+          const price = Math.max(0, Math.min(10000000, Math.round(resolved.purchasePrice)));
+          const minIncrement = price >= 500 ? 50 : 10;
+          const startingBid = price >= 500 ? 50 : 10;
+          const durationMs = Math.max(10000, Math.min(120000, Math.round(durationSeconds * 1000)));
+          const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
+          const safeActorName = (String(playerData.name || 'Player').trim() || 'Player').slice(0, 40);
+          const safePropName = (resolved.propertyName.trim() || baseSpace.name).slice(0, 48);
 
-        const auction: Record<string, unknown> = {
-          auctionId: createSafeId('auc'),
-          spaceIndex: baseSpace.index,
-          propertyName: (resolved.propertyName.trim() || baseSpace.name).slice(0, 48),
-          purchasePrice: price,
-          startingBid,
-          minIncrement,
-          currentBid: 0,
-          startedById: uid,
-          startedByName: safeActorName,
-          startedAt: nowMs,
-          endsAt: nowMs + durationMs,
-          durationMs,
-          bidCount: 0,
-          passedPlayerIds: [],
-          lastBidAt: nowMs,
-          returnPhase: 'ready_to_end',
-        };
+          const auctionDoc: Record<string, unknown> = {
+            auctionId: createSafeId('auc'),
+            status: 'active',
+            spaceIndex: baseSpace.index,
+            propertyName: safePropName,
+            purchasePrice: price,
+            startingBid,
+            minIncrement,
+            currentBid: 0,
+            startedById: uid,
+            startedByName: safeActorName,
+            startedAt: nowMs,
+            endsAt: nowMs + durationMs,
+            durationMs,
+            bidCount: 0,
+            passedPlayerIds: [],
+            lastBidAt: nowMs,
+            returnPhase: 'ready_to_end',
+            updatedAt: serverTimestamp(),
+          };
 
-        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
-          ? bsData.activityLog
-          : [];
-        const entry: BoardActivityEntry = {
-          id: createSafeId('act'),
-          actorId: uid,
-          actorName: safeActorName,
-          summary: `${safeActorName} declined ${String(auction.propertyName)} — live auction started (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
-          kind: 'config',
-          createdAt: nowMs,
-        };
+          const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
+            ? bsData.activityLog
+            : [];
+          const entry: BoardActivityEntry = {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: safeActorName,
+            summary: `${safeActorName} declined ${safePropName} — live auction started (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
+            kind: 'config',
+            createdAt: nowMs,
+          };
 
-        const ntfId = createSafeId('ntf');
-        tx.set(
-          doc(db, 'rooms', code, 'notifications', ntfId),
-          buildNotificationDoc({
-            id: ntfId,
-            category: 'room',
-            title: 'Property Auction Started',
-            message: `${playerData.name} declined ${auction.propertyName}. Bidding is open for ${Math.round(durationMs / 1000)}s!`,
-            highlight: true,
-            createdBy: uid,
-          })
-        );
+          const ntfId = createSafeId('ntf');
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Property Auction Started',
+              message: `${safeActorName} declined ${safePropName}. Bidding is open for ${Math.round(durationMs / 1000)}s!`,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
 
-        tx.update(boardStateRef, {
-          turnPhase: 'auction_active',
-          activeAuction: auction,
-          activityLog: [entry, ...prevLog].slice(0, 25),
-          updatedAt: serverTimestamp(),
+          tx.set(auctionStateRef, auctionDoc);
+          tx.update(boardStateRef, {
+            turnPhase: 'auction_active',
+            activeAuction: deleteField(),
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
         });
-      });
+      } catch (err) {
+        if ((err as { code?: string })?.code === 'permission-denied') {
+          try {
+            const [rSnap, bsS, aS] = await Promise.all([
+              getDocFromServer(roomRef),
+              getDocFromServer(boardStateRef),
+              getDocFromServer(auctionStateRef),
+            ]);
+            const rd = rSnap.exists() ? rSnap.data() : null;
+            const flags = `owner=${Boolean(rd?.ownerUid === uid)}&turnOk=${Boolean(bsS.exists() && bsS.data().currentTurnPlayerId === uid)}&bsPhase=${bsS.exists() ? String(bsS.data().turnPhase) : 'none'}&aucStatus=${aS.exists() ? String(aS.data().status) : 'none'}&verified=${Boolean(auth.currentUser?.emailVerified)}`;
+            logFirestoreError(err, OperationType.WRITE, `rooms/${code}/auctionState/current?${flags}`);
+          } catch {
+            logFirestoreError(err, OperationType.WRITE, `rooms/${code}/auctionState/current`);
+          }
+        }
+        throw err;
+      }
     }, 'declinePropertyAndStartAuction');
   }
 
@@ -5852,161 +5968,187 @@ class FirebaseRoomService {
 
       const roomRef = doc(db, 'rooms', code);
       const playerRef = doc(db, 'rooms', code, 'players', uid);
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
       const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
 
-      await runTransaction(db, async (tx) => {
-        const [roomSnap, playerSnap, bsSnap, spaceSnap] = await Promise.all([
-          tx.get(roomRef),
-          tx.get(playerRef),
-          tx.get(boardStateRef),
-          tx.get(spaceRef),
-        ]);
-        if (!roomSnap.exists() || !playerSnap.exists()) {
-          throw new GameRuleError('Room or player record not found.');
-        }
-        const roomData = roomSnap.data();
-        const isCreator = roomData.ownerUid
-          ? roomData.ownerUid === uid
-          : roomData.bankerId === uid;
-        if (!isCreator) {
-          throw new GameRuleError('Only the Banker can start a live bank deed auction.');
-        }
-        if (bsSnap.exists() && bsSnap.data().turnPhase === 'auction_active') {
-          throw new GameRuleError('Another auction is already live. Wait for it to finish.');
-        }
-        const existingData = spaceSnap.exists() ? spaceSnap.data() : null;
-        if (
-          existingData &&
-          (existingData.ownershipStatus === 'owned' || existingData.ownershipStatus === 'mortgaged') &&
-          existingData.ownerId
-        ) {
-          throw new GameRuleError('Only unowned deeds in the Bank Stack can be auctioned.');
-        }
+      try {
+        await runTransaction(db, async (tx) => {
+          const [roomSnap, playerSnap, aucSnap, bsSnap, spaceSnap] = await Promise.all([
+            tx.get(roomRef),
+            tx.get(playerRef),
+            tx.get(auctionStateRef),
+            tx.get(boardStateRef),
+            tx.get(spaceRef),
+          ]);
+          if (!roomSnap.exists() || !playerSnap.exists()) {
+            throw new GameRuleError('Room or player record not found.');
+          }
+          const roomData = roomSnap.data();
+          const isCreator = roomData.ownerUid
+            ? roomData.ownerUid === uid
+            : roomData.bankerId === uid;
+          if (!isCreator) {
+            throw new GameRuleError('Only the Banker can start a live bank deed auction.');
+          }
+          if (aucSnap.exists() && aucSnap.data().status === 'active') {
+            throw new GameRuleError('Another auction is already live. Wait for it to finish.');
+          }
+          const existingData = spaceSnap.exists() ? spaceSnap.data() : null;
+          if (
+            existingData &&
+            (existingData.ownershipStatus === 'owned' || existingData.ownershipStatus === 'mortgaged') &&
+            existingData.ownerId
+          ) {
+            throw new GameRuleError('Only unowned deeds in the Bank Stack can be auctioned.');
+          }
 
-        const resolved = resolveSpaceDeed(
-          baseSpace,
-          existingData
-            ? {
-                name: typeof existingData.name === 'string' ? existingData.name : undefined,
-                purchasePrice: Number(existingData.purchasePrice ?? 0),
-                configStatus: existingData.configStatus === 'configured' ? 'configured' : 'placeholder',
-              }
-            : undefined
-        );
-        if (!resolved) {
-          throw new GameRuleError('Title Deed details not found.');
-        }
+          const resolved = resolveSpaceDeed(
+            baseSpace,
+            existingData
+              ? {
+                  name: typeof existingData.name === 'string' ? existingData.name : undefined,
+                  purchasePrice: Number(existingData.purchasePrice ?? 0),
+                  configStatus: existingData.configStatus === 'configured' ? 'configured' : 'placeholder',
+                }
+              : undefined
+          );
+          if (!resolved) {
+            throw new GameRuleError('Title Deed details not found.');
+          }
 
-        const playerData = playerSnap.data();
-        const price = Math.max(0, Math.min(10000000, Math.round(resolved.purchasePrice)));
-        const minIncrement = price >= 500 ? 50 : 10;
-        const requestedStart =
-          params.startingBid !== undefined && Number.isFinite(Number(params.startingBid))
-            ? Math.round(Number(params.startingBid))
+          const playerData = playerSnap.data();
+          const price = Math.max(0, Math.min(10000000, Math.round(resolved.purchasePrice)));
+          const minIncrement = price >= 500 ? 50 : 10;
+          const requestedStart =
+            params.startingBid !== undefined && Number.isFinite(Number(params.startingBid))
+              ? Math.round(Number(params.startingBid))
+              : undefined;
+          const startingBid =
+            requestedStart !== undefined && requestedStart >= 1
+              ? Math.min(100000000, requestedStart)
+              : price >= 500
+                ? 50
+                : 10;
+          const durationMs = Math.max(
+            10000,
+            Math.min(120000, Math.round((params.durationSeconds ?? 25) * 1000))
+          );
+          const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
+          const safeActorName = (String(playerData.name || 'Banker').trim() || 'Banker').slice(0, 40);
+          const safePropName = (resolved.propertyName.trim() || baseSpace.name).slice(0, 48);
+
+          const boardEnabled = Boolean(roomData.boardEnabled);
+          const existingBsData = bsSnap.exists() ? bsSnap.data() : null;
+          const existingBsPhase = existingBsData
+            ? (existingBsData.turnPhase as TurnPhase | undefined)
             : undefined;
-        const startingBid =
-          requestedStart !== undefined && requestedStart >= 1
-            ? Math.min(100000000, requestedStart)
-            : price >= 500
-              ? 50
-              : 10;
-        const durationMs = Math.max(
-          10000,
-          Math.min(120000, Math.round((params.durationSeconds ?? 25) * 1000))
-        );
-        const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
-        const safeActorName = (String(playerData.name || 'Banker').trim() || 'Banker').slice(0, 40);
-        const safePropName = (resolved.propertyName.trim() || baseSpace.name).slice(0, 48);
+          const landedIdx =
+            existingBsData?.lastRoll &&
+            typeof existingBsData.lastRoll === 'object' &&
+            'landedSpaceIndex' in (existingBsData.lastRoll as Record<string, unknown>)
+              ? Number((existingBsData.lastRoll as Record<string, unknown>).landedSpaceIndex)
+              : -1;
+          const returnPhase: Exclude<TurnPhase, 'auction_active'> =
+            existingBsPhase === 'awaiting_purchase_decision' && landedIdx === baseSpace.index
+              ? 'ready_to_end'
+              : existingBsPhase === 'awaiting_roll' ||
+                  existingBsPhase === 'awaiting_card' ||
+                  existingBsPhase === 'awaiting_purchase_decision' ||
+                  existingBsPhase === 'ready_to_end'
+                ? existingBsPhase
+                : 'ready_to_end';
 
-        const existingBsData = bsSnap.exists() ? bsSnap.data() : null;
-        const existingBsPhase = existingBsData
-          ? (existingBsData.turnPhase as TurnPhase | undefined)
-          : undefined;
-        const landedIdx =
-          existingBsData?.lastRoll &&
-          typeof existingBsData.lastRoll === 'object' &&
-          'landedSpaceIndex' in (existingBsData.lastRoll as Record<string, unknown>)
-            ? Number((existingBsData.lastRoll as Record<string, unknown>).landedSpaceIndex)
-            : -1;
-        const returnPhase: Exclude<TurnPhase, 'auction_active'> =
-          existingBsPhase === 'awaiting_purchase_decision' && landedIdx === baseSpace.index
-            ? 'ready_to_end'
-            : existingBsPhase === 'awaiting_roll' ||
-                existingBsPhase === 'awaiting_card' ||
-                existingBsPhase === 'awaiting_purchase_decision' ||
-                existingBsPhase === 'ready_to_end'
-              ? existingBsPhase
-              : 'ready_to_end';
-
-        const auction: Record<string, unknown> = {
-          auctionId: createSafeId('auc'),
-          spaceIndex: baseSpace.index,
-          propertyName: safePropName,
-          purchasePrice: price,
-          startingBid,
-          minIncrement,
-          currentBid: 0,
-          startedById: uid,
-          startedByName: safeActorName,
-          startedAt: nowMs,
-          endsAt: nowMs + durationMs,
-          durationMs,
-          bidCount: 0,
-          passedPlayerIds: [],
-          lastBidAt: nowMs,
-          returnPhase,
-        };
-
-        const entry: BoardActivityEntry = {
-          id: createSafeId('act'),
-          actorId: uid,
-          actorName: safeActorName,
-          summary: `${safeActorName} opened a live bank auction for ${safePropName} (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
-          kind: 'config',
-          createdAt: nowMs,
-        };
-
-        const ntfId = createSafeId('ntf');
-        tx.set(
-          doc(db, 'rooms', code, 'notifications', ntfId),
-          buildNotificationDoc({
-            id: ntfId,
-            category: 'room',
-            title: 'Bank Auction Started',
-            message: `${safeActorName} opened bidding for ${safePropName} (${Math.round(durationMs / 1000)}s)!`,
-            highlight: true,
-            createdBy: uid,
-          })
-        );
-
-        if (!bsSnap.exists()) {
-          const members: string[] = Array.isArray(roomData.memberUids)
-            ? roomData.memberUids.map((m) => String(m)).filter(Boolean)
-            : [];
-          const turnOrder = [uid, ...members.filter((m) => m !== uid)].slice(0, 16);
-          tx.set(boardStateRef, {
-            id: 'current',
-            currentTurnPlayerId: uid,
-            turnOrder,
-            turnSeq: 1,
-            turnPhase: 'auction_active',
-            activeAuction: auction,
-            activityLog: [entry],
+          const auctionDoc: Record<string, unknown> = {
+            auctionId: createSafeId('auc'),
+            status: 'active',
+            spaceIndex: baseSpace.index,
+            propertyName: safePropName,
+            purchasePrice: price,
+            startingBid,
+            minIncrement,
+            currentBid: 0,
+            startedById: uid,
+            startedByName: safeActorName,
+            startedAt: nowMs,
+            endsAt: nowMs + durationMs,
+            durationMs,
+            bidCount: 0,
+            passedPlayerIds: [],
+            lastBidAt: nowMs,
+            returnPhase,
             updatedAt: serverTimestamp(),
-          });
-        } else {
-          const prevLog: BoardActivityEntry[] = Array.isArray(bsSnap.data().activityLog)
-            ? bsSnap.data().activityLog
-            : [];
-          tx.update(boardStateRef, {
-            turnPhase: 'auction_active',
-            activeAuction: auction,
-            activityLog: [entry, ...prevLog].slice(0, 25),
-            updatedAt: serverTimestamp(),
-          });
+          };
+
+          const ntfId = createSafeId('ntf');
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'room',
+              title: 'Bank Auction Started',
+              message: `${safeActorName} opened bidding for ${safePropName} (${Math.round(durationMs / 1000)}s)!`,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+
+          tx.set(auctionStateRef, auctionDoc);
+
+          if (boardEnabled && bsSnap.exists()) {
+            const prevLog: BoardActivityEntry[] = Array.isArray(bsSnap.data().activityLog)
+              ? bsSnap.data().activityLog
+              : [];
+            const entry: BoardActivityEntry = {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: safeActorName,
+              summary: `${safeActorName} opened a live bank auction for ${safePropName} (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
+              kind: 'config',
+              createdAt: nowMs,
+            };
+            tx.update(boardStateRef, {
+              turnPhase: 'auction_active',
+              activeAuction: deleteField(),
+              activityLog: [entry, ...prevLog].slice(0, 25),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
+      } catch (err) {
+        if ((err as { code?: string })?.code === 'permission-denied') {
+          try {
+            const [rSnap, aS, bsS, spS] = await Promise.all([
+              getDocFromServer(roomRef),
+              getDocFromServer(auctionStateRef),
+              getDocFromServer(boardStateRef),
+              getDocFromServer(spaceRef),
+            ]);
+            const rd = rSnap.exists() ? rSnap.data() : null;
+            const members: string[] = Array.isArray(rd?.memberUids)
+              ? rd.memberUids.map((m: unknown) => String(m))
+              : [];
+            if (!rSnap.exists()) {
+              throw new GameRuleError('This room no longer exists.');
+            }
+            if (!members.includes(uid)) {
+              throw new GameRuleError('You are no longer a member of this room.');
+            }
+            if (rd?.ownerUid && rd.ownerUid !== uid) {
+              throw new GameRuleError('Only the room creator (Banker) can start a Bank auction.');
+            }
+            if (aS.exists() && aS.data().status === 'active') {
+              throw new GameRuleError('Another auction is already live. Wait for it to finish.');
+            }
+            const flags = `owner=${Boolean(rd?.ownerUid === uid)}&banker=${Boolean(rd?.bankerId === uid)}&member=${members.includes(uid)}&verified=${Boolean(auth.currentUser?.emailVerified)}&board=${Boolean(rd?.boardEnabled)}&hasAuc=${aS.exists()}&aucStatus=${aS.exists() ? String(aS.data().status) : 'none'}&hasBs=${bsS.exists()}&bsPhase=${bsS.exists() ? String(bsS.data().turnPhase) : 'none'}&spaceOwned=${Boolean(spS.exists() && spS.data().ownerId)}`;
+            logFirestoreError(err, OperationType.WRITE, `rooms/${code}/auctionState/current?${flags}`);
+          } catch (inner) {
+            if (inner instanceof GameRuleError) throw inner;
+            logFirestoreError(err, OperationType.WRITE, `rooms/${code}/auctionState/current`);
+          }
         }
-      });
+        throw err;
+      }
     }, 'startBankDeedAuction');
   }
 
@@ -6021,40 +6163,42 @@ class FirebaseRoomService {
 
       const roomRef = doc(db, 'rooms', code);
       const playerRef = doc(db, 'rooms', code, 'players', uid);
-      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, playerSnap, bsSnap] = await Promise.all([
+        const [roomSnap, playerSnap, aucSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(playerRef),
-          tx.get(boardStateRef),
+          tx.get(auctionStateRef),
         ]);
-        if (!roomSnap.exists() || !playerSnap.exists() || !bsSnap.exists()) {
+        if (!roomSnap.exists() || !playerSnap.exists() || !aucSnap.exists()) {
           throw new GameRuleError('Room or auction state not found.');
         }
 
         const roomData = roomSnap.data();
         const playerData = playerSnap.data();
-        const bsData = bsSnap.data();
+        const auction = aucSnap.data() as Record<string, unknown>;
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
 
         if (playerData.isBankrupt) {
           throw new GameRuleError('Bankrupt players cannot bid in auctions.');
         }
-        if (bsData.turnPhase !== 'auction_active' || !bsData.activeAuction) {
+        if (auction.status !== 'active') {
           throw new GameRuleError('This auction has already ended.');
         }
 
-        const auction = bsData.activeAuction as PropertyAuction;
-        const nowMs = this.getSyncedNowMs();
+        const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
         if (nowMs > Number(auction.endsAt)) {
           throw new GameRuleError('Time expired for this auction.');
         }
         if (auction.highestBidderId === uid) {
           throw new GameRuleError('You already hold the highest bid.');
         }
-        if (Array.isArray(auction.passedPlayerIds) && auction.passedPlayerIds.includes(uid)) {
+        const passedList = Array.isArray(auction.passedPlayerIds)
+          ? auction.passedPlayerIds.map((id) => String(id))
+          : [];
+        if (passedList.includes(uid)) {
           throw new GameRuleError('You already passed on this auction.');
         }
 
@@ -6081,36 +6225,17 @@ class FirebaseRoomService {
             ? nowMs + antiSnipeWindowMs
             : Number(auction.endsAt);
 
-        const nextPassed = Array.isArray(auction.passedPlayerIds)
-          ? auction.passedPlayerIds.filter((id) => id !== uid)
-          : [];
+        const nextPassed = passedList.filter((id) => id !== uid);
+        const safeBidderName = (String(playerData.name || 'Player').trim() || 'Player').slice(0, 40);
 
-        const updatedAuction: PropertyAuction = {
-          ...auction,
+        tx.update(auctionStateRef, {
           currentBid: cleanBid,
           highestBidderId: uid,
-          highestBidderName: String(playerData.name).slice(0, 40),
+          highestBidderName: safeBidderName,
           endsAt: nextEndsAt,
           bidCount: Number(auction.bidCount ?? 0) + 1,
           passedPlayerIds: nextPassed,
           lastBidAt: nowMs,
-        };
-
-        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
-          ? bsData.activityLog
-          : [];
-        const entry: BoardActivityEntry = {
-          id: createSafeId('act'),
-          actorId: uid,
-          actorName: String(playerData.name),
-          summary: `${playerData.name} bid ${formatMoneySimple(curr, cleanBid)} on ${auction.propertyName}.`.slice(0, 160),
-          kind: 'config',
-          createdAt: nowMs,
-        };
-
-        tx.update(boardStateRef, {
-          activeAuction: updatedAuction,
-          activityLog: [entry, ...prevLog].slice(0, 25),
           updatedAt: serverTimestamp(),
         });
       });
@@ -6120,7 +6245,7 @@ class FirebaseRoomService {
   public async passPropertyAuction(): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const state = store.getState();
-      const currentAuction = state.board.gameState?.activeAuction;
+      const currentAuction = state.board.activeAuction;
       if (!currentAuction) return;
 
       await this.syncServerClock(false);
@@ -6136,29 +6261,31 @@ class FirebaseRoomService {
       const baseSpace = MONOPOLY_GLOBAL_SPACES[currentAuction.spaceIndex];
       const roomRef = doc(db, 'rooms', code);
       const playerRef = doc(db, 'rooms', code, 'players', uid);
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
       const spaceRef = baseSpace
         ? doc(db, 'rooms', code, 'boardSpaces', baseSpace.id)
         : null;
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, playerSnap, bsSnap, spaceSnap] = await Promise.all([
+        const [roomSnap, playerSnap, aucSnap, bsSnap, spaceSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(playerRef),
+          tx.get(auctionStateRef),
           tx.get(boardStateRef),
           spaceRef ? tx.get(spaceRef) : Promise.resolve(null),
         ]);
-        if (!roomSnap.exists() || !playerSnap.exists() || !bsSnap.exists()) return;
-        const bsData = bsSnap.data();
-        if (bsData.turnPhase !== 'auction_active' || !bsData.activeAuction) return;
+        if (!roomSnap.exists() || !playerSnap.exists() || !aucSnap.exists()) return;
+        const auction = aucSnap.data() as Record<string, unknown>;
+        if (auction.status !== 'active') return;
 
         const playerData = playerSnap.data();
         if (playerData.isBankrupt) {
           throw new GameRuleError('Bankrupt players cannot participate in auctions.');
         }
 
-        const auction = bsData.activeAuction as PropertyAuction;
-        if (this.getSyncedNowMs() > Number(auction.endsAt)) {
+        const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
+        if (nowMs > Number(auction.endsAt)) {
           throw new GameRuleError('Time expired for this auction.');
         }
         if (auction.highestBidderId === uid) {
@@ -6166,7 +6293,7 @@ class FirebaseRoomService {
         }
 
         const prevPassed = Array.isArray(auction.passedPlayerIds)
-          ? auction.passedPlayerIds
+          ? auction.passedPlayerIds.map((id) => String(id))
           : [];
         if (prevPassed.includes(uid)) {
           return;
@@ -6177,9 +6304,12 @@ class FirebaseRoomService {
         const freshMembers: string[] = Array.isArray(roomData.memberUids)
           ? roomData.memberUids.map((v: unknown) => String(v))
           : [];
-        const baseEligibleIds = activePlayers.length > 0
-          ? activePlayers
-          : (Array.isArray(bsData.turnOrder) ? bsData.turnOrder.map((v: unknown) => String(v)) : []);
+        const baseEligibleIds: string[] =
+          activePlayers.length > 0
+            ? activePlayers
+            : bsSnap.exists() && Array.isArray(bsSnap.data().turnOrder)
+              ? bsSnap.data().turnOrder.map((v: unknown) => String(v))
+              : [];
         const eligibleIds =
           freshMembers.length > 0
             ? baseEligibleIds.filter((pid) => freshMembers.includes(pid))
@@ -6190,10 +6320,15 @@ class FirebaseRoomService {
         );
         const allPlayersPassed = remainingActiveOtherBidders.length === 0;
 
-        const nowMs = this.getSyncedNowMs();
-        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
-          ? bsData.activityLog
-          : [];
+        if (!allPlayersPassed) {
+          tx.update(auctionStateRef, {
+            passedPlayerIds: nextPassed,
+            updatedAt: serverTimestamp(),
+          });
+          return;
+        }
+
+        // All competing players passed — settle immediately!
         const nextTurnPhaseAfterAuction: Exclude<TurnPhase, 'auction_active'> =
           auction.returnPhase === 'awaiting_roll' ||
           auction.returnPhase === 'awaiting_card' ||
@@ -6201,28 +6336,7 @@ class FirebaseRoomService {
           auction.returnPhase === 'ready_to_end'
             ? auction.returnPhase
             : 'ready_to_end';
-
-        if (!allPlayersPassed) {
-          const entry: BoardActivityEntry = {
-            id: createSafeId('act'),
-            actorId: uid,
-            actorName: String(playerData.name),
-            summary: `${playerData.name} passed on ${auction.propertyName}.`.slice(0, 160),
-            kind: 'config',
-            createdAt: nowMs,
-          };
-          tx.update(boardStateRef, {
-            activeAuction: {
-              ...auction,
-              passedPlayerIds: nextPassed,
-            },
-            activityLog: [entry, ...prevLog].slice(0, 25),
-            updatedAt: serverTimestamp(),
-          });
-          return;
-        }
-
-        // All competing players passed — settle immediately!
+        const propName = String(auction.propertyName || baseSpace?.name || 'Property').slice(0, 48);
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
         const winnerId =
@@ -6265,7 +6379,7 @@ class FirebaseRoomService {
               tx.set(spaceRef, {
                 id: baseSpace.id,
                 index: baseSpace.index,
-                name: auction.propertyName.slice(0, 48),
+                name: propName,
                 purchasePrice: resolved.purchasePrice,
                 mortgageValue: resolved.mortgageValue,
                 baseRent: resolved.baseRent,
@@ -6295,7 +6409,7 @@ class FirebaseRoomService {
               toId: 'BANK',
               toName: 'Bank',
               amount: winningBid,
-              note: `Auction Won: ${auction.propertyName}`.slice(0, 100),
+              note: `Auction Won: ${propName}`.slice(0, 100),
               createdBy: uid,
               createdAt: serverTimestamp(),
             });
@@ -6307,28 +6421,37 @@ class FirebaseRoomService {
                 id: ntfId,
                 category: 'bank_collect',
                 title: 'Property Auction Won',
-                message: `${winnerData.name} won ${auction.propertyName} at auction for ${formatMoneySimple(curr, winningBid)}!`,
+                message: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}!`,
                 amount: winningBid,
                 highlight: true,
                 createdBy: uid,
               })
             );
 
-            const entry: BoardActivityEntry = {
-              id: createSafeId('act'),
-              actorId: winnerId,
-              actorName: String(winnerData.name),
-              summary: `${winnerData.name} won ${auction.propertyName} at auction for ${formatMoneySimple(curr, winningBid)}.`.slice(0, 160),
-              kind: 'config',
-              createdAt: nowMs,
-            };
-
-            tx.update(boardStateRef, {
-              turnPhase: nextTurnPhaseAfterAuction,
-              activeAuction: deleteField(),
-              activityLog: [entry, ...prevLog].slice(0, 25),
+            tx.update(auctionStateRef, {
+              status: 'settled',
               updatedAt: serverTimestamp(),
             });
+
+            if (bsSnap.exists() && bsSnap.data().turnPhase === 'auction_active') {
+              const prevLog: BoardActivityEntry[] = Array.isArray(bsSnap.data().activityLog)
+                ? bsSnap.data().activityLog
+                : [];
+              const entry: BoardActivityEntry = {
+                id: createSafeId('act'),
+                actorId: winnerId,
+                actorName: String(winnerData.name),
+                summary: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}.`.slice(0, 160),
+                kind: 'config',
+                createdAt: nowMs,
+              };
+              tx.update(boardStateRef, {
+                turnPhase: nextTurnPhaseAfterAuction,
+                activeAuction: deleteField(),
+                activityLog: [entry, ...prevLog].slice(0, 25),
+                updatedAt: serverTimestamp(),
+              });
+            }
             return;
           }
         }
@@ -6343,31 +6466,40 @@ class FirebaseRoomService {
             category: 'room',
             title: 'Auction Ended Unsold',
             message: hadWinningBid
-              ? `Auction for ${auction.propertyName} closed unsold because the top bidder could not complete payment.`
-              : `No bids were placed for ${auction.propertyName}. It remains in the Bank stack.`,
+              ? `Auction for ${propName} closed unsold because the top bidder could not complete payment.`
+              : `No bids were placed for ${propName}. It remains in the Bank stack.`,
             highlight: false,
             createdBy: uid,
           })
         );
 
-        const entry: BoardActivityEntry = {
-          id: createSafeId('act'),
-          actorId: uid,
-          actorName: String(playerData.name),
-          summary: (hadWinningBid
-            ? `Auction for ${auction.propertyName} ended unsold (payment unavailable).`
-            : `Auction for ${auction.propertyName} ended with no bids.`
-          ).slice(0, 160),
-          kind: 'config',
-          createdAt: nowMs,
-        };
-
-        tx.update(boardStateRef, {
-          turnPhase: nextTurnPhaseAfterAuction,
-          activeAuction: deleteField(),
-          activityLog: [entry, ...prevLog].slice(0, 25),
+        tx.update(auctionStateRef, {
+          status: 'settled',
           updatedAt: serverTimestamp(),
         });
+
+        if (bsSnap.exists() && bsSnap.data().turnPhase === 'auction_active') {
+          const prevLog: BoardActivityEntry[] = Array.isArray(bsSnap.data().activityLog)
+            ? bsSnap.data().activityLog
+            : [];
+          const entry: BoardActivityEntry = {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: String(playerData.name),
+            summary: (hadWinningBid
+              ? `Auction for ${propName} ended unsold (payment unavailable).`
+              : `Auction for ${propName} ended with no bids.`
+            ).slice(0, 160),
+            kind: 'config',
+            createdAt: nowMs,
+          };
+          tx.update(boardStateRef, {
+            turnPhase: nextTurnPhaseAfterAuction,
+            activeAuction: deleteField(),
+            activityLog: [entry, ...prevLog].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
+        }
       });
     }, 'passPropertyAuction');
   }
@@ -6377,10 +6509,11 @@ class FirebaseRoomService {
     forceByBanker = false
   ): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
-      const board = store.getState().board.gameState;
+      const currentAuction = store.getState().board.activeAuction;
       const roomRef = doc(db, 'rooms', code);
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
-      const hintSpaceIndex = board?.activeAuction?.spaceIndex;
+      const hintSpaceIndex = currentAuction?.spaceIndex;
       const hintBaseSpace =
         hintSpaceIndex !== undefined ? MONOPOLY_GLOBAL_SPACES[hintSpaceIndex] : undefined;
       const hintSpaceRef = hintBaseSpace
@@ -6389,217 +6522,234 @@ class FirebaseRoomService {
 
       try {
         await runTransaction(db, async (tx) => {
-        const [roomSnap, bsSnap] = await Promise.all([
-          tx.get(roomRef),
-          tx.get(boardStateRef),
-        ]);
-        if (!roomSnap.exists() || !bsSnap.exists()) return;
-        const bsData = bsSnap.data();
-        if (bsData.turnPhase !== 'auction_active' || !bsData.activeAuction) {
-          return; // Already settled by another client
-        }
+          const [roomSnap, aucSnap, bsSnap] = await Promise.all([
+            tx.get(roomRef),
+            tx.get(auctionStateRef),
+            tx.get(boardStateRef),
+          ]);
+          if (!roomSnap.exists() || !aucSnap.exists()) return;
+          const auction = aucSnap.data() as Record<string, unknown>;
+          if (auction.status !== 'active') {
+            return; // Already settled by another client
+          }
 
-        const auction = bsData.activeAuction as PropertyAuction;
-        if (auctionId && auction.auctionId !== auctionId) {
-          return;
-        }
+          if (auctionId && auction.auctionId !== auctionId) {
+            return;
+          }
 
-        const roomData = roomSnap.data();
-        const isCreatorBanker = roomData.ownerUid
-          ? roomData.ownerUid === uid
-          : roomData.bankerId === uid;
-        if (forceByBanker && !isCreatorBanker) {
-          throw new GameRuleError('Only the Banker can close an auction before time expires.');
-        }
+          const roomData = roomSnap.data();
+          const isCreatorBanker = roomData.ownerUid
+            ? roomData.ownerUid === uid
+            : roomData.bankerId === uid;
+          if (forceByBanker && !isCreatorBanker) {
+            throw new GameRuleError('Only the Banker can close an auction before time expires.');
+          }
 
-        const nowMs = this.getSyncedNowMs();
-        if (!forceByBanker && nowMs < Number(auction.endsAt)) {
-          return;
-        }
+          const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
+          if (!forceByBanker && nowMs < Number(auction.endsAt)) {
+            return;
+          }
 
-        const baseSpace = MONOPOLY_GLOBAL_SPACES[auction.spaceIndex];
-        const spaceRef =
-          hintSpaceRef && hintBaseSpace?.index === auction.spaceIndex
-            ? hintSpaceRef
-            : baseSpace
-              ? doc(db, 'rooms', code, 'boardSpaces', baseSpace.id)
+          const spaceIdx = Number(auction.spaceIndex ?? 0);
+          const baseSpace = MONOPOLY_GLOBAL_SPACES[spaceIdx];
+          const spaceRef =
+            hintSpaceRef && hintBaseSpace?.index === spaceIdx
+              ? hintSpaceRef
+              : baseSpace
+                ? doc(db, 'rooms', code, 'boardSpaces', baseSpace.id)
+                : null;
+
+          const winnerId =
+            typeof auction.highestBidderId === 'string' && auction.highestBidderId
+              ? auction.highestBidderId
               : null;
+          const winningBid = Number(auction.currentBid ?? 0);
+          const winnerRef = winnerId ? doc(db, 'rooms', code, 'players', winnerId) : null;
 
-        const winnerId =
-          typeof auction.highestBidderId === 'string' && auction.highestBidderId
-            ? auction.highestBidderId
-            : null;
-        const winningBid = Number(auction.currentBid ?? 0);
-        const winnerRef = winnerId ? doc(db, 'rooms', code, 'players', winnerId) : null;
+          const [spaceSnap, winnerSnap] = await Promise.all([
+            spaceRef ? tx.get(spaceRef) : Promise.resolve(null),
+            winnerRef ? tx.get(winnerRef) : Promise.resolve(null),
+          ]);
 
-        const [spaceSnap, winnerSnap] = await Promise.all([
-          spaceRef ? tx.get(spaceRef) : Promise.resolve(null),
-          winnerRef ? tx.get(winnerRef) : Promise.resolve(null),
-        ]);
+          const settings = roomData.settings as RoomSettings;
+          const curr = settings.currencySymbol || '$';
+          const propName = String(auction.propertyName || baseSpace?.name || 'Property').slice(0, 48);
+          const nextTurnPhaseAfterAuction: Exclude<TurnPhase, 'auction_active'> =
+            auction.returnPhase === 'awaiting_roll' ||
+            auction.returnPhase === 'awaiting_card' ||
+            auction.returnPhase === 'awaiting_purchase_decision' ||
+            auction.returnPhase === 'ready_to_end'
+              ? auction.returnPhase
+              : 'ready_to_end';
 
-        const settings = roomData.settings as RoomSettings;
-        const curr = settings.currencySymbol || '$';
-        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
-          ? bsData.activityLog
-          : [];
-        const nextTurnPhaseAfterAuction: Exclude<TurnPhase, 'auction_active'> =
-          auction.returnPhase === 'awaiting_roll' ||
-          auction.returnPhase === 'awaiting_card' ||
-          auction.returnPhase === 'awaiting_purchase_decision' ||
-          auction.returnPhase === 'ready_to_end'
-            ? auction.returnPhase
-            : 'ready_to_end';
+          const spaceData = spaceSnap && spaceSnap.exists() ? spaceSnap.data() : null;
+          const spaceStillUnowned =
+            !spaceData || spaceData.ownershipStatus === 'unowned' || !spaceData.ownerId;
+          const winnerData = winnerSnap && winnerSnap.exists() ? winnerSnap.data() : null;
+          const winnerBal = Number(winnerData?.balance ?? 0);
 
-        const spaceData = spaceSnap && spaceSnap.exists() ? spaceSnap.data() : null;
-        const spaceStillUnowned =
-          !spaceData || spaceData.ownershipStatus === 'unowned' || !spaceData.ownerId;
-        const winnerData = winnerSnap && winnerSnap.exists() ? winnerSnap.data() : null;
-        const winnerBal = Number(winnerData?.balance ?? 0);
-
-        if (
-          winnerId &&
-          winnerRef &&
-          winnerData &&
-          !winnerData.isBankrupt &&
-          winningBid > 0 &&
-          winnerBal >= winningBid &&
-          baseSpace &&
-          spaceRef &&
-          spaceStillUnowned
-        ) {
-          const resolved = resolveSpaceDeed(baseSpace, undefined);
-          tx.update(winnerRef, {
-            balance: winnerBal - winningBid,
-            updatedAt: serverTimestamp(),
-          });
-          if (!settings.unlimitedBank) {
-            tx.update(roomRef, {
-              bankBalance: Number(roomData.bankBalance ?? 0) + winningBid,
+          if (
+            winnerId &&
+            winnerRef &&
+            winnerData &&
+            !winnerData.isBankrupt &&
+            winningBid > 0 &&
+            winnerBal >= winningBid &&
+            baseSpace &&
+            spaceRef &&
+            spaceStillUnowned
+          ) {
+            const resolved = resolveSpaceDeed(baseSpace, undefined);
+            tx.update(winnerRef, {
+              balance: winnerBal - winningBid,
               updatedAt: serverTimestamp(),
             });
+            if (!settings.unlimitedBank) {
+              tx.update(roomRef, {
+                bankBalance: Number(roomData.bankBalance ?? 0) + winningBid,
+                updatedAt: serverTimestamp(),
+              });
+            }
+            if (spaceSnap && spaceSnap.exists()) {
+              tx.update(spaceRef, {
+                ownerId: winnerId,
+                ownerName: String(winnerData.name).slice(0, 40),
+                ownershipStatus: 'owned',
+                houses: 0,
+                hasHotel: false,
+                updatedAt: serverTimestamp(),
+              });
+            } else if (resolved) {
+              tx.set(spaceRef, {
+                id: baseSpace.id,
+                index: baseSpace.index,
+                name: propName,
+                purchasePrice: resolved.purchasePrice,
+                mortgageValue: resolved.mortgageValue,
+                baseRent: resolved.baseRent,
+                rent1House: resolved.rent1House,
+                rent2Houses: resolved.rent2Houses,
+                rent3Houses: resolved.rent3Houses,
+                rent4Houses: resolved.rent4Houses,
+                rentHotel: resolved.rentHotel,
+                houseCost: resolved.houseCost,
+                hotelCost: resolved.hotelCost,
+                ownerId: winnerId,
+                ownerName: String(winnerData.name).slice(0, 40),
+                ownershipStatus: 'owned',
+                houses: 0,
+                hasHotel: false,
+                configStatus: resolved.configStatus,
+                updatedAt: serverTimestamp(),
+              });
+            }
+
+            const txId = createSafeId('tx');
+            tx.set(doc(db, 'rooms', code, 'transactions', txId), {
+              id: txId,
+              type: 'bank_collect',
+              fromId: winnerId,
+              fromName: String(winnerData.name),
+              toId: 'BANK',
+              toName: 'Bank',
+              amount: winningBid,
+              note: `Auction Won: ${propName}`.slice(0, 100),
+              createdBy: uid,
+              createdAt: serverTimestamp(),
+            });
+
+            const ntfId = createSafeId('ntf');
+            tx.set(
+              doc(db, 'rooms', code, 'notifications', ntfId),
+              buildNotificationDoc({
+                id: ntfId,
+                category: 'bank_collect',
+                title: 'Property Auction Won',
+                message: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}!`,
+                amount: winningBid,
+                highlight: true,
+                createdBy: uid,
+              })
+            );
+
+            tx.update(auctionStateRef, {
+              status: 'settled',
+              updatedAt: serverTimestamp(),
+            });
+
+            if (bsSnap.exists() && bsSnap.data().turnPhase === 'auction_active') {
+              const prevLog: BoardActivityEntry[] = Array.isArray(bsSnap.data().activityLog)
+                ? bsSnap.data().activityLog
+                : [];
+              const entry: BoardActivityEntry = {
+                id: createSafeId('act'),
+                actorId: winnerId,
+                actorName: String(winnerData.name),
+                summary: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}.`.slice(0, 160),
+                kind: 'config',
+                createdAt: nowMs,
+              };
+              tx.update(boardStateRef, {
+                turnPhase: nextTurnPhaseAfterAuction,
+                activeAuction: deleteField(),
+                activityLog: [entry, ...prevLog].slice(0, 25),
+                updatedAt: serverTimestamp(),
+              });
+            }
+            return;
           }
-          if (spaceSnap && spaceSnap.exists()) {
-            tx.update(spaceRef, {
-              ownerId: winnerId,
-              ownerName: String(winnerData.name).slice(0, 40),
-              ownershipStatus: 'owned',
-              houses: 0,
-              hasHotel: false,
-              updatedAt: serverTimestamp(),
-            });
-          } else if (resolved) {
-            tx.set(spaceRef, {
-              id: baseSpace.id,
-              index: baseSpace.index,
-              name: auction.propertyName.slice(0, 48),
-              purchasePrice: resolved.purchasePrice,
-              mortgageValue: resolved.mortgageValue,
-              baseRent: resolved.baseRent,
-              rent1House: resolved.rent1House,
-              rent2Houses: resolved.rent2Houses,
-              rent3Houses: resolved.rent3Houses,
-              rent4Houses: resolved.rent4Houses,
-              rentHotel: resolved.rentHotel,
-              houseCost: resolved.houseCost,
-              hotelCost: resolved.hotelCost,
-              ownerId: winnerId,
-              ownerName: String(winnerData.name).slice(0, 40),
-              ownershipStatus: 'owned',
-              houses: 0,
-              hasHotel: false,
-              configStatus: resolved.configStatus,
-              updatedAt: serverTimestamp(),
-            });
-          }
 
-          const txId = createSafeId('tx');
-          tx.set(doc(db, 'rooms', code, 'transactions', txId), {
-            id: txId,
-            type: 'bank_collect',
-            fromId: winnerId,
-            fromName: String(winnerData.name),
-            toId: 'BANK',
-            toName: 'Bank',
-            amount: winningBid,
-            note: `Auction Won: ${auction.propertyName}`.slice(0, 100),
-            createdBy: uid,
-            createdAt: serverTimestamp(),
-          });
-
+          const hadWinningBid = Boolean(winnerId && winningBid > 0);
           const ntfId = createSafeId('ntf');
           tx.set(
             doc(db, 'rooms', code, 'notifications', ntfId),
             buildNotificationDoc({
               id: ntfId,
-              category: 'bank_collect',
-              title: 'Property Auction Won',
-              message: `${winnerData.name} won ${auction.propertyName} at auction for ${formatMoneySimple(curr, winningBid)}!`,
-              amount: winningBid,
-              highlight: true,
+              category: 'room',
+              title: 'Auction Ended Unsold',
+              message: hadWinningBid
+                ? `Auction for ${propName} closed unsold because the top bidder could not complete payment.`
+                : `Auction for ${propName} closed without a winning sale.`,
+              highlight: false,
               createdBy: uid,
             })
           );
 
-          const entry: BoardActivityEntry = {
-            id: createSafeId('act'),
-            actorId: winnerId,
-            actorName: String(winnerData.name),
-            summary: `${winnerData.name} won ${auction.propertyName} at auction for ${formatMoneySimple(curr, winningBid)}.`.slice(0, 160),
-            kind: 'config',
-            createdAt: nowMs,
-          };
-
-          tx.update(boardStateRef, {
-            turnPhase: nextTurnPhaseAfterAuction,
-            activeAuction: deleteField(),
-            activityLog: [entry, ...prevLog].slice(0, 25),
+          tx.update(auctionStateRef, {
+            status: 'settled',
             updatedAt: serverTimestamp(),
           });
-          return;
-        }
 
-        const hadWinningBid = Boolean(winnerId && winningBid > 0);
-        const ntfId = createSafeId('ntf');
-        tx.set(
-          doc(db, 'rooms', code, 'notifications', ntfId),
-          buildNotificationDoc({
-            id: ntfId,
-            category: 'room',
-            title: 'Auction Ended Unsold',
-            message: hadWinningBid
-              ? `Auction for ${auction.propertyName} closed unsold because the top bidder could not complete payment.`
-              : `Auction for ${auction.propertyName} closed without a winning sale.`,
-            highlight: false,
-            createdBy: uid,
-          })
-        );
-
-        const entry: BoardActivityEntry = {
-          id: createSafeId('act'),
-          actorId: uid,
-          actorName: auction.startedByName,
-          summary: (hadWinningBid
-            ? `Auction for ${auction.propertyName} ended unsold (payment unavailable).`
-            : `Auction for ${auction.propertyName} ended with no sale.`
-          ).slice(0, 160),
-          kind: 'config',
-          createdAt: nowMs,
-        };
-
-        tx.update(boardStateRef, {
-          turnPhase: nextTurnPhaseAfterAuction,
-          activeAuction: deleteField(),
-          activityLog: [entry, ...prevLog].slice(0, 25),
-          updatedAt: serverTimestamp(),
+          if (bsSnap.exists() && bsSnap.data().turnPhase === 'auction_active') {
+            const prevLog: BoardActivityEntry[] = Array.isArray(bsSnap.data().activityLog)
+              ? bsSnap.data().activityLog
+              : [];
+            const entry: BoardActivityEntry = {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: String(auction.startedByName || 'Banker'),
+              summary: (hadWinningBid
+                ? `Auction for ${propName} ended unsold (payment unavailable).`
+                : `Auction for ${propName} ended with no sale.`
+              ).slice(0, 160),
+              kind: 'config',
+              createdAt: nowMs,
+            };
+            tx.update(boardStateRef, {
+              turnPhase: nextTurnPhaseAfterAuction,
+              activeAuction: deleteField(),
+              activityLog: [entry, ...prevLog].slice(0, 25),
+              updatedAt: serverTimestamp(),
+            });
+          }
         });
-      });
       } catch (err) {
         if (!forceByBanker) {
           const msg = err instanceof Error ? err.message : String(err);
           const isContentionOrSettled =
             msg.includes('aborted') ||
             msg.includes('failed-precondition') ||
-            store.getState().board.gameState?.turnPhase !== 'auction_active';
+            !store.getState().board.activeAuction;
           if (isContentionOrSettled) {
             return;
           }
@@ -6889,13 +7039,15 @@ class FirebaseRoomService {
       const roomRef = doc(db, 'rooms', code);
       const buyerRef = doc(db, 'rooms', code, 'players', uid);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const targetSpaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, buyerSnap, boardSnap, ...citySnaps] = await Promise.all([
+        const [roomSnap, buyerSnap, boardSnap, auctionSnap, ...citySnaps] = await Promise.all([
           tx.get(roomRef),
           tx.get(buyerRef),
           tx.get(boardStateRef),
+          tx.get(auctionStateRef),
           ...citySpaces.map((s) => tx.get(doc(db, 'rooms', code, 'boardSpaces', s.id))),
         ]);
 
@@ -7010,7 +7162,7 @@ class FirebaseRoomService {
         }
         if (cost > 0) {
           this.assertAvailableCashAfterCommittedBid(
-            boardSnap.exists() ? boardSnap.data() : null,
+            auctionSnap.exists() ? (auctionSnap.data() as Record<string, unknown>) : null,
             uid,
             buyerBal,
             cost,
@@ -7384,13 +7536,15 @@ class FirebaseRoomService {
       const roomRef = doc(db, 'rooms', code);
       const ownerRef = doc(db, 'rooms', code, 'players', uid);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
       const spaceRef = doc(db, 'rooms', code, 'boardSpaces', baseSpace.id);
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, ownerSnap, boardSnap, spaceSnap] = await Promise.all([
+        const [roomSnap, ownerSnap, boardSnap, auctionSnap, spaceSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(ownerRef),
           tx.get(boardStateRef),
+          tx.get(auctionStateRef),
           tx.get(spaceRef),
         ]);
         if (!roomSnap.exists() || !ownerSnap.exists() || !spaceSnap.exists()) {
@@ -7458,7 +7612,7 @@ class FirebaseRoomService {
           }
           if (unmortgageCost > 0) {
             this.assertAvailableCashAfterCommittedBid(
-              boardSnap.exists() ? boardSnap.data() : null,
+              auctionSnap.exists() ? (auctionSnap.data() as Record<string, unknown>) : null,
               uid,
               ownerBal,
               unmortgageCost,
@@ -7936,12 +8090,14 @@ class FirebaseRoomService {
       const roomRef = doc(db, 'rooms', code);
       const playerRef = doc(db, 'rooms', code, 'players', uid);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
 
       await runTransaction(db, async (tx) => {
-        const [roomSnap, playerSnap, boardSnap] = await Promise.all([
+        const [roomSnap, playerSnap, boardSnap, auctionSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(playerRef),
           tx.get(boardStateRef),
+          tx.get(auctionStateRef),
         ]);
         if (!roomSnap.exists() || !playerSnap.exists()) {
           throw new GameRuleError('Room or player record not found.');
@@ -7965,7 +8121,7 @@ class FirebaseRoomService {
         }
         if (bailAmount > 0) {
           this.assertAvailableCashAfterCommittedBid(
-            boardSnap.exists() ? boardSnap.data() : null,
+            auctionSnap.exists() ? (auctionSnap.data() as Record<string, unknown>) : null,
             uid,
             playerBal,
             bailAmount,
@@ -8376,6 +8532,7 @@ class FirebaseRoomService {
     const roomRef = doc(db, 'rooms', code);
     const playerRef = doc(db, 'rooms', code, 'players', uid);
     const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+    const auctionStateRef = doc(db, 'rooms', code, 'auctionState', 'current');
 
     try {
       const roomSnap = await getDoc(roomRef);
@@ -8386,9 +8543,10 @@ class FirebaseRoomService {
           : roomData.bankerId === uid;
         if (!isCreatorBanker) {
           await runTransaction(db, async (tx) => {
-            const [snap, boardSnap] = await Promise.all([
+            const [snap, boardSnap, aucSnap] = await Promise.all([
               tx.get(roomRef),
               tx.get(boardStateRef),
+              tx.get(auctionStateRef),
             ]);
             if (!snap.exists()) return;
             const members: string[] = Array.isArray(snap.data().memberUids)
@@ -8416,12 +8574,12 @@ class FirebaseRoomService {
                 if (fallbackOrder.length > 0) {
                   const oldIdx = existingOrder.indexOf(uid);
                   const nextTurnId = fallbackOrder[Math.max(0, oldIdx) % fallbackOrder.length];
-                  const activeAuc = bs.activeAuction as PropertyAuction | undefined;
+                  const aucData = aucSnap.exists() ? aucSnap.data() : null;
                   const keepActiveAuction =
-                    bs.turnPhase === 'auction_active' &&
-                    Boolean(activeAuc) &&
-                    Boolean(activeAuc?.highestBidderId) &&
-                    activeAuc?.highestBidderId !== uid;
+                    aucData?.status === 'active' &&
+                    typeof aucData?.highestBidderId === 'string' &&
+                    Boolean(aucData.highestBidderId) &&
+                    aucData.highestBidderId !== uid;
                   if (keepActiveAuction) {
                     tx.update(boardStateRef, {
                       turnOrder: fallbackOrder,
@@ -8490,6 +8648,8 @@ class FirebaseRoomService {
         'boardState',
         'boardSpaces',
         'boardCards',
+        'diceState',
+        'auctionState',
       ];
       for (const sub of subcollections) {
         const snap = await getDocs(collection(db, 'rooms', code, sub));
