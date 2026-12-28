@@ -189,7 +189,7 @@ export function createBoardRouter() {
     } else if (isBanker || validOrder.includes(uid)) {
       existing.boardEnabled = Boolean(boardEnabled);
       existing.turnOrder = validOrder;
-      if (seq > existing.turnSeq) {
+      if (seq > existing.turnSeq || (isBanker && seq === existing.turnSeq)) {
         existing.turnSeq = seq;
         existing.currentTurnPlayerId = currentTurnPlayerId;
         existing.turnPhase = safePhase;

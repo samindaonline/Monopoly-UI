@@ -145,6 +145,15 @@ export function LobbyView({ user }: LobbyViewProps) {
       return;
     }
 
+    const parsedStartingCash =
+      startingCash.trim() !== '' && Number.isFinite(Number(startingCash))
+        ? Math.max(0, Math.min(1000000, Math.round(Number(startingCash))))
+        : 15000;
+    const parsedPassGo =
+      passGoAmount.trim() !== '' && Number.isFinite(Number(passGoAmount))
+        ? Math.max(0, Math.min(100000, Math.round(Number(passGoAmount))))
+        : 2000;
+
     setSubmitting(true);
     try {
       await roomService.createRoom({
@@ -152,8 +161,8 @@ export function LobbyView({ user }: LobbyViewProps) {
         settings: {
           name: roomName.trim() || `${hostName.trim()}'s Table`,
           currencySymbol,
-          startingCash: Math.max(0, Number(startingCash) || 15000),
-          passGoAmount: Math.max(0, Number(passGoAmount) || 2000),
+          startingCash: parsedStartingCash,
+          passGoAmount: parsedPassGo,
           unlimitedBank,
         },
       });
@@ -405,6 +414,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                               type="number"
                               inputMode="numeric"
                               min={0}
+                              max={1000000}
                               value={startingCash}
                               onChange={(e) => setStartingCash(e.target.value)}
                               className="w-full min-h-[44px] px-3 py-2 text-base font-num font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
@@ -423,6 +433,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                               type="number"
                               inputMode="numeric"
                               min={0}
+                              max={100000}
                               value={passGoAmount}
                               onChange={(e) => setPassGoAmount(e.target.value)}
                               className="w-full min-h-[44px] px-3 py-2 text-base font-num font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"

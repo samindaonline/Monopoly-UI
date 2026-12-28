@@ -506,8 +506,8 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Global Live Auction / Pending Purchase Resume Strip */}
         <AnimatePresence>
-          {(activeAuction && (ui.auctionModalMinimized || ui.activeView !== 'board')) ||
-          (isMyPurchaseDecision && (ui.decisionModalMinimized || ui.activeView !== 'board')) ? (
+          {(activeAuction && ui.auctionModalMinimized) ||
+          (isMyPurchaseDecision && ui.decisionModalMinimized) ? (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}

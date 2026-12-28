@@ -1172,11 +1172,17 @@ class FirebaseRoomService {
       throw new GameRuleError('Enter your name to open a room as Banker.');
     }
 
-    let code = generateRoomCode();
-    for (let i = 0; i < 6; i += 1) {
-      const existing = await getDoc(doc(db, 'rooms', code));
-      if (!existing.exists()) break;
-      code = generateRoomCode();
+    let code = '';
+    for (let i = 0; i < 8; i += 1) {
+      const candidate = generateRoomCode();
+      const existing = await getDoc(doc(db, 'rooms', candidate));
+      if (!existing.exists()) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) {
+      throw new GameRuleError('Could not allocate a unique room code. Please try again.');
     }
 
     const startingCash = Math.max(0, Math.min(1000000, Math.round(params.settings.startingCash ?? 15000)));
@@ -1184,7 +1190,7 @@ class FirebaseRoomService {
     const jailBailFine = getJailBailFine(params.settings);
     const settings: RoomSettings = {
       name: (params.settings.name?.trim() || `${trimmedName}'s Table`).slice(0, 40),
-      currencySymbol: (params.settings.currencySymbol || 'LKR').slice(0, 4),
+      currencySymbol: (params.settings.currencySymbol?.trim() || 'LKR').slice(0, 4),
       startingCash,
       passGoAmount,
       jailBailFine,
@@ -4228,7 +4234,8 @@ class FirebaseRoomService {
           const currentOrder: string[] = Array.isArray(bs.turnOrder)
             ? bs.turnOrder.map((v: unknown) => String(v))
             : [];
-          const mergedOrder = [...currentOrder];
+          const activeIdSet = new Set(safeOrder);
+          const mergedOrder = currentOrder.filter((pid) => activeIdSet.has(pid));
           for (const pid of safeOrder) {
             if (!mergedOrder.includes(pid) && mergedOrder.length < 16) {
               mergedOrder.push(pid);
@@ -5715,6 +5722,8 @@ class FirebaseRoomService {
         throw new GameRuleError('Selected space cannot be auctioned.');
       }
 
+      await this.syncServerClock(false);
+
       const roomRef = doc(db, 'rooms', code);
       const playerRef = doc(db, 'rooms', code, 'players', uid);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
@@ -5897,6 +5906,26 @@ class FirebaseRoomService {
         );
         const nowMs = this.getSyncedNowMs();
 
+        const existingBsData = bsSnap.exists() ? bsSnap.data() : null;
+        const existingBsPhase = existingBsData
+          ? (existingBsData.turnPhase as TurnPhase | undefined)
+          : undefined;
+        const landedIdx =
+          existingBsData?.lastRoll &&
+          typeof existingBsData.lastRoll === 'object' &&
+          'landedSpaceIndex' in (existingBsData.lastRoll as Record<string, unknown>)
+            ? Number((existingBsData.lastRoll as Record<string, unknown>).landedSpaceIndex)
+            : -1;
+        const returnPhase: Exclude<TurnPhase, 'auction_active'> =
+          existingBsPhase === 'awaiting_purchase_decision' && landedIdx === baseSpace.index
+            ? 'ready_to_end'
+            : existingBsPhase === 'awaiting_roll' ||
+                existingBsPhase === 'awaiting_card' ||
+                existingBsPhase === 'awaiting_purchase_decision' ||
+                existingBsPhase === 'ready_to_end'
+              ? existingBsPhase
+              : 'ready_to_end';
+
         const auction: PropertyAuction = {
           auctionId: createSafeId('auc'),
           spaceIndex: baseSpace.index,
@@ -5915,6 +5944,7 @@ class FirebaseRoomService {
           bidCount: 0,
           passedPlayerIds: [],
           lastBidAt: nowMs,
+          returnPhase,
         };
 
         const entry: BoardActivityEntry = {
@@ -6011,6 +6041,9 @@ class FirebaseRoomService {
         if (auction.highestBidderId === uid) {
           throw new GameRuleError('You already hold the highest bid.');
         }
+        if (Array.isArray(auction.passedPlayerIds) && auction.passedPlayerIds.includes(uid)) {
+          throw new GameRuleError('You already passed on this auction.');
+        }
 
         const minRequired =
           Number(auction.currentBid) > 0
@@ -6074,9 +6107,16 @@ class FirebaseRoomService {
   public async passPropertyAuction(): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const state = store.getState();
-      const activePlayers = state.room.players.filter((p) => !p.isBankrupt).map((p) => p.id);
       const currentAuction = state.board.gameState?.activeAuction;
       if (!currentAuction) return;
+
+      const freshPlayersSnap = await getDocs(
+        query(collection(db, 'rooms', code, 'players'), limit(16))
+      );
+      const activePlayers = freshPlayersSnap.docs
+        .filter((d) => !d.data().isBankrupt)
+        .map((d) => String(d.data().id || d.id))
+        .filter(Boolean);
 
       const baseSpace = MONOPOLY_GLOBAL_SPACES[currentAuction.spaceIndex];
       const roomRef = doc(db, 'rooms', code);
@@ -6097,7 +6137,15 @@ class FirebaseRoomService {
         const bsData = bsSnap.data();
         if (bsData.turnPhase !== 'auction_active' || !bsData.activeAuction) return;
 
+        const playerData = playerSnap.data();
+        if (playerData.isBankrupt) {
+          throw new GameRuleError('Bankrupt players cannot participate in auctions.');
+        }
+
         const auction = bsData.activeAuction as PropertyAuction;
+        if (this.getSyncedNowMs() > Number(auction.endsAt)) {
+          throw new GameRuleError('Time expired for this auction.');
+        }
         if (auction.highestBidderId === uid) {
           throw new GameRuleError('You currently hold the highest bid and cannot pass.');
         }
@@ -6126,11 +6174,17 @@ class FirebaseRoomService {
         );
         const allPlayersPassed = remainingActiveOtherBidders.length === 0;
 
-        const playerData = playerSnap.data();
         const nowMs = this.getSyncedNowMs();
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
+        const nextTurnPhaseAfterAuction: Exclude<TurnPhase, 'auction_active'> =
+          auction.returnPhase === 'awaiting_roll' ||
+          auction.returnPhase === 'awaiting_card' ||
+          auction.returnPhase === 'awaiting_purchase_decision' ||
+          auction.returnPhase === 'ready_to_end'
+            ? auction.returnPhase
+            : 'ready_to_end';
 
         if (!allPlayersPassed) {
           const entry: BoardActivityEntry = {
@@ -6251,7 +6305,7 @@ class FirebaseRoomService {
             };
 
             tx.update(boardStateRef, {
-              turnPhase: 'ready_to_end',
+              turnPhase: nextTurnPhaseAfterAuction,
               activeAuction: deleteField(),
               activityLog: [entry, ...prevLog].slice(0, 25),
               updatedAt: serverTimestamp(),
@@ -6260,7 +6314,8 @@ class FirebaseRoomService {
           }
         }
 
-        // No bids placed and everyone passed
+        // No bids placed or highest bidder could not complete purchase
+        const hadWinningBid = Boolean(winnerId && winningBid > 0);
         const ntfId = createSafeId('ntf');
         tx.set(
           doc(db, 'rooms', code, 'notifications', ntfId),
@@ -6268,7 +6323,9 @@ class FirebaseRoomService {
             id: ntfId,
             category: 'room',
             title: 'Auction Ended Unsold',
-            message: `No bids were placed for ${auction.propertyName}. It remains in the Bank stack.`,
+            message: hadWinningBid
+              ? `Auction for ${auction.propertyName} closed unsold because the top bidder could not complete payment.`
+              : `No bids were placed for ${auction.propertyName}. It remains in the Bank stack.`,
             highlight: false,
             createdBy: uid,
           })
@@ -6278,13 +6335,16 @@ class FirebaseRoomService {
           id: createSafeId('act'),
           actorId: uid,
           actorName: String(playerData.name),
-          summary: `Auction for ${auction.propertyName} ended with no bids.`.slice(0, 160),
+          summary: (hadWinningBid
+            ? `Auction for ${auction.propertyName} ended unsold (payment unavailable).`
+            : `Auction for ${auction.propertyName} ended with no bids.`
+          ).slice(0, 160),
           kind: 'config',
           createdAt: nowMs,
         };
 
         tx.update(boardStateRef, {
-          turnPhase: 'ready_to_end',
+          turnPhase: nextTurnPhaseAfterAuction,
           activeAuction: deleteField(),
           activityLog: [entry, ...prevLog].slice(0, 25),
           updatedAt: serverTimestamp(),
@@ -6360,6 +6420,13 @@ class FirebaseRoomService {
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
+        const nextTurnPhaseAfterAuction: Exclude<TurnPhase, 'auction_active'> =
+          auction.returnPhase === 'awaiting_roll' ||
+          auction.returnPhase === 'awaiting_card' ||
+          auction.returnPhase === 'awaiting_purchase_decision' ||
+          auction.returnPhase === 'ready_to_end'
+            ? auction.returnPhase
+            : 'ready_to_end';
 
         const spaceData = spaceSnap && spaceSnap.exists() ? spaceSnap.data() : null;
         const spaceStillUnowned =
@@ -6461,7 +6528,7 @@ class FirebaseRoomService {
           };
 
           tx.update(boardStateRef, {
-            turnPhase: 'ready_to_end',
+            turnPhase: nextTurnPhaseAfterAuction,
             activeAuction: deleteField(),
             activityLog: [entry, ...prevLog].slice(0, 25),
             updatedAt: serverTimestamp(),
@@ -6469,6 +6536,7 @@ class FirebaseRoomService {
           return;
         }
 
+        const hadWinningBid = Boolean(winnerId && winningBid > 0);
         const ntfId = createSafeId('ntf');
         tx.set(
           doc(db, 'rooms', code, 'notifications', ntfId),
@@ -6476,7 +6544,9 @@ class FirebaseRoomService {
             id: ntfId,
             category: 'room',
             title: 'Auction Ended Unsold',
-            message: `Auction for ${auction.propertyName} closed without a winning sale.`,
+            message: hadWinningBid
+              ? `Auction for ${auction.propertyName} closed unsold because the top bidder could not complete payment.`
+              : `Auction for ${auction.propertyName} closed without a winning sale.`,
             highlight: false,
             createdBy: uid,
           })
@@ -6486,13 +6556,16 @@ class FirebaseRoomService {
           id: createSafeId('act'),
           actorId: uid,
           actorName: auction.startedByName,
-          summary: `Auction for ${auction.propertyName} ended with no sale.`.slice(0, 160),
+          summary: (hadWinningBid
+            ? `Auction for ${auction.propertyName} ended unsold (payment unavailable).`
+            : `Auction for ${auction.propertyName} ended with no sale.`
+          ).slice(0, 160),
           kind: 'config',
           createdAt: nowMs,
         };
 
         tx.update(boardStateRef, {
-          turnPhase: 'ready_to_end',
+          turnPhase: nextTurnPhaseAfterAuction,
           activeAuction: deleteField(),
           activityLog: [entry, ...prevLog].slice(0, 25),
           updatedAt: serverTimestamp(),
@@ -8321,15 +8394,29 @@ class FirebaseRoomService {
                 if (fallbackOrder.length > 0) {
                   const oldIdx = existingOrder.indexOf(uid);
                   const nextTurnId = fallbackOrder[Math.max(0, oldIdx) % fallbackOrder.length];
-                  tx.update(boardStateRef, {
-                    turnOrder: fallbackOrder,
-                    currentTurnPlayerId: nextTurnId,
-                    turnPhase: 'awaiting_roll',
-                    turnSeq: Number(bs.turnSeq ?? 1) + 1,
-                    activeCard: deleteField(),
-                    activeAuction: deleteField(),
-                    updatedAt: serverTimestamp(),
-                  });
+                  const keepActiveAuction =
+                    bs.turnPhase === 'auction_active' &&
+                    Boolean(bs.activeAuction) &&
+                    Boolean((bs.activeAuction as PropertyAuction).highestBidderId);
+                  if (keepActiveAuction) {
+                    tx.update(boardStateRef, {
+                      turnOrder: fallbackOrder,
+                      currentTurnPlayerId: nextTurnId,
+                      turnSeq: Number(bs.turnSeq ?? 1) + 1,
+                      activeCard: deleteField(),
+                      updatedAt: serverTimestamp(),
+                    });
+                  } else {
+                    tx.update(boardStateRef, {
+                      turnOrder: fallbackOrder,
+                      currentTurnPlayerId: nextTurnId,
+                      turnPhase: 'awaiting_roll',
+                      turnSeq: Number(bs.turnSeq ?? 1) + 1,
+                      activeCard: deleteField(),
+                      activeAuction: deleteField(),
+                      updatedAt: serverTimestamp(),
+                    });
+                  }
                 }
               } else if (existingOrder.includes(uid) && filteredOrder.length > 0) {
                 tx.update(boardStateRef, {

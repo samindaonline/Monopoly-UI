@@ -134,7 +134,7 @@ export function PropertyAuctionModal() {
     }
 
     if (!currId && prevAuctionIdRef.current) {
-      if (prevHadWinnerRef.current && turnPhase === 'ready_to_end') {
+      if (prevHadWinnerRef.current) {
         playAuctionWon();
       }
       prevAuctionIdRef.current = null;
@@ -187,30 +187,51 @@ export function PropertyAuctionModal() {
     ? Math.max(0, activeAuction.endsAt - nowMs)
     : 0;
 
-  // Staggered automatic settlement when timer reaches 0
-  const autoSettledAuctionRef = useRef<string | null>(null);
+  // Staggered automatic settlement when timer reaches 0 (retries safely on clock drift)
+  const autoSettleAttemptRef = useRef<{ auctionId: string; attempts: number } | null>(null);
   useEffect(() => {
     if (!activeAuction || turnPhase !== 'auction_active') {
-      autoSettledAuctionRef.current = null;
+      autoSettleAttemptRef.current = null;
       return;
     }
-    if (remainingMs > 0) return;
-    if (autoSettledAuctionRef.current === activeAuction.auctionId) return;
+    if (remainingMs > 0) {
+      if (autoSettleAttemptRef.current?.auctionId === activeAuction.auctionId) {
+        autoSettleAttemptRef.current = null;
+      }
+      return;
+    }
+
+    const currentAttempt =
+      autoSettleAttemptRef.current?.auctionId === activeAuction.auctionId
+        ? autoSettleAttemptRef.current.attempts
+        : 0;
+    if (currentAttempt >= 4) return;
 
     const isPrimarySettler =
       (activeAuction.highestBidderId &&
         activeAuction.highestBidderId === currentPlayerId) ||
       (!activeAuction.highestBidderId &&
         activeAuction.startedById === currentPlayerId);
-    const delayMs = isPrimarySettler ? 60 : isBanker ? 900 : 2100;
+    const baseDelayMs = isPrimarySettler ? 120 : isBanker ? 900 : 2100;
+    const delayMs = currentAttempt === 0 ? baseDelayMs : 1500 + currentAttempt * 500;
 
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      if (autoSettledAuctionRef.current === activeAuction.auctionId) return;
-      autoSettledAuctionRef.current = activeAuction.auctionId;
-      void roomService.finalizePropertyAuction(activeAuction.auctionId, false).catch(() => {});
+      if (cancelled) return;
+      autoSettleAttemptRef.current = {
+        auctionId: activeAuction.auctionId,
+        attempts: currentAttempt + 1,
+      };
+      void roomService.syncServerClock(true).finally(() => {
+        if (cancelled) return;
+        void roomService.finalizePropertyAuction(activeAuction.auctionId, false).catch(() => {});
+      });
     }, delayMs);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [
     activeAuction,
     turnPhase,

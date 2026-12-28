@@ -21,10 +21,31 @@ async function bootstrap() {
   const server = http.createServer(app);
 
   if (!IS_PROD) {
+    const hmrDisabled =
+      process.env.DISABLE_HMR === 'true' ||
+      Boolean(process.env.APP_URL?.includes('run.app'));
+
+    const disableHmrClientConnectPlugin = {
+      name: 'disable-hmr-client-connect',
+      enforce: 'post' as const,
+      transform(code: string, id: string) {
+        if (!id.includes('vite/dist/client/client.mjs')) return null;
+        if (!code.includes('transport.connect(createHMRHandler(handleMessage));')) {
+          return null;
+        }
+        return code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR WebSocket connection disabled in this environment */'
+        );
+      },
+    };
+
     const vite = await createViteServer({
+      plugins: hmrDisabled ? [disableHmrClientConnectPlugin] : [],
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true' ? { server } : false,
+        hmr: hmrDisabled ? false : true,
+        ws: hmrDisabled ? false : { server },
       },
       appType: 'spa',
     });

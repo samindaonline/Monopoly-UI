@@ -393,6 +393,7 @@ export interface PropertyAuction {
   bidCount: number;
   passedPlayerIds: string[];
   lastBidAt?: number;
+  returnPhase?: Exclude<TurnPhase, 'auction_active'>;
 }
 
 export interface DrawnCardState {
