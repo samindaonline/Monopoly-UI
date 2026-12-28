@@ -2214,16 +2214,27 @@ class FirebaseRoomService {
               const nextTurnId = wasActiveTurn
                 ? fallbackOrder[Math.max(0, removedIdx) % fallbackOrder.length]
                 : String(bs.currentTurnPlayerId || fallbackOrder[0]);
+              const activeAuc = bs.activeAuction as PropertyAuction | undefined;
+              const keepActiveAuction =
+                bs.turnPhase === 'auction_active' &&
+                Boolean(activeAuc) &&
+                Boolean(activeAuc?.highestBidderId) &&
+                activeAuc?.highestBidderId !== targetData.id;
               tx.update(boardStateRef, {
                 turnOrder: fallbackOrder,
                 currentTurnPlayerId: nextTurnId,
                 ...(wasActiveTurn
-                  ? {
-                      turnPhase: 'awaiting_roll',
-                      turnSeq: Number(bs.turnSeq ?? 1) + 1,
-                      activeCard: deleteField(),
-                      activeAuction: deleteField(),
-                    }
+                  ? keepActiveAuction
+                    ? {
+                        turnSeq: Number(bs.turnSeq ?? 1) + 1,
+                        activeCard: deleteField(),
+                      }
+                    : {
+                        turnPhase: 'awaiting_roll',
+                        turnSeq: Number(bs.turnSeq ?? 1) + 1,
+                        activeCard: deleteField(),
+                        activeAuction: deleteField(),
+                      }
                   : {}),
                 updatedAt: serverTimestamp(),
               });
@@ -5765,30 +5776,30 @@ class FirebaseRoomService {
         if (!resolved) throw new GameRuleError('Title Deed details not found.');
 
         const playerData = playerSnap.data();
-        const price = Math.max(0, Math.round(resolved.purchasePrice));
+        const price = Math.max(0, Math.min(10000000, Math.round(resolved.purchasePrice)));
         const minIncrement = price >= 500 ? 50 : 10;
         const startingBid = price >= 500 ? 50 : 10;
         const durationMs = Math.max(10000, Math.min(120000, Math.round(durationSeconds * 1000)));
-        const nowMs = this.getSyncedNowMs();
+        const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
+        const safeActorName = (String(playerData.name || 'Player').trim() || 'Player').slice(0, 40);
 
-        const auction: PropertyAuction = {
+        const auction: Record<string, unknown> = {
           auctionId: createSafeId('auc'),
           spaceIndex: baseSpace.index,
-          propertyName: resolved.propertyName.slice(0, 48),
+          propertyName: (resolved.propertyName.trim() || baseSpace.name).slice(0, 48),
           purchasePrice: price,
           startingBid,
           minIncrement,
           currentBid: 0,
-          highestBidderId: null,
-          highestBidderName: null,
           startedById: uid,
-          startedByName: String(playerData.name).slice(0, 40),
+          startedByName: safeActorName,
           startedAt: nowMs,
           endsAt: nowMs + durationMs,
           durationMs,
           bidCount: 0,
           passedPlayerIds: [],
           lastBidAt: nowMs,
+          returnPhase: 'ready_to_end',
         };
 
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
@@ -5797,8 +5808,8 @@ class FirebaseRoomService {
         const entry: BoardActivityEntry = {
           id: createSafeId('act'),
           actorId: uid,
-          actorName: String(playerData.name),
-          summary: `${playerData.name} declined ${auction.propertyName} — live auction started (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
+          actorName: safeActorName,
+          summary: `${safeActorName} declined ${String(auction.propertyName)} — live auction started (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
           kind: 'config',
           createdAt: nowMs,
         };
@@ -5888,7 +5899,7 @@ class FirebaseRoomService {
         }
 
         const playerData = playerSnap.data();
-        const price = Math.max(0, Math.round(resolved.purchasePrice));
+        const price = Math.max(0, Math.min(10000000, Math.round(resolved.purchasePrice)));
         const minIncrement = price >= 500 ? 50 : 10;
         const requestedStart =
           params.startingBid !== undefined && Number.isFinite(Number(params.startingBid))
@@ -5904,7 +5915,9 @@ class FirebaseRoomService {
           10000,
           Math.min(120000, Math.round((params.durationSeconds ?? 25) * 1000))
         );
-        const nowMs = this.getSyncedNowMs();
+        const nowMs = Math.max(0, Math.round(this.getSyncedNowMs()));
+        const safeActorName = (String(playerData.name || 'Banker').trim() || 'Banker').slice(0, 40);
+        const safePropName = (resolved.propertyName.trim() || baseSpace.name).slice(0, 48);
 
         const existingBsData = bsSnap.exists() ? bsSnap.data() : null;
         const existingBsPhase = existingBsData
@@ -5926,18 +5939,16 @@ class FirebaseRoomService {
               ? existingBsPhase
               : 'ready_to_end';
 
-        const auction: PropertyAuction = {
+        const auction: Record<string, unknown> = {
           auctionId: createSafeId('auc'),
           spaceIndex: baseSpace.index,
-          propertyName: resolved.propertyName.slice(0, 48),
+          propertyName: safePropName,
           purchasePrice: price,
           startingBid,
           minIncrement,
           currentBid: 0,
-          highestBidderId: null,
-          highestBidderName: null,
           startedById: uid,
-          startedByName: String(playerData.name).slice(0, 40),
+          startedByName: safeActorName,
           startedAt: nowMs,
           endsAt: nowMs + durationMs,
           durationMs,
@@ -5950,8 +5961,8 @@ class FirebaseRoomService {
         const entry: BoardActivityEntry = {
           id: createSafeId('act'),
           actorId: uid,
-          actorName: String(playerData.name),
-          summary: `${playerData.name} opened a live bank auction for ${auction.propertyName} (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
+          actorName: safeActorName,
+          summary: `${safeActorName} opened a live bank auction for ${safePropName} (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
           kind: 'config',
           createdAt: nowMs,
         };
@@ -5963,7 +5974,7 @@ class FirebaseRoomService {
             id: ntfId,
             category: 'room',
             title: 'Bank Auction Started',
-            message: `${playerData.name} opened bidding for ${auction.propertyName} (${Math.round(durationMs / 1000)}s)!`,
+            message: `${safeActorName} opened bidding for ${safePropName} (${Math.round(durationMs / 1000)}s)!`,
             highlight: true,
             createdBy: uid,
           })
@@ -6002,9 +6013,11 @@ class FirebaseRoomService {
   public async placeAuctionBid(bidAmount: number): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const cleanBid = Math.round(Number(bidAmount) || 0);
-      if (cleanBid <= 0) {
+      if (cleanBid <= 0 || cleanBid > 100000000) {
         throw new GameRuleError('Enter a valid bid amount.');
       }
+
+      await this.syncServerClock(false);
 
       const roomRef = doc(db, 'rooms', code);
       const playerRef = doc(db, 'rooms', code, 'players', uid);
@@ -6110,6 +6123,8 @@ class FirebaseRoomService {
       const currentAuction = state.board.gameState?.activeAuction;
       if (!currentAuction) return;
 
+      await this.syncServerClock(false);
+
       const freshPlayersSnap = await getDocs(
         query(collection(db, 'rooms', code, 'players'), limit(16))
       );
@@ -6153,9 +6168,10 @@ class FirebaseRoomService {
         const prevPassed = Array.isArray(auction.passedPlayerIds)
           ? auction.passedPlayerIds
           : [];
-        const nextPassed = prevPassed.includes(uid)
-          ? prevPassed
-          : [...prevPassed, uid].slice(0, 16);
+        if (prevPassed.includes(uid)) {
+          return;
+        }
+        const nextPassed = [...prevPassed, uid].slice(0, 16);
 
         const roomData = roomSnap.data();
         const freshMembers: string[] = Array.isArray(roomData.memberUids)
@@ -6209,7 +6225,10 @@ class FirebaseRoomService {
         // All competing players passed — settle immediately!
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
-        const winnerId = auction.highestBidderId;
+        const winnerId =
+          typeof auction.highestBidderId === 'string' && auction.highestBidderId
+            ? auction.highestBidderId
+            : null;
         const winningBid = Number(auction.currentBid ?? 0);
 
         if (winnerId && winningBid > 0 && baseSpace && spaceRef) {
@@ -6406,7 +6425,10 @@ class FirebaseRoomService {
               ? doc(db, 'rooms', code, 'boardSpaces', baseSpace.id)
               : null;
 
-        const winnerId = auction.highestBidderId;
+        const winnerId =
+          typeof auction.highestBidderId === 'string' && auction.highestBidderId
+            ? auction.highestBidderId
+            : null;
         const winningBid = Number(auction.currentBid ?? 0);
         const winnerRef = winnerId ? doc(db, 'rooms', code, 'players', winnerId) : null;
 
@@ -8394,10 +8416,12 @@ class FirebaseRoomService {
                 if (fallbackOrder.length > 0) {
                   const oldIdx = existingOrder.indexOf(uid);
                   const nextTurnId = fallbackOrder[Math.max(0, oldIdx) % fallbackOrder.length];
+                  const activeAuc = bs.activeAuction as PropertyAuction | undefined;
                   const keepActiveAuction =
                     bs.turnPhase === 'auction_active' &&
-                    Boolean(bs.activeAuction) &&
-                    Boolean((bs.activeAuction as PropertyAuction).highestBidderId);
+                    Boolean(activeAuc) &&
+                    Boolean(activeAuc?.highestBidderId) &&
+                    activeAuc?.highestBidderId !== uid;
                   if (keepActiveAuction) {
                     tx.update(boardStateRef, {
                       turnOrder: fallbackOrder,

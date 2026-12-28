@@ -1380,6 +1380,12 @@ export function BankDeedStack() {
                   </p>
                 </div>
 
+                {hasActiveAuction && (
+                  <p className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                    Another live auction is currently running. Wait for it to finish before opening a new one.
+                  </p>
+                )}
+
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
                   <button
                     type="button"
@@ -1392,7 +1398,12 @@ export function BankDeedStack() {
                   <motion.button
                     whileTap={{ scale: 0.97 }}
                     type="submit"
-                    disabled={startingAuction || hasActiveAuction}
+                    disabled={
+                      startingAuction ||
+                      hasActiveAuction ||
+                      !Number.isFinite(Number(auctionStartingBid)) ||
+                      Math.round(Number(auctionStartingBid)) < 1
+                    }
                     className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Gavel size={15} />

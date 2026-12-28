@@ -843,10 +843,19 @@ service cloud.firestore {
               isRoomMember(roomCode)
               && existing().turnPhase == 'auction_active'
               && ('activeAuction' in existing())
-              && incoming().turnPhase == (
-                ('returnPhase' in existing().activeAuction && existing().activeAuction.returnPhase in ['awaiting_roll', 'awaiting_card', 'awaiting_purchase_decision', 'ready_to_end'])
-                  ? existing().activeAuction.returnPhase
-                  : 'ready_to_end'
+              && (
+                (
+                  ('returnPhase' in existing().activeAuction)
+                  && existing().activeAuction.returnPhase in ['awaiting_roll', 'awaiting_card', 'awaiting_purchase_decision', 'ready_to_end']
+                  && incoming().turnPhase == existing().activeAuction.returnPhase
+                )
+                || (
+                  (
+                    !('returnPhase' in existing().activeAuction)
+                    || !(existing().activeAuction.returnPhase in ['awaiting_roll', 'awaiting_card', 'awaiting_purchase_decision', 'ready_to_end'])
+                  )
+                  && incoming().turnPhase == 'ready_to_end'
+                )
               )
               && !('activeAuction' in incoming())
               && incoming().diff(existing()).affectedKeys().hasOnly(['turnPhase', 'activeAuction', 'activityLog', 'updatedAt'])
@@ -912,11 +921,20 @@ service cloud.firestore {
             && ('highestBidderId' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction)
             && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.highestBidderId is string
             && incoming().ownerId == get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.highestBidderId
-            && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == (
-              ('returnPhase' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction
-                && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.returnPhase in ['awaiting_roll', 'awaiting_card', 'awaiting_purchase_decision', 'ready_to_end'])
-                ? get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.returnPhase
-                : 'ready_to_end'
+            && (
+              (
+                ('returnPhase' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction)
+                && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.returnPhase in ['awaiting_roll', 'awaiting_card', 'awaiting_purchase_decision', 'ready_to_end']
+                && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase
+                   == get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.returnPhase
+              )
+              || (
+                (
+                  !('returnPhase' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction)
+                  || !(get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.activeAuction.returnPhase in ['awaiting_roll', 'awaiting_card', 'awaiting_purchase_decision', 'ready_to_end'])
+                )
+                && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.turnPhase == 'ready_to_end'
+              )
             )
             && !('activeAuction' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
             && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId)).data.balance
