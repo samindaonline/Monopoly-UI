@@ -923,6 +923,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Go back 3 spaces.',
     category: 'move',
     actionSummary: 'Move back 3 spaces',
+    actionType: 'move_relative',
+    params: { steps: -3, passGoBonus: false },
     isPlaceholder: false,
   },
   {
@@ -932,6 +934,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Speeding fine — pay 200.',
     category: 'cash',
     actionSummary: 'Pay 200 to Bank',
+    actionType: 'pay_to_bank',
+    params: { amount: 200 },
     isPlaceholder: false,
   },
   {
@@ -940,7 +944,9 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     title: 'Advance to GO',
     description: 'Advance to GO. Collect 2,000.',
     category: 'move',
-    actionSummary: 'Move to GO & collect 2,000',
+    actionSummary: 'Move to GO (+Pass GO bonus)',
+    actionType: 'move_to_tile',
+    params: { targetTileId: 'space_00_go', passGoBonus: true },
     isPlaceholder: false,
   },
   {
@@ -950,6 +956,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Bank pays you dividend of 500.',
     category: 'cash',
     actionSummary: 'Collect 500 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 500 },
     isPlaceholder: false,
   },
   {
@@ -959,6 +967,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Take a trip to Hong Kong Airport. If you pass GO, collect 2,000.',
     category: 'move',
     actionSummary: 'Move to Hong Kong Airport (+2,000 if passing GO)',
+    actionType: 'move_to_tile',
+    params: { targetTileId: 'space_25_hong_kong_airport', passGoBonus: true },
     isPlaceholder: false,
   },
   {
@@ -968,6 +978,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Go to Jail. Go directly to Jail. Do not pass GO, do not collect 2,000.',
     category: 'jail',
     actionSummary: 'Move directly to Jail (no Pass GO)',
+    actionType: 'go_to_jail',
+    params: { passGoBonus: false },
     isPlaceholder: false,
   },
   {
@@ -977,6 +989,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Make general repairs on all your properties: pay 250 per house and 1,000 per hotel.',
     category: 'cash',
     actionSummary: 'Pay 250 per house & 1,000 per hotel',
+    actionType: 'repairs',
+    params: { houseCost: 250, hotelCost: 1000 },
     isPlaceholder: false,
   },
   {
@@ -986,6 +1000,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Pay donation to charity of 150.',
     category: 'cash',
     actionSummary: 'Pay 150 to Bank',
+    actionType: 'pay_to_bank',
+    params: { amount: 150 },
     isPlaceholder: false,
   },
   {
@@ -995,6 +1011,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Your building loan matures. Collect 1,500.',
     category: 'cash',
     actionSummary: 'Collect 1,500 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 1500 },
     isPlaceholder: false,
   },
   {
@@ -1004,6 +1022,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'You have been elected Chairman of the Board. Pay each player 500.',
     category: 'cash',
     actionSummary: 'Pay 500 to every other player',
+    actionType: 'pay_all_players',
+    params: { amount: 500 },
     isPlaceholder: false,
   },
   {
@@ -1013,6 +1033,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Advance to Djakarta. If you pass GO, collect 2,000.',
     category: 'move',
     actionSummary: 'Move to Djakarta (+2,000 if passing GO)',
+    actionType: 'move_to_tile',
+    params: { targetTileId: 'space_11_djakarta', passGoBonus: true },
     isPlaceholder: false,
   },
   {
@@ -1022,6 +1044,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Advance to Rio de Janeiro.',
     category: 'move',
     actionSummary: 'Move to Rio de Janeiro',
+    actionType: 'move_to_tile',
+    params: { targetTileId: 'space_39_rio_de_janeiro', passGoBonus: false },
     isPlaceholder: false,
   },
   {
@@ -1031,7 +1055,9 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description:
       'Advance to the nearest Airport. If unowned, you may buy it from the Bank. If owned, pay owner twice the rental to which they are otherwise entitled.',
     category: 'move',
-    actionSummary: 'Move to nearest Airport (2× rent if owned)',
+    actionSummary: 'Move to Nearest Airport (2× rent if owned)',
+    actionType: 'move_to_tile',
+    params: { targetTileId: 'nearest_airport', passGoBonus: true },
     isPlaceholder: false,
   },
   {
@@ -1041,7 +1067,9 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description:
       'Advance to the nearest Utility. If unowned, you may buy it from the Bank. If owned, throw the dice and pay owner a total 100 times the amount thrown.',
     category: 'move',
-    actionSummary: 'Move to nearest Utility (100× dice roll if owned)',
+    actionSummary: 'Move to Nearest Utility (100× dice if owned)',
+    actionType: 'move_to_tile',
+    params: { targetTileId: 'nearest_utility', passGoBonus: true },
     isPlaceholder: false,
   },
   {
@@ -1051,6 +1079,8 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     description: 'Advance to Paris. If you pass GO, collect 2,000.',
     category: 'move',
     actionSummary: 'Move to Paris (+2,000 if passing GO)',
+    actionType: 'move_to_tile',
+    params: { targetTileId: 'space_24_paris', passGoBonus: true },
     isPlaceholder: false,
   },
   {
@@ -1059,7 +1089,9 @@ export const DEFAULT_CHANCE_CARDS: BoardCard[] = [
     title: 'Get Out of Jail Free',
     description: 'Get Out of Jail Free. This card may be kept until needed.',
     category: 'jail',
-    actionSummary: 'Keep until needed (or trade)',
+    actionSummary: 'Keep a Get Out of Jail Free card',
+    actionType: 'get_out_of_jail_free',
+    params: {},
     isPlaceholder: false,
   },
 ];
@@ -1072,6 +1104,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'You have won second prize in a beauty contest. Collect 100.',
     category: 'cash',
     actionSummary: 'Collect 100 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 100 },
     isPlaceholder: false,
   },
   {
@@ -1081,6 +1115,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'You inherit 1,000.',
     category: 'cash',
     actionSummary: 'Collect 1,000 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 1000 },
     isPlaceholder: false,
   },
   {
@@ -1089,7 +1125,9 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     title: 'Get Out of Jail Free',
     description: 'Get Out of Jail Free. Keep this card until needed.',
     category: 'jail',
-    actionSummary: 'Keep until needed (or trade)',
+    actionSummary: 'Keep a Get Out of Jail Free card',
+    actionType: 'get_out_of_jail_free',
+    params: {},
     isPlaceholder: false,
   },
   {
@@ -1099,6 +1137,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Receive 250 consultancy fee.',
     category: 'cash',
     actionSummary: 'Collect 250 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 250 },
     isPlaceholder: false,
   },
   {
@@ -1107,7 +1147,9 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     title: "It's Your Birthday",
     description: "It's your birthday! Collect 100 from every player.",
     category: 'cash',
-    actionSummary: 'Collect 100 from each player',
+    actionSummary: 'Collect 100 from every other player',
+    actionType: 'collect_from_all_players',
+    params: { amount: 100 },
     isPlaceholder: false,
   },
   {
@@ -1117,6 +1159,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Pay school fee of 500.',
     category: 'cash',
     actionSummary: 'Pay 500 to Bank',
+    actionType: 'pay_to_bank',
+    params: { amount: 500 },
     isPlaceholder: false,
   },
   {
@@ -1126,6 +1170,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Income tax refunded. Collect 2,000.',
     category: 'cash',
     actionSummary: 'Collect 2,000 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 2000 },
     isPlaceholder: false,
   },
   {
@@ -1134,7 +1180,9 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     title: 'Advance to GO',
     description: 'Advance to GO. Collect 2,000.',
     category: 'move',
-    actionSummary: 'Move to GO & collect 2,000',
+    actionSummary: 'Move to GO (+Pass GO bonus)',
+    actionType: 'move_to_tile',
+    params: { targetTileId: 'space_00_go', passGoBonus: true },
     isPlaceholder: false,
   },
   {
@@ -1144,6 +1192,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Bank error in your favor. Collect 2,000.',
     category: 'cash',
     actionSummary: 'Collect 2,000 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 2000 },
     isPlaceholder: false,
   },
   {
@@ -1153,6 +1203,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Go to Jail. Do not pass GO, do not collect 2,000.',
     category: 'jail',
     actionSummary: 'Move directly to Jail (no Pass GO)',
+    actionType: 'go_to_jail',
+    params: { passGoBonus: false },
     isPlaceholder: false,
   },
   {
@@ -1162,6 +1214,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Pay hospital fee of 1,000.',
     category: 'cash',
     actionSummary: 'Pay 1,000 to Bank',
+    actionType: 'pay_to_bank',
+    params: { amount: 1000 },
     isPlaceholder: false,
   },
   {
@@ -1171,6 +1225,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Holiday fund matures. Receive 1,000.',
     category: 'cash',
     actionSummary: 'Collect 1,000 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 1000 },
     isPlaceholder: false,
   },
   {
@@ -1180,6 +1236,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Life insurance matures. Collect 1,000.',
     category: 'cash',
     actionSummary: 'Collect 1,000 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 1000 },
     isPlaceholder: false,
   },
   {
@@ -1189,6 +1247,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'Pay doctor fees of 500.',
     category: 'cash',
     actionSummary: 'Pay 500 to Bank',
+    actionType: 'pay_to_bank',
+    params: { amount: 500 },
     isPlaceholder: false,
   },
   {
@@ -1198,6 +1258,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'From sale of stock you get 500.',
     category: 'cash',
     actionSummary: 'Collect 500 from Bank',
+    actionType: 'collect_from_bank',
+    params: { amount: 500 },
     isPlaceholder: false,
   },
   {
@@ -1207,6 +1269,8 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
     description: 'You are assessed for street repair: pay 400 per house and 1,150 per hotel.',
     category: 'cash',
     actionSummary: 'Pay 400 per house & 1,150 per hotel',
+    actionType: 'repairs',
+    params: { houseCost: 400, hotelCost: 1150 },
     isPlaceholder: false,
   },
 ];
@@ -1235,6 +1299,10 @@ export function resolveSpaceDeed(
     ownerId: override?.ownerId ?? null,
     ownerName: override?.ownerName ?? null,
     ownershipStatus: override?.ownershipStatus ?? 'unowned',
+    mortgageRoundsRemaining:
+      override?.mortgageRoundsRemaining !== undefined ? override.mortgageRoundsRemaining : null,
+    mortgagedAtRound:
+      override?.mortgagedAtRound !== undefined ? override.mortgagedAtRound : null,
     houses: override?.hasHotel
       ? 0
       : Math.max(0, Math.min(4, Math.round(override?.houses ?? d.houses ?? 0))),

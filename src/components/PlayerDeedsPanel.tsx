@@ -2,6 +2,7 @@ import {
   Banknote,
   Building2,
   Check,
+  Clock,
   Dices,
   Eye,
   Home,
@@ -27,8 +28,14 @@ import {
 import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
 import type { BoardSpaceConfig, PropertyColorGroup, PropertyDeedData } from '../types/monopoly';
-import { formatMoney, getJailBailFine } from '../utils/format';
+import {
+  formatMoney,
+  formatMortgageCountdown,
+  getJailBailFine,
+  getMortgageDefaultRounds,
+} from '../utils/format';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { ColorSwatchFilter } from './ColorSwatchFilter';
 import { DeedCardModal } from './DeedCardModal';
 import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -78,6 +85,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
   }, [loans]);
 
   const currency = room.settings?.currencySymbol || 'LKR';
+  const mortgageDefaultRounds = getMortgageDefaultRounds(room.settings);
   const boardEnabled = room.boardEnabled;
   const currentPlayer =
     room.players.find((p) => p.id === room.currentPlayerId) || null;
@@ -680,7 +688,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                 ))}
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2 flex-1 md:max-w-xl">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 md:max-w-xl">
                 <div className="relative flex-1">
                   <Search
                     size={15}
@@ -695,51 +703,17 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                   />
                 </div>
 
-                <div className="sm:w-44 shrink-0">
-                  <ModernSelect
-                    size="sm"
-                    sheetTitle="Filter by Color Group"
-                    searchPlaceholder="Search groups..."
-                    value={groupFilter}
-                    onChange={(val) => setGroupFilter(val as 'all' | PropertyColorGroup)}
-                    options={[
-                      {
-                        value: 'all',
-                        label: 'All Groups',
-                        icon: (
-                          <span className="w-3 h-3 rounded-full bg-gradient-to-tr from-emerald-500 via-sky-500 to-amber-500 ring-1 ring-black/10 shrink-0" />
-                        ),
-                      },
-                      ...COLOR_GROUP_SORT_ORDER.map((g) => ({
-                        value: g,
-                        label:
-                          g === 'railroad'
-                            ? 'Airports'
-                            : g === 'utility'
-                              ? 'Utilities'
-                              : COLOR_GROUP_META[g].label,
-                        icon: (
-                          <span
-                            className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
-                            style={{ backgroundColor: COLOR_GROUP_META[g].hex }}
-                          />
-                        ),
-                      })),
-                    ]}
-                  />
-                </div>
-
                 {viewTab === 'all_issued' && (
                   <div className="sm:w-44 shrink-0">
                     <ModernSelect
                       size="sm"
                       align="right"
-                      sheetTitle="Filter by Owner"
+                      sheetTitle="Filter by Player"
                       searchPlaceholder="Search players..."
                       value={ownerFilterId}
                       onChange={(val) => setOwnerFilterId(val)}
                       options={[
-                        { value: 'all', label: 'All Owners' },
+                        { value: 'all', label: 'All Players' },
                         ...room.players.map((p) => ({
                           value: p.id,
                           label: `${p.name}${p.id === currentPlayer.id ? ' (You)' : ''}`,
@@ -756,6 +730,13 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                 )}
               </div>
             </div>
+          )}
+
+          {(scopedBaseDeeds.length > 0 || viewTab === 'all_issued') && (
+            <ColorSwatchFilter
+              value={groupFilter}
+              onChange={(val) => setGroupFilter(val as 'all' | PropertyColorGroup)}
+            />
           )}
         </div>
 
@@ -1004,6 +985,25 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                             </span>
                           </div>
                         </div>
+
+                        {isMortgaged && mortgageDefaultRounds > 0 && (
+                          <div className="px-3.5 pb-2">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                                typeof deed.mortgageRoundsRemaining === 'number' &&
+                                deed.mortgageRoundsRemaining <= 1
+                                  ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                                  : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                              }`}
+                            >
+                              <Clock size={12} className="shrink-0" />
+                              {formatMortgageCountdown(
+                                mortgageDefaultRounds,
+                                deed.mortgageRoundsRemaining
+                              )}
+                            </span>
+                          </div>
+                        )}
 
                         {isSelf && isPledged && pledgedInfo && (
                           <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium inline-flex items-start gap-1.5">

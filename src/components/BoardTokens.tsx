@@ -184,28 +184,23 @@ export function BoardTokenIcon({
       ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
       : trimmed.slice(0, 2).toUpperCase();
 
-  // Sculpted glossy metallic/enamel tabletop token piece for the live board
+  // Clean modern elevated token piece for the live board
   if (variant === 'board') {
     return (
       <span
         style={{
           width: size,
           height: size,
-          background: `radial-gradient(circle at 32% 28%, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0) 48%), linear-gradient(155deg, ${color} 0%, ${color} 68%, rgba(15,23,42,0.45) 100%)`,
-          boxShadow:
-            '0 2.5px 0 rgba(15,23,42,0.42), 0 5px 8px rgba(15,23,42,0.34), inset 0 1px 1px rgba(255,255,255,0.55)',
+          backgroundColor: color,
+          boxShadow: '0 2px 6px rgba(15,23,42,0.28), inset 0 1px 0 rgba(255,255,255,0.32)',
         }}
-        className={`relative inline-flex items-center justify-center rounded-full text-white border-[1.5px] border-white/90 shrink-0 ${className}`}
+        className={`relative inline-flex items-center justify-center rounded-full text-white border-[1.5px] border-white dark:border-slate-900 shrink-0 ${className}`}
       >
-        <span
-          aria-hidden="true"
-          className="absolute inset-[1.5px] rounded-full border border-black/15 pointer-events-none"
-        />
         {tokenId ? (
           <TokenSilhouette
             tokenId={tokenId}
             size={iconSize}
-            className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]"
+            className="drop-shadow-[0_1px_1px_rgba(15,23,42,0.35)]"
           />
         ) : showPhoto ? (
           <img
@@ -217,7 +212,7 @@ export function BoardTokenIcon({
           />
         ) : (
           <span
-            className="font-display font-bold select-none leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.4)]"
+            className="font-display font-bold select-none leading-none drop-shadow-[0_1px_1px_rgba(15,23,42,0.35)]"
             style={{ fontSize: Math.max(8, Math.round(size * 0.36)) }}
           >
             {initials}

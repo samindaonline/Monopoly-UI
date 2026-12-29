@@ -1,6 +1,8 @@
 import {
   DEFAULT_JAIL_BAIL_FINE,
+  DEFAULT_MORTGAGE_DEFAULT_ROUNDS,
   MAX_JAIL_ATTEMPTS,
+  MAX_MORTGAGE_DEFAULT_ROUNDS,
   MONOPOLY_BILLS,
   type RoomSettings,
 } from '../types/monopoly';
@@ -11,6 +13,28 @@ export function getJailBailFine(settings?: Partial<RoomSettings> | null): number
     return DEFAULT_JAIL_BAIL_FINE;
   }
   return Math.max(0, Math.min(100000, Math.round(Number(raw))));
+}
+
+export function getMortgageDefaultRounds(settings?: Partial<RoomSettings> | null): number {
+  const raw = settings?.mortgageDefaultRounds;
+  if (raw === undefined || raw === null || !Number.isFinite(Number(raw))) {
+    return DEFAULT_MORTGAGE_DEFAULT_ROUNDS;
+  }
+  return Math.max(0, Math.min(MAX_MORTGAGE_DEFAULT_ROUNDS, Math.round(Number(raw))));
+}
+
+export function formatMortgageCountdown(
+  mortgageDefaultRounds: number,
+  roundsRemaining?: number | null
+): string | null {
+  if (mortgageDefaultRounds <= 0) return null;
+  const effective =
+    typeof roundsRemaining === 'number' && Number.isFinite(roundsRemaining)
+      ? Math.max(0, Math.min(mortgageDefaultRounds, Math.round(roundsRemaining)))
+      : mortgageDefaultRounds;
+  if (effective <= 0) return 'Defaults next turn';
+  if (effective === 1) return 'Default in 1 round';
+  return `${effective} rounds left`;
 }
 
 export function clampJailAttempts(value: unknown): number {

@@ -13,6 +13,8 @@ export const MONOPOLY_BILLS = [500, 100, 50, 20, 10, 5, 1] as const;
 
 export const DEFAULT_JAIL_BAIL_FINE = 500;
 export const MAX_JAIL_ATTEMPTS = 3;
+export const DEFAULT_MORTGAGE_DEFAULT_ROUNDS = 0; // 0 = disabled
+export const MAX_MORTGAGE_DEFAULT_ROUNDS = 50;
 
 export interface Player {
   id: string;
@@ -146,6 +148,7 @@ export interface RoomSettings {
   startingCash: number;
   passGoAmount: number;
   jailBailFine?: number;
+  mortgageDefaultRounds?: number;
   unlimitedBank: boolean;
 }
 
@@ -295,6 +298,8 @@ export interface PropertyDeedData {
   ownerId: string | null;
   ownerName: string | null;
   ownershipStatus: PropertyOwnershipStatus;
+  mortgageRoundsRemaining?: number | null;
+  mortgagedAtRound?: number | null;
   houses: number;
   hasHotel: boolean;
   configStatus: SpaceConfigStatus;
@@ -328,6 +333,8 @@ export interface BoardSpaceOverride {
   ownerId?: string | null;
   ownerName?: string | null;
   ownershipStatus?: PropertyOwnershipStatus;
+  mortgageRoundsRemaining?: number | null;
+  mortgagedAtRound?: number | null;
   houses?: number;
   hasHotel?: boolean;
   configStatus?: SpaceConfigStatus;
@@ -337,6 +344,33 @@ export type CardDeckType = 'chance' | 'community_chest';
 
 export type BoardCardCategory = 'cash' | 'move' | 'jail' | 'special';
 
+export type CardActionType =
+  | 'move_to_tile'
+  | 'move_relative'
+  | 'collect_from_bank'
+  | 'pay_to_bank'
+  | 'collect_from_all_players'
+  | 'pay_all_players'
+  | 'go_to_jail'
+  | 'get_out_of_jail_free'
+  | 'repairs'
+  | 'none';
+
+export interface BoardCardParams {
+  /** Target board space ID (e.g. 'space_00_go', 'space_25_hong_kong_airport') or dynamic target ('nearest_airport' | 'nearest_utility'). */
+  targetTileId?: string;
+  /** Whether to award the Pass GO bonus when passing or landing on GO (default false unless enabled). */
+  passGoBonus?: boolean;
+  /** Relative number of steps to move (negative for backward, e.g. -3). */
+  steps?: number;
+  /** Cash amount for bank or player-to-player transfers. */
+  amount?: number;
+  /** Repair cost charged per owned house. */
+  houseCost?: number;
+  /** Repair cost charged per owned hotel. */
+  hotelCost?: number;
+}
+
 export interface BoardCard {
   id: string;
   deck: CardDeckType;
@@ -344,6 +378,10 @@ export interface BoardCard {
   description: string;
   category: BoardCardCategory;
   actionSummary: string;
+  /** Standardized data-driven action type. Missing values are treated as 'none' for backward compatibility. */
+  actionType?: CardActionType;
+  /** Structured dynamic payload matching actionType. */
+  params?: BoardCardParams;
   isPlaceholder: boolean;
 }
 
@@ -421,6 +459,7 @@ export interface BoardGameState {
   turnOrder: string[];
   turnSeq: number;
   turnPhase: TurnPhase;
+  consecutiveDoubles?: number;
   lastRoll: DiceRollRecord | null;
   activeCard: DrawnCardState | null;
   activeAuction: PropertyAuction | null;

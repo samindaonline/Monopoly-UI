@@ -50,17 +50,22 @@ export function LoansView() {
   const currency = room.settings?.currencySymbol || 'LKR';
   const currentPlayerId = room.currentPlayerId || '';
   const currentPlayer = room.players.find((p) => p.id === currentPlayerId) || null;
-  const isBanker = currentPlayerId === room.bankerId;
+  const isBanker = Boolean(
+    room.ownerUid ? currentPlayerId === room.ownerUid : currentPlayerId === room.bankerId
+  );
 
+  const [playerFilterId, setPlayerFilterId] = useState<string>('all');
   const [applyOpen, setApplyOpen] = useState(false);
   const [lenderId, setLenderId] = useState('BANK');
   const [principalInput, setPrincipalInput] = useState('');
   const [termRounds, setTermRounds] = useState(DEFAULT_LOAN_TERM_ROUNDS);
+  const [usePlayerTermRounds, setUsePlayerTermRounds] = useState(false);
   const [selectedCollateral, setSelectedCollateral] = useState<number[]>([]);
-  const [playerInterestInput, setPlayerInterestInput] = useState('10');
+  const [playerInterestInput, setPlayerInterestInput] = useState('0');
   const [customTermsInput, setCustomTermsInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
   const [submittingApply, setSubmittingApply] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
 
   // Per-loan lender terms consent state for pending player loans
   const [acceptedRulesMap, setAcceptedRulesMap] = useState<Record<string, boolean>>({});
@@ -70,6 +75,8 @@ export function LoansView() {
 
   const [repayingLoan, setRepayingLoan] = useState<Loan | null>(null);
   const [repayAmountInput, setRepayAmountInput] = useState('');
+  const [repayingBusy, setRepayingBusy] = useState(false);
+  const [repayError, setRepayError] = useState<string | null>(null);
 
   const isBankApplication = lenderId === 'BANK';
 
@@ -133,17 +140,28 @@ export function LoansView() {
   );
 
   const filtered = useMemo(() => {
-    if (filterStatus === 'all') return items;
-    return items.filter((l) => l.status === filterStatus);
-  }, [items, filterStatus]);
+    return items.filter((l) => {
+      if (filterStatus !== 'all' && l.status !== filterStatus) return false;
+      if (playerFilterId !== 'all') {
+        if (playerFilterId === 'BANK') {
+          if (l.lenderId !== 'BANK') return false;
+        } else if (l.lenderId !== playerFilterId && l.borrowerId !== playerFilterId) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [items, filterStatus, playerFilterId]);
 
   const openApplyModal = () => {
     setLenderId('BANK');
     setSelectedCollateral([]);
     setTermRounds(DEFAULT_LOAN_TERM_ROUNDS);
-    setPlayerInterestInput('10');
+    setUsePlayerTermRounds(false);
+    setPlayerInterestInput('0');
     setCustomTermsInput('');
     setNoteInput('');
+    setApplyError(null);
     const suggested =
       myCreditProfile.availableCredit > 0
         ? Math.max(1, Math.round(myCreditProfile.availableCredit * 0.5))
@@ -169,29 +187,49 @@ export function LoansView() {
   const handleApplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submittingApply || !currentPlayerId) return;
-    if (parsedPrincipal <= 0) return;
-    if (selectedValidCollateral.length < 1) return;
-    if (isBankApplication && parsedPrincipal > myCreditProfile.availableCredit) return;
-    if (!isBankApplication && !customTermsInput.trim()) return;
+    if (parsedPrincipal <= 0) {
+      setApplyError('Enter a loan amount greater than 0.');
+      return;
+    }
+    if (isBankApplication) {
+      if (selectedValidCollateral.length < 1) {
+        setApplyError('Select at least 1 property deed as collateral for a Bank loan.');
+        return;
+      }
+      if (parsedPrincipal > myCreditProfile.availableCredit) {
+        setApplyError(`Amount cannot exceed ${formatMoney(myCreditProfile.availableCredit, currency)}.`);
+        return;
+      }
+    }
 
     setSubmittingApply(true);
+    setApplyError(null);
     try {
       const ok = await roomService.createLoan({
         lenderId,
         principal: parsedPrincipal,
-        termRounds,
-        collateralSpaceIndexes: selectedValidCollateral,
-        ...(!isBankApplication
+        ...(isBankApplication
           ? {
-              interestPercent: playerInterestPreview,
-              customTerms: customTermsInput.trim(),
+              termRounds,
+              collateralSpaceIndexes: selectedValidCollateral,
             }
-          : {}),
+          : {
+              ...(usePlayerTermRounds ? { termRounds } : {}),
+              ...(selectedValidCollateral.length > 0
+                ? { collateralSpaceIndexes: selectedValidCollateral }
+                : {}),
+              interestPercent: playerInterestPreview,
+              ...(customTermsInput.trim() ? { customTerms: customTermsInput.trim() } : {}),
+            }),
         note: noteInput.trim(),
       });
       if (ok) {
         setApplyOpen(false);
+      } else {
+        setApplyError('Could not submit loan request. Please check your details and try again.');
       }
+    } catch (err) {
+      setApplyError(err instanceof Error ? err.message : 'Failed to submit loan request.');
     } finally {
       setSubmittingApply(false);
     }
@@ -201,20 +239,41 @@ export function LoansView() {
     const remaining = Math.max(0, loan.totalDue - loan.amountRepaid);
     setRepayingLoan(loan);
     setRepayAmountInput(String(remaining));
+    setRepayError(null);
   };
 
-  const handleRepaySubmit = (e: React.FormEvent) => {
+  const handleRepaySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!repayingLoan) return;
+    if (!repayingLoan || repayingBusy) return;
+    const remaining = Math.max(0, repayingLoan.totalDue - repayingLoan.amountRepaid);
     const amount = Math.round(Number(repayAmountInput) || 0);
-    if (amount <= 0) return;
-    void roomService
-      .repayLoan({
+    if (amount <= 0) {
+      setRepayError('Enter a repayment amount greater than 0.');
+      return;
+    }
+    if (amount > remaining) {
+      setRepayError(`Amount cannot exceed remaining balance (${formatMoney(remaining, currency)}).`);
+      return;
+    }
+
+    setRepayingBusy(true);
+    setRepayError(null);
+    try {
+      const ok = await roomService.repayLoan({
         loanId: repayingLoan.id,
         amount,
-      })
-      .catch(() => {});
-    setRepayingLoan(null);
+      });
+      if (ok) {
+        setRepayingLoan(null);
+        setRepayError(null);
+      } else {
+        setRepayError('Repayment could not be completed. Check your balance and try again.');
+      }
+    } catch (err) {
+      setRepayError(err instanceof Error ? err.message : 'Failed to process repayment.');
+    } finally {
+      setRepayingBusy(false);
+    }
   };
 
   const handleAdvanceRound = async (loan: Loan) => {
@@ -246,11 +305,11 @@ export function LoansView() {
   const otherPlayers = room.players.filter((p) => p.id !== currentPlayerId);
   const canSubmitApply =
     parsedPrincipal > 0 &&
-    selectedValidCollateral.length >= 1 &&
     (isBankApplication
-      ? myCreditProfile.availableCredit > 0 &&
+      ? selectedValidCollateral.length >= 1 &&
+        myCreditProfile.availableCredit > 0 &&
         parsedPrincipal <= myCreditProfile.availableCredit
-      : lenderId !== 'BANK' && customTermsInput.trim().length > 0);
+      : lenderId !== 'BANK');
 
   return (
     <div className="space-y-4">
@@ -289,25 +348,60 @@ export function LoansView() {
         </div>
       )}
 
-      {/* Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-subtle-x pb-1">
-        {FILTER_OPTIONS.map((tab) => {
-          const active = filterStatus === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => dispatch(setLoanFilter(tab.id))}
-              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                active
-                  ? 'bg-amber-500 text-white'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      {/* Filter Tabs + Player Filter */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-subtle-x pb-1">
+          {FILTER_OPTIONS.map((tab) => {
+            const active = filterStatus === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => dispatch(setLoanFilter(tab.id))}
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="sm:w-52 shrink-0">
+          <ModernSelect
+            size="sm"
+            align="right"
+            sheetTitle="Filter by Player"
+            searchPlaceholder="Search players..."
+            value={playerFilterId}
+            onChange={(val) => setPlayerFilterId(val)}
+            options={[
+              { value: 'all', label: 'All Players' },
+              {
+                value: 'BANK',
+                label: 'Central Bank',
+                icon: (
+                  <span className="w-6 h-6 rounded-md bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+                    <Landmark size={13} />
+                  </span>
+                ),
+              },
+              ...room.players.map((p) => ({
+                value: p.id,
+                label: p.name,
+                avatar: {
+                  name: p.name,
+                  color: p.color,
+                  photoUrl: p.photoUrl,
+                  isBanker: p.isBanker,
+                },
+              })),
+            ]}
+          />
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -579,50 +673,54 @@ export function LoansView() {
                   {/* Card Actions */}
                   {(canApprove || canCancel || canRepay || canAdvanceRound) && (
                     <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
-                      {/* Lender mandatory rules agreement checkbox for pending player loans */}
-                      {canApprove && !isBankLoan && (
-                        <label className="flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={rulesChecked}
-                            onChange={(e) =>
-                              setAcceptedRulesMap((prev) => ({
-                                ...prev,
-                                [loan.id]: e.target.checked,
-                              }))
-                            }
-                            className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500"
-                          />
-                          <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
-                            I agree to these loan rules and will disburse{' '}
-                            <span className="font-num tabular-nums font-semibold">
-                              {formatMoney(loan.principal, currency)}
-                            </span>{' '}
-                            to {loan.borrowerName}.
-                          </span>
-                        </label>
-                      )}
+                      {/* Optional lender rules agreement checkbox when custom terms are provided */}
+                      {(() => {
+                        const hasCustomTerms = Boolean(!isBankLoan && loan.customTerms?.trim());
+                        return (
+                          <>
+                            {canApprove && hasCustomTerms && (
+                              <label className="flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={rulesChecked}
+                                  onChange={(e) =>
+                                    setAcceptedRulesMap((prev) => ({
+                                      ...prev,
+                                      [loan.id]: e.target.checked,
+                                    }))
+                                  }
+                                  className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500"
+                                />
+                                <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
+                                  I agree to these loan rules and will disburse{' '}
+                                  <span className="font-num tabular-nums font-semibold">
+                                    {formatMoney(loan.principal, currency)}
+                                  </span>{' '}
+                                  to {loan.borrowerName}.
+                                </span>
+                              </label>
+                            )}
 
-                      {canApprove && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <motion.button
-                            whileTap={{ scale: 0.97 }}
-                            type="button"
-                            disabled={!isBankLoan && !rulesChecked}
-                            onClick={() =>
-                              void roomService
-                                .respondLoan({
-                                  loanId: loan.id,
-                                  decision: 'approve',
-                                  acceptedTerms: !isBankLoan ? rulesChecked : undefined,
-                                })
-                                .catch(() => {})
-                            }
-                            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                          >
-                            <Check size={15} />
-                            {isBankLoan ? 'Approve & Disburse' : 'Agree & Approve'}
-                          </motion.button>
+                            {canApprove && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <motion.button
+                                  whileTap={{ scale: 0.97 }}
+                                  type="button"
+                                  disabled={hasCustomTerms && !rulesChecked}
+                                  onClick={() =>
+                                    void roomService
+                                      .respondLoan({
+                                        loanId: loan.id,
+                                        decision: 'approve',
+                                        acceptedTerms: hasCustomTerms ? rulesChecked : undefined,
+                                      })
+                                      .catch(() => {})
+                                  }
+                                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                                >
+                                  <Check size={15} />
+                                  {hasCustomTerms ? 'Agree & Approve' : 'Approve & Disburse'}
+                                </motion.button>
                           <motion.button
                             whileTap={{ scale: 0.97 }}
                             type="button"
@@ -638,8 +736,11 @@ export function LoansView() {
                           >
                             Decline
                           </motion.button>
-                        </div>
-                      )}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
 
                       {canCancel && (
                         <div className="w-full flex items-center justify-between gap-2">
@@ -789,7 +890,7 @@ export function LoansView() {
               exit={{ opacity: 0, y: 24, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               onSubmit={(e) => void handleApplySubmit(e)}
-              className="relative z-10 w-full sm:max-w-lg bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:pb-5 pb-safe space-y-4 max-h-[92vh] overflow-y-auto"
+              className="relative z-10 w-full sm:max-w-lg bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:pb-5 pb-safe space-y-4 max-h-[90dvh] overflow-y-auto"
             >
               <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between">
@@ -1061,7 +1162,7 @@ export function LoansView() {
                         className="font-semibold text-slate-500 dark:text-slate-400"
                         htmlFor="player-loan-rules"
                       >
-                        Loan Rules &amp; Terms (Required)
+                        Loan Rules &amp; Terms (Optional)
                       </label>
                       <span className="font-num tabular-nums text-slate-400 dark:text-slate-500">
                         {customTermsInput.length}/{MAX_PLAYER_LOAN_RULES_LENGTH}
@@ -1069,16 +1170,15 @@ export function LoansView() {
                     </div>
                     <textarea
                       id="player-loan-rules"
-                      rows={3}
-                      required
+                      rows={2}
                       maxLength={MAX_PLAYER_LOAN_RULES_LENGTH}
                       value={customTermsInput}
                       onChange={(e) => setCustomTermsInput(e.target.value)}
-                      placeholder="Type agreed rules (e.g., repay after 4 turns, free pass on Park Lane, or penalty if late)..."
+                      placeholder="Optional custom rules or repayment notes..."
                       className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500 resize-none"
                     />
                     <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                      The lending player must review and agree to these rules before approving.
+                      Leave blank for a simple player-to-player loan without special rules.
                     </p>
                   </div>
 
@@ -1091,45 +1191,61 @@ export function LoansView() {
                 </div>
               )}
 
-              {/* Shared Repayment Term Selector (1 - 6 Rounds for Bank & Player Loans) */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-500 dark:text-slate-400">
-                    Repayment Term (Rounds)
-                  </span>
-                  <span className="font-num tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
-                    {termRounds} {termRounds === 1 ? 'round' : 'rounds'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-6 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-                  {TERM_ROUNDS_OPTIONS.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setTermRounds(r)}
-                      className={`min-h-[40px] rounded-lg font-num tabular-nums text-sm font-bold transition-colors ${
-                        termRounds === r
-                          ? 'bg-amber-500 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Shared Mandatory Pledged Collateral Picker (>= 1 Deed Required) */}
+              {/* Repayment Term Selector (Required for Bank, Optional for P2P) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-slate-500 dark:text-slate-400">
-                    Pledged Collateral (Required · min 1 deed)
+                    {isBankApplication
+                      ? 'Repayment Term (Rounds)'
+                      : 'Repayment Term (Optional)'}
+                  </span>
+                  {isBankApplication ? (
+                    <span className="font-num tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
+                      {termRounds} {termRounds === 1 ? 'round' : 'rounds'}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setUsePlayerTermRounds((v) => !v)}
+                      className="text-amber-600 dark:text-amber-400 font-semibold hover:underline"
+                    >
+                      {usePlayerTermRounds ? 'Remove limit' : 'Set round limit'}
+                    </button>
+                  )}
+                </div>
+                {(isBankApplication || usePlayerTermRounds) && (
+                  <div className="grid grid-cols-6 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                    {TERM_ROUNDS_OPTIONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setTermRounds(r)}
+                        className={`min-h-[44px] rounded-lg font-num tabular-nums text-sm font-bold transition-colors ${
+                          termRounds === r
+                            ? 'bg-amber-500 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Pledged Collateral Picker (Required for Bank, Optional for P2P) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-500 dark:text-slate-400">
+                    {isBankApplication
+                      ? 'Pledged Collateral (Required · min 1 deed)'
+                      : 'Pledged Collateral (Optional)'}
                   </span>
                   <span
                     className={`font-num tabular-nums font-medium ${
                       isBankApplication && bankQuote.collateralDiscount > 0
                         ? 'text-emerald-600 dark:text-emerald-400'
-                        : selectedValidCollateral.length < 1
+                        : isBankApplication && selectedValidCollateral.length < 1
                           ? 'text-rose-600 dark:text-rose-400'
                           : 'text-slate-500 dark:text-slate-400'
                     }`}
@@ -1141,11 +1257,17 @@ export function LoansView() {
                 </div>
 
                 {freeOwnedDeeds.length === 0 ? (
-                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 p-3 text-xs text-rose-700 dark:text-rose-300">
-                    {myCreditProfile.ownedDeeds.length === 0
-                      ? 'You must own at least 1 property deed to pledge as collateral before applying for a loan.'
-                      : 'All of your owned deeds are already pledged to other pending or active loans.'}
-                  </div>
+                  isBankApplication ? (
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 p-3 text-xs text-rose-700 dark:text-rose-300">
+                      {myCreditProfile.ownedDeeds.length === 0
+                        ? 'You must own at least 1 property deed to pledge as collateral before applying for a Bank loan.'
+                        : 'All of your owned deeds are already pledged to other pending or active loans.'}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-400 dark:text-slate-500">
+                      No free deeds available — you can still send this player-to-player loan request without collateral.
+                    </p>
+                  )
                 ) : (
                   <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40">
                     {myCreditProfile.ownedDeeds.map((deed) => {
@@ -1183,7 +1305,9 @@ export function LoansView() {
                 )}
 
                 <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                  You keep earning full rent while pledged. If unpaid at 0 rounds, houses/hotels across any affected color group sell back to the Bank at 50% (to debt first, surplus to you), and deeds {isBankApplication ? 'return to the Bank' : 'transfer to the lender'}.
+                  {isBankApplication
+                    ? 'You keep earning full rent while pledged. If unpaid at 0 rounds, houses/hotels across any affected color group sell back to the Bank at 50% (to debt first, surplus to you), and deeds return to the Bank.'
+                    : 'Pledging collateral is optional for player-to-player loans. Any pledged deeds stay yours unless defaulted.'}
                 </p>
               </div>
 
@@ -1197,6 +1321,15 @@ export function LoansView() {
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
               />
 
+              {applyError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/70 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300"
+                >
+                  {applyError}
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={!canSubmitApply || submittingApply}
@@ -1206,7 +1339,7 @@ export function LoansView() {
                   ? 'Submitting...'
                   : isBankApplication
                     ? 'Submit Bank Loan Application'
-                    : 'Send Loan Request for Agreement'}
+                    : 'Send Loan Request'}
               </button>
             </motion.form>
           </div>
@@ -1231,8 +1364,8 @@ export function LoansView() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 24, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              onSubmit={handleRepaySubmit}
-              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:pb-5 pb-safe space-y-4"
+              onSubmit={(e) => void handleRepaySubmit(e)}
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:pb-5 pb-safe space-y-4 max-h-[90dvh] overflow-y-auto"
             >
               <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-center justify-between">
@@ -1241,8 +1374,9 @@ export function LoansView() {
                 </h3>
                 <button
                   type="button"
+                  disabled={repayingBusy}
                   onClick={() => setRepayingLoan(null)}
-                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
                   aria-label="Close"
                 >
                   <X size={20} />
@@ -1264,14 +1398,19 @@ export function LoansView() {
                   min={1}
                   max={repayingLoan.totalDue - repayingLoan.amountRepaid}
                   value={repayAmountInput}
-                  onChange={(e) => setRepayAmountInput(e.target.value)}
+                  onChange={(e) => {
+                    setRepayAmountInput(e.target.value);
+                    if (repayError) setRepayError(null);
+                  }}
                   className="w-full min-h-[50px] px-4 py-2 text-2xl font-num tabular-nums font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                   required
                 />
                 <div className="grid grid-cols-2 gap-2 mt-2">
                   <button
                     type="button"
-                    onClick={() =>
+                    disabled={repayingBusy}
+                    onClick={() => {
+                      setRepayError(null);
                       setRepayAmountInput(
                         String(
                           Math.max(
@@ -1279,31 +1418,43 @@ export function LoansView() {
                             Math.round((repayingLoan.totalDue - repayingLoan.amountRepaid) / 2)
                           )
                         )
-                      )
-                    }
-                    className="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                      );
+                    }}
+                    className="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
                   >
                     50%
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
+                    disabled={repayingBusy}
+                    onClick={() => {
+                      setRepayError(null);
                       setRepayAmountInput(
                         String(repayingLoan.totalDue - repayingLoan.amountRepaid)
-                      )
-                    }
-                    className="min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-300 transition-colors"
+                      );
+                    }}
+                    className="min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-300 transition-colors disabled:opacity-50"
                   >
                     Pay Full
                   </button>
                 </div>
               </div>
 
+              {repayError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/70 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300"
+                >
+                  {repayError}
+                </div>
+              )}
+
               <button
                 type="submit"
-                className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-base transition-colors"
+                disabled={repayingBusy}
+                className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-base transition-colors"
               >
-                Confirm Repayment
+                {repayingBusy ? 'Processing Repayment...' : 'Confirm Repayment'}
               </button>
             </motion.form>
           </div>

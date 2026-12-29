@@ -2,6 +2,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   Dices,
   Edit3,
   GripVertical,
@@ -33,34 +34,16 @@ import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView, setTheme, toggleSoundEnabled } from '../store/slices/uiSlice';
 import type { Player, PropertyColorGroup } from '../types/monopoly';
-import { formatMoney, getJailBailFine } from '../utils/format';
+import { formatMoney, getJailBailFine, getMortgageDefaultRounds } from '../utils/format';
 import { playSoundToggleConfirm } from '../utils/soundEffects';
 import { CardDeckManagerModal } from './BoardCardModal';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { ColorSwatchFilter } from './ColorSwatchFilter';
 import { DeedCardModal } from './DeedCardModal';
 import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 
 type SettingsSectionTab = 'modes' | 'table' | 'board' | 'device';
-
-const SPACE_GROUP_FILTERS: Array<{
-  id: 'all' | 'deeds' | 'special' | PropertyColorGroup;
-  label: string;
-}> = [
-  { id: 'all', label: 'All 40 Spaces' },
-  { id: 'deeds', label: 'All Title Deeds (28)' },
-  { id: 'special', label: 'Special, Cards & Tax (12)' },
-  { id: 'brown', label: 'Brown' },
-  { id: 'light_blue', label: 'Light Blue' },
-  { id: 'pink', label: 'Purple' },
-  { id: 'orange', label: 'Orange' },
-  { id: 'red', label: 'Red' },
-  { id: 'yellow', label: 'Yellow' },
-  { id: 'green', label: 'Green' },
-  { id: 'dark_blue', label: 'Dark Blue' },
-  { id: 'railroad', label: 'Airports' },
-  { id: 'utility', label: 'Utilities' },
-];
 
 interface DraggableOrderRowProps {
   playerId: string;
@@ -186,6 +169,9 @@ export function SettingsView() {
   const [passGoAmount, setPassGoAmount] = useState(String(room.settings?.passGoAmount ?? 2000));
   const [startingCash, setStartingCash] = useState(String(room.settings?.startingCash ?? 15000));
   const [jailBailFine, setJailBailFine] = useState(String(getJailBailFine(room.settings)));
+  const [mortgageDefaultRounds, setMortgageDefaultRounds] = useState(
+    String(getMortgageDefaultRounds(room.settings))
+  );
   const [unlimitedBank, setUnlimitedBank] = useState(room.settings?.unlimitedBank ?? true);
   const [bankBalance, setBankBalance] = useState(String(room.bankBalance ?? 205800));
 
@@ -241,6 +227,7 @@ export function SettingsView() {
     setPassGoAmount(String(room.settings?.passGoAmount ?? 2000));
     setStartingCash(String(room.settings?.startingCash ?? 15000));
     setJailBailFine(String(getJailBailFine(room.settings)));
+    setMortgageDefaultRounds(String(getMortgageDefaultRounds(room.settings)));
     setUnlimitedBank(room.settings?.unlimitedBank ?? true);
     setBankBalance(String(room.bankBalance ?? 205800));
   }, [
@@ -249,6 +236,7 @@ export function SettingsView() {
     room.settings?.passGoAmount,
     room.settings?.startingCash,
     room.settings?.jailBailFine,
+    room.settings?.mortgageDefaultRounds,
     room.settings?.unlimitedBank,
     room.bankBalance,
   ]);
@@ -273,6 +261,10 @@ export function SettingsView() {
         passGoAmount: Math.max(0, Number(passGoAmount) || 0),
         startingCash: Math.max(0, Number(startingCash) || 0),
         jailBailFine: Math.max(0, Math.min(100000, Math.round(Number(jailBailFine) || 0))),
+        mortgageDefaultRounds: Math.max(
+          0,
+          Math.min(50, Math.round(Number(mortgageDefaultRounds) || 0))
+        ),
         unlimitedBank,
         bankBalance: unlimitedBank ? undefined : Math.max(0, Number(bankBalance) || 0),
       });
@@ -517,9 +509,82 @@ export function SettingsView() {
     </section>
   );
 
-  // Non-bankers only have personal device settings
+  // Non-bankers only have personal device settings + read-only active table rule summaries
   if (!isBanker) {
-    return <div className="max-w-3xl space-y-5">{renderDeviceSettingsCard()}</div>;
+    const activeMortgageRounds = getMortgageDefaultRounds(room.settings);
+    const activeChanceCount =
+      customChanceCount > 0 ? customChanceCount : DEFAULT_CHANCE_CARDS.length;
+    const activeChestCount =
+      customChestCount > 0 ? customChestCount : DEFAULT_COMMUNITY_CHEST_CARDS.length;
+    return (
+      <div className="max-w-3xl space-y-5">
+        {renderDeviceSettingsCard()}
+        <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 inline-flex items-center justify-center shrink-0">
+                <Clock size={18} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Mortgage Default Rounds
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {activeMortgageRounds > 0
+                    ? `Mortgaged properties return to the Bank after ${activeMortgageRounds} ${activeMortgageRounds === 1 ? 'turn' : 'turns'} without being unmortgaged.`
+                    : 'Disabled by the Banker. Mortgaged properties stay with their owner until repaid.'}
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-lg text-xs font-num font-bold shrink-0 ${
+                activeMortgageRounds > 0
+                  ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {activeMortgageRounds > 0
+                ? `${activeMortgageRounds} ${activeMortgageRounds === 1 ? 'round' : 'rounds'}`
+                : 'Off'}
+            </span>
+          </div>
+        </section>
+
+        <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 inline-flex items-center justify-center shrink-0">
+                <Layers size={18} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Chance &amp; Community Chest Decks
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {activeChanceCount} Chance · {activeChestCount} Community Chest cards (read-only)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCardManagerOpen(true)}
+              className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <Layers size={14} />
+              View Card Decks
+            </button>
+          </div>
+        </section>
+
+        <CardDeckManagerModal
+          open={cardManagerOpen}
+          onClose={() => setCardManagerOpen(false)}
+          customCards={customCards}
+          readOnly
+          passGoAmount={room.settings?.passGoAmount ?? 2000}
+        />
+      </div>
+    );
   }
 
   return (
@@ -1068,6 +1133,43 @@ export function SettingsView() {
                   </div>
                 </div>
 
+                {/* Mortgage Default (Foreclosure) Timer */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 inline-flex items-center justify-center shrink-0 mt-0.5">
+                        <Clock size={17} />
+                      </span>
+                      <div className="min-w-0">
+                        <label
+                          className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
+                          htmlFor="settings-mortgage-default-rounds"
+                        >
+                          Mortgage Default Rounds
+                        </label>
+                        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                          Turns an owner has to unmortgage before the Bank reclaims the deed. Set to{' '}
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">0</span>{' '}
+                          to disable.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 sm:w-36 shrink-0">
+                      <input
+                        id="settings-mortgage-default-rounds"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={50}
+                        value={mortgageDefaultRounds}
+                        onChange={(e) => setMortgageDefaultRounds(e.target.value)}
+                        className="w-full min-h-[46px] px-3.5 py-2 text-base font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
                   <label className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
                     <div className="min-w-0">
@@ -1231,7 +1333,7 @@ export function SettingsView() {
                 </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="space-y-2.5">
                 <div className="relative flex-1">
                   <Search
                     size={15}
@@ -1246,37 +1348,16 @@ export function SettingsView() {
                   />
                 </div>
 
-                <div className="sm:w-52 shrink-0">
-                  <ModernSelect
-                    size="sm"
-                    align="right"
-                    sheetTitle="Filter Board Spaces"
-                    searchPlaceholder="Search groups..."
-                    value={spaceFilter}
-                    onChange={(val) =>
-                      setSpaceFilter(val as 'all' | 'deeds' | 'special' | PropertyColorGroup)
-                    }
-                    options={SPACE_GROUP_FILTERS.map((opt) => {
-                      const isColorGroup =
-                        opt.id !== 'all' && opt.id !== 'deeds' && opt.id !== 'special';
-                      return {
-                        value: opt.id,
-                        label: opt.label,
-                        icon: isColorGroup ? (
-                          <span
-                            className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
-                            style={{
-                              backgroundColor:
-                                COLOR_GROUP_META[opt.id as PropertyColorGroup].hex,
-                            }}
-                          />
-                        ) : opt.id === 'all' ? (
-                          <span className="w-3 h-3 rounded-full bg-gradient-to-tr from-emerald-500 via-sky-500 to-amber-500 ring-1 ring-black/10 shrink-0" />
-                        ) : undefined,
-                      };
-                    })}
-                  />
-                </div>
+                <ColorSwatchFilter
+                  value={spaceFilter}
+                  onChange={(val) =>
+                    setSpaceFilter(val as 'all' | 'deeds' | 'special' | PropertyColorGroup)
+                  }
+                  extraOptions={[
+                    { id: 'deeds', label: 'Deeds (28)' },
+                    { id: 'special', label: 'Special (12)' },
+                  ]}
+                />
               </div>
 
               {filteredConfigSpaces.length === 0 ? (
@@ -1442,6 +1523,7 @@ export function SettingsView() {
         open={cardManagerOpen}
         onClose={() => setCardManagerOpen(false)}
         customCards={customCards}
+        passGoAmount={room.settings?.passGoAmount ?? 2000}
       />
     </div>
   );

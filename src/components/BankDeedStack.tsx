@@ -3,6 +3,7 @@ import {
   ArrowRightLeft,
   Building2,
   Check,
+  Clock,
   Eye,
   Gavel,
   Home,
@@ -34,8 +35,14 @@ import type {
   PropertyColorGroup,
   PropertyDeedData,
 } from '../types/monopoly';
-import { formatMoney, formatTimeShort } from '../utils/format';
+import {
+  formatMoney,
+  formatMortgageCountdown,
+  formatTimeShort,
+  getMortgageDefaultRounds,
+} from '../utils/format';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { ColorSwatchFilter } from './ColorSwatchFilter';
 import { DeedCardModal } from './DeedCardModal';
 import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -45,20 +52,6 @@ interface ResolvedDeedEntry {
   deed: PropertyDeedData;
 }
 
-const GROUP_FILTER_OPTIONS: Array<{ id: 'all' | PropertyColorGroup; label: string }> = [
-  { id: 'all', label: 'All Groups' },
-  { id: 'brown', label: 'Brown' },
-  { id: 'light_blue', label: 'Light Blue' },
-  { id: 'pink', label: 'Purple' },
-  { id: 'orange', label: 'Orange' },
-  { id: 'red', label: 'Red' },
-  { id: 'yellow', label: 'Yellow' },
-  { id: 'green', label: 'Green' },
-  { id: 'dark_blue', label: 'Dark Blue' },
-  { id: 'railroad', label: 'Airports' },
-  { id: 'utility', label: 'Utilities' },
-];
-
 export function BankDeedStack() {
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
@@ -66,6 +59,7 @@ export function BankDeedStack() {
   const transactions = useAppSelector((s) => s.transactions.items);
 
   const currency = room.settings?.currencySymbol || 'LKR';
+  const mortgageDefaultRounds = getMortgageDefaultRounds(room.settings);
   const boardEnabled = room.boardEnabled;
   const hasActiveAuction = Boolean(activeAuction);
   const currentPlayer =
@@ -74,6 +68,7 @@ export function BankDeedStack() {
 
   const [stackTab, setStackTab] = useState<'bank_stack' | 'issued' | 'all'>('bank_stack');
   const [groupFilter, setGroupFilter] = useState<'all' | PropertyColorGroup>('all');
+  const [ownerFilterId, setOwnerFilterId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modal states
@@ -167,6 +162,13 @@ export function BankDeedStack() {
     return allDeeds.filter(({ space, deed }) => {
       if (stackTab === 'bank_stack' && deed.ownershipStatus !== 'unowned') return false;
       if (stackTab === 'issued' && deed.ownershipStatus === 'unowned') return false;
+      if (ownerFilterId !== 'all') {
+        if (ownerFilterId === 'BANK') {
+          if (deed.ownershipStatus !== 'unowned') return false;
+        } else if (deed.ownerId !== ownerFilterId) {
+          return false;
+        }
+      }
       if (groupFilter !== 'all' && deed.colorGroup !== groupFilter) return false;
       if (!q) return true;
       const groupHeading =
@@ -184,7 +186,7 @@ export function BankDeedStack() {
         (deed.ownerName || '').toLowerCase().includes(q)
       );
     });
-  }, [allDeeds, stackTab, groupFilter, searchQuery]);
+  }, [allDeeds, stackTab, ownerFilterId, groupFilter, searchQuery]);
 
   const groupedFilteredDeeds = useMemo(() => {
     const buckets = new Map<PropertyColorGroup, ResolvedDeedEntry[]>();
@@ -443,45 +445,60 @@ export function BankDeedStack() {
           </div>
         )}
 
-        {/* Search + Color Group Filters */}
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search property, city, transit, or owner..."
-              className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-            />
+        {/* Search + Player Filter + Color Swatch Filters */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search
+                size={15}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search property, city, transit, or owner..."
+                className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="sm:w-48 shrink-0">
+              <ModernSelect
+                size="sm"
+                align="right"
+                sheetTitle="Filter by Player"
+                searchPlaceholder="Search players..."
+                value={ownerFilterId}
+                onChange={(val) => {
+                  setOwnerFilterId(val);
+                  if (val !== 'all' && val !== 'BANK' && stackTab === 'bank_stack') {
+                    setStackTab('issued');
+                  } else if (val === 'BANK' && stackTab === 'issued') {
+                    setStackTab('bank_stack');
+                  }
+                }}
+                options={[
+                  { value: 'all', label: 'All Players' },
+                  { value: 'BANK', label: 'Bank (Unowned)' },
+                  ...room.players.map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                    avatar: {
+                      name: p.name,
+                      color: p.color,
+                      photoUrl: p.photoUrl,
+                      isBanker: p.isBanker,
+                    },
+                  })),
+                ]}
+              />
+            </div>
           </div>
 
-          <div className="sm:w-48 shrink-0">
-            <ModernSelect
-              size="sm"
-              align="right"
-              sheetTitle="Filter by Color Group"
-              searchPlaceholder="Search groups..."
-              value={groupFilter}
-              onChange={(val) => setGroupFilter(val as 'all' | PropertyColorGroup)}
-              options={GROUP_FILTER_OPTIONS.map((opt) => ({
-                value: opt.id,
-                label: opt.label,
-                icon:
-                  opt.id === 'all' ? (
-                    <span className="w-3 h-3 rounded-full bg-gradient-to-tr from-emerald-500 via-sky-500 to-amber-500 ring-1 ring-black/10 shrink-0" />
-                  ) : (
-                    <span
-                      className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
-                      style={{ backgroundColor: COLOR_GROUP_META[opt.id].hex }}
-                    />
-                  ),
-              }))}
-            />
-          </div>
+          <ColorSwatchFilter
+            value={groupFilter}
+            onChange={(val) => setGroupFilter(val as 'all' | PropertyColorGroup)}
+          />
         </div>
       </div>
 
@@ -647,6 +664,26 @@ export function BankDeedStack() {
                           </span>
                         </div>
                       )}
+                      {isOwned &&
+                        deed.ownershipStatus === 'mortgaged' &&
+                        mortgageDefaultRounds > 0 && (
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-900/60">
+                            <span
+                              className={`inline-flex items-center gap-1.5 text-[11px] font-bold ${
+                                typeof deed.mortgageRoundsRemaining === 'number' &&
+                                deed.mortgageRoundsRemaining <= 1
+                                  ? 'text-rose-700 dark:text-rose-300'
+                                  : 'text-amber-800 dark:text-amber-300'
+                              }`}
+                            >
+                              <Clock size={12} className="shrink-0" />
+                              {formatMortgageCountdown(
+                                mortgageDefaultRounds,
+                                deed.mortgageRoundsRemaining
+                              )}
+                            </span>
+                          </div>
+                        )}
                     </div>
                   </div>
 
