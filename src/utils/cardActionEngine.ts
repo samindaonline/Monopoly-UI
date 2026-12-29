@@ -489,7 +489,7 @@ export function executeCardAction(
   switch (actionType) {
     case 'go_to_jail': {
       nextPosition = 10;
-      positionChanged = prevPos !== 10;
+      positionChanged = prevPos !== 10 || !player.inJail;
       nextInJail = true;
       nextJailAttempts = 0;
       nextConsecutiveDoubles = 0;

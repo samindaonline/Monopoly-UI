@@ -5781,12 +5781,18 @@ class FirebaseRoomService {
         }
 
         // Write actor updates (only changed fields, respecting firestore.rules)
-        if (execution.balanceChanged || execution.positionChanged || execution.jailFreeChanged) {
+        const jailStateChanged = execution.nextInJail !== Boolean(actorData.inJail);
+        if (
+          execution.balanceChanged ||
+          execution.positionChanged ||
+          jailStateChanged ||
+          execution.jailFreeChanged
+        ) {
           const playerUpdate: Record<string, unknown> = { updatedAt: serverTimestamp() };
           if (execution.balanceChanged) {
             playerUpdate.balance = execution.nextBalance;
           }
-          if (execution.positionChanged) {
+          if (execution.positionChanged || jailStateChanged) {
             playerUpdate.boardPosition = execution.nextPosition;
             playerUpdate.inJail = execution.nextInJail;
             playerUpdate.jailAttempts = execution.nextJailAttempts;

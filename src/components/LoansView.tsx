@@ -72,6 +72,7 @@ export function LoansView() {
   // Per-loan inline confirmation when Banker advancing round will trigger default
   const [confirmSeizeLoanId, setConfirmSeizeLoanId] = useState<string | null>(null);
   const [advancingLoanId, setAdvancingLoanId] = useState<string | null>(null);
+  const [respondingLoanId, setRespondingLoanId] = useState<string | null>(null);
 
   const [repayingLoan, setRepayingLoan] = useState<Loan | null>(null);
   const [repayAmountInput, setRepayAmountInput] = useState('');
@@ -284,6 +285,22 @@ export function LoansView() {
     } finally {
       setAdvancingLoanId(null);
       setConfirmSeizeLoanId(null);
+    }
+  };
+
+  const handleRespondLoan = async (
+    loanId: string,
+    decision: 'approve' | 'decline',
+    acceptedTerms?: boolean
+  ) => {
+    if (respondingLoanId) return;
+    setRespondingLoanId(loanId);
+    try {
+      await roomService.respondLoan({ loanId, decision, acceptedTerms });
+    } catch {
+      // Errors are surfaced via roomService action banner toast
+    } finally {
+      setRespondingLoanId(null);
     }
   };
 
@@ -706,36 +723,32 @@ export function LoansView() {
                                 <motion.button
                                   whileTap={{ scale: 0.97 }}
                                   type="button"
-                                  disabled={hasCustomTerms && !rulesChecked}
+                                  disabled={(hasCustomTerms && !rulesChecked) || respondingLoanId === loan.id}
                                   onClick={() =>
-                                    void roomService
-                                      .respondLoan({
-                                        loanId: loan.id,
-                                        decision: 'approve',
-                                        acceptedTerms: hasCustomTerms ? rulesChecked : undefined,
-                                      })
-                                      .catch(() => {})
+                                    void handleRespondLoan(
+                                      loan.id,
+                                      'approve',
+                                      hasCustomTerms ? rulesChecked : undefined
+                                    )
                                   }
                                   className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                                 >
                                   <Check size={15} />
-                                  {hasCustomTerms ? 'Agree & Approve' : 'Approve & Disburse'}
+                                  {respondingLoanId === loan.id
+                                    ? 'Processing...'
+                                    : hasCustomTerms
+                                      ? 'Agree & Approve'
+                                      : 'Approve & Disburse'}
                                 </motion.button>
-                          <motion.button
-                            whileTap={{ scale: 0.97 }}
-                            type="button"
-                            onClick={() =>
-                              void roomService
-                                .respondLoan({
-                                  loanId: loan.id,
-                                  decision: 'decline',
-                                })
-                                .catch(() => {})
-                            }
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors"
-                          >
-                            Decline
-                          </motion.button>
+                                <motion.button
+                                  whileTap={{ scale: 0.97 }}
+                                  type="button"
+                                  disabled={respondingLoanId === loan.id}
+                                  onClick={() => void handleRespondLoan(loan.id, 'decline')}
+                                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 disabled:opacity-45 disabled:cursor-not-allowed text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors"
+                                >
+                                  Decline
+                                </motion.button>
                               </div>
                             )}
                           </>
@@ -750,17 +763,11 @@ export function LoansView() {
                           <motion.button
                             whileTap={{ scale: 0.97 }}
                             type="button"
-                            onClick={() =>
-                              void roomService
-                                .respondLoan({
-                                  loanId: loan.id,
-                                  decision: 'decline',
-                                })
-                                .catch(() => {})
-                            }
-                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+                            disabled={respondingLoanId === loan.id}
+                            onClick={() => void handleRespondLoan(loan.id, 'decline')}
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 disabled:opacity-45 disabled:cursor-not-allowed text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
                           >
-                            Cancel Application
+                            {respondingLoanId === loan.id ? 'Cancelling...' : 'Cancel Application'}
                           </motion.button>
                         </div>
                       )}

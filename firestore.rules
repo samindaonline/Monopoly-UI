@@ -1123,7 +1123,7 @@ service cloud.firestore {
                   && (
                     existing().mortgageValue == 0
                     || getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance
-                       <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - (existing().mortgageValue * 11 / 10)
+                       <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - (existing().mortgageValue * 11 / 10 - 0.5)
                   )
                 )
               )

@@ -119,6 +119,7 @@ export function MonopolyBoardView() {
   const [visualPositions, setVisualPositions] = useState<Record<string, number>>({});
   const handledRollIdRef = useRef<string | null>(board?.lastRoll?.rollId ?? null);
   const animTimerRef = useRef<number | null>(null);
+  const jailAnimTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
     const el = boardMeasureRef.current;
@@ -368,7 +369,11 @@ export function MonopolyBoardView() {
           animTimerRef.current = null;
         }
         if (roll.sentToJail) {
-          window.setTimeout(() => {
+          if (jailAnimTimeoutRef.current !== null) {
+            window.clearTimeout(jailAnimTimeoutRef.current);
+          }
+          jailAnimTimeoutRef.current = window.setTimeout(() => {
+            jailAnimTimeoutRef.current = null;
             setVisualPositions((prev) => ({
               ...prev,
               [playerId]: 10,
@@ -382,6 +387,10 @@ export function MonopolyBoardView() {
       if (animTimerRef.current !== null) {
         window.clearInterval(animTimerRef.current);
         animTimerRef.current = null;
+      }
+      if (jailAnimTimeoutRef.current !== null) {
+        window.clearTimeout(jailAnimTimeoutRef.current);
+        jailAnimTimeoutRef.current = null;
       }
     };
   }, [board?.lastRoll]);
