@@ -2743,11 +2743,31 @@ class FirebaseRoomService {
           0,
           48
         );
+        const resolvedBoardName = (updates.boardName?.trim() || prev.boardName?.trim() || '').slice(
+          0,
+          32
+        );
+        const resolvedEdition = (updates.edition?.trim() || prev.edition?.trim() || '').slice(
+          0,
+          36
+        );
+        const rawAccent = (updates.boardAccentColor ?? prev.boardAccentColor ?? '').trim();
+        const resolvedAccentColor = /^#[0-9A-Fa-f]{6}$/.test(rawAccent)
+          ? rawAccent.toUpperCase()
+          : '';
+        const rawSurface = (updates.boardSurfaceColor ?? prev.boardSurfaceColor ?? '').trim();
+        const resolvedSurfaceColor = /^#[0-9A-Fa-f]{6}$/.test(rawSurface)
+          ? rawSurface.toUpperCase()
+          : '';
         const nextSettings: RoomSettings = {
           name: (updates.name?.trim() || prev.name).slice(0, 40),
           currencySymbol: (updates.currencySymbol || prev.currencySymbol).slice(0, 4),
           ...(resolvedCurrencyCode ? { currencyCode: resolvedCurrencyCode } : {}),
           ...(resolvedThemeName ? { themeName: resolvedThemeName } : {}),
+          ...(resolvedBoardName ? { boardName: resolvedBoardName } : {}),
+          ...(resolvedEdition ? { edition: resolvedEdition } : {}),
+          ...(resolvedAccentColor ? { boardAccentColor: resolvedAccentColor } : {}),
+          ...(resolvedSurfaceColor ? { boardSurfaceColor: resolvedSurfaceColor } : {}),
           startingCash:
             updates.startingCash !== undefined
               ? Math.max(0, Math.min(1000000, Math.round(updates.startingCash)))
@@ -9424,7 +9444,19 @@ class FirebaseRoomService {
         )
           .toUpperCase()
           .slice(0, 8),
-        themeName: (setup.meta.themeName?.trim() || 'Custom Board').slice(0, 48),
+        themeName: (setup.meta.themeName?.trim() || setup.meta.edition?.trim() || 'Custom Board').slice(0, 48),
+        boardName: (setup.meta.boardName?.trim() || 'MONOPOLY').slice(0, 32),
+        edition: (setup.meta.edition?.trim() || setup.meta.themeName?.trim() || DEFAULT_THEME_NAME).slice(0, 36),
+        ...(setup.meta.accentColor && /^#[0-9A-Fa-f]{6}$/.test(setup.meta.accentColor)
+          ? { boardAccentColor: setup.meta.accentColor.toUpperCase() }
+          : prevSettings.boardAccentColor
+            ? { boardAccentColor: prevSettings.boardAccentColor }
+            : {}),
+        ...(setup.meta.surfaceColor && /^#[0-9A-Fa-f]{6}$/.test(setup.meta.surfaceColor)
+          ? { boardSurfaceColor: setup.meta.surfaceColor.toUpperCase() }
+          : prevSettings.boardSurfaceColor
+            ? { boardSurfaceColor: prevSettings.boardSurfaceColor }
+            : {}),
         startingCash:
           setup.settings?.startingCash !== undefined
             ? Math.max(0, Math.min(1000000, Math.round(setup.settings.startingCash)))
@@ -9600,6 +9632,8 @@ class FirebaseRoomService {
         name: (prevSettings.name || DEFAULT_THEME_NAME).slice(0, 40),
         currencySymbol: (prevSettings.currencySymbol || 'LKR').slice(0, 4),
         themeName: DEFAULT_THEME_NAME,
+        boardName: 'MONOPOLY',
+        edition: DEFAULT_THEME_NAME,
         startingCash: prevSettings.startingCash,
         passGoAmount: prevSettings.passGoAmount,
         jailBailFine: getJailBailFine(prevSettings),

@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Clock,
   Crown,
+  Dices,
   Eye,
   Gavel,
   Home,
@@ -1149,10 +1150,37 @@ export function MonopolyBoardView() {
                   })}
 
                   {/* Modern Minimal Center Board Arena (Rows 2..10, Cols 2..10) */}
+                  {(() => {
+                    const customBoardName =
+                      room.settings?.boardName?.trim() || 'MONOPOLY';
+                    const customEdition =
+                      room.settings?.edition?.trim() ||
+                      room.settings?.themeName?.trim() ||
+                      'Global Edition';
+                    const customAccentHex =
+                      room.settings?.boardAccentColor &&
+                      /^#[0-9A-Fa-f]{6}$/.test(room.settings.boardAccentColor)
+                        ? room.settings.boardAccentColor
+                        : '#E11D48';
+                    const customSurfaceHex =
+                      room.settings?.boardSurfaceColor &&
+                      /^#[0-9A-Fa-f]{6}$/.test(room.settings.boardSurfaceColor)
+                        ? room.settings.boardSurfaceColor
+                        : null;
+                    return (
                   <div
                     style={{ gridRow: '2 / 11', gridColumn: '2 / 11' }}
                     className="relative z-[1] p-4 sm:p-6 flex flex-col items-center justify-between overflow-hidden bg-slate-50/95 dark:bg-slate-950/90"
                   >
+                    {/* Optional custom theme surface tint (subtle in both light & dark modes) */}
+                    {customSurfaceHex && (
+                      <div
+                        aria-hidden="true"
+                        style={{ backgroundColor: customSurfaceHex }}
+                        className="pointer-events-none absolute inset-0 opacity-75 dark:opacity-[0.09]"
+                      />
+                    )}
+
                     {/* Subtle architectural inset border */}
                     <div
                       aria-hidden="true"
@@ -1161,24 +1189,28 @@ export function MonopolyBoardView() {
 
                     {/* Top Row: Quiet Board Meta */}
                     <div className="relative z-10 w-full flex items-center justify-between gap-2 pt-0.5 px-1 sm:px-2">
-                      <span className="font-display font-bold text-[11px] sm:text-xs text-slate-700 dark:text-slate-200 tracking-tight">
-                        Global Edition
+                      <span className="font-display font-bold text-[11px] sm:text-xs text-slate-700 dark:text-slate-200 tracking-tight truncate">
+                        {room.settings?.name?.trim() || customEdition}
                       </span>
-                      <span className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
+                      <span className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
                         40 Spaces · Turn {board?.turnSeq ?? 1}
                       </span>
                     </div>
 
                     {/* Center Brand Mark + Clean Elevated Dice & Action Card */}
                     <div className="relative z-10 w-full max-w-[330px] flex flex-col items-center gap-2.5 sm:gap-3">
-                      <div className="flex flex-col items-center gap-1">
-                        <span className="font-display font-extrabold text-xl sm:text-2xl tracking-[0.18em] text-slate-900 dark:text-white leading-none">
-                          MONOPOLY
+                      <div className="flex flex-col items-center gap-1.5 text-center max-w-full px-2">
+                        <span className="font-display font-extrabold text-lg sm:text-2xl tracking-[0.16em] text-slate-900 dark:text-white leading-none uppercase break-words max-w-full">
+                          {customBoardName}
                         </span>
                         <span
                           aria-hidden="true"
-                          className="h-[2.5px] w-12 rounded-full bg-rose-600 dark:bg-rose-500"
+                          style={{ backgroundColor: customAccentHex }}
+                          className="h-[2.5px] w-12 rounded-full"
                         />
+                        <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-300 leading-none truncate max-w-full">
+                          {customEdition}
+                        </span>
                       </div>
 
                       <div className="w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.16)] dark:shadow-[0_14px_32px_-12px_rgba(0,0,0,0.65)] flex flex-col items-center gap-2.5">
@@ -1350,6 +1382,8 @@ export function MonopolyBoardView() {
                       </p>
                     </div>
                   </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -1427,139 +1461,225 @@ export function MonopolyBoardView() {
             </div>
           </div>
 
-          {/* Mobile Compact Sticky Bottom Turn Dock (< md) — stays well under 15% viewport height */}
-          <div className="md:hidden sticky bottom-2 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/90 rounded-2xl px-3 py-2.5 shadow-[0_10px_28px_-8px_rgba(15,23,42,0.28)] dark:shadow-[0_12px_30px_-8px_rgba(0,0,0,0.75)] flex items-center justify-between gap-2.5 pb-safe">
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
-                {activeAuction
-                  ? `Auction: ${activeAuction.propertyName} · ${auctionSecondsLeft}s`
-                  : isMyTurn
-                    ? turnPhase === 'awaiting_purchase_decision'
-                      ? `Decide: ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'Property'}`
-                      : turnPhase === 'awaiting_card'
-                        ? `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`
-                        : turnPhase === 'ready_to_end'
-                          ? 'Move complete'
-                          : currentPlayer?.inJail
-                            ? 'In Jail · Roll or bail'
-                            : hasDoublesBonus
-                              ? consecutiveDoubles === 2
-                                ? 'Doubles ×2! Next jails'
-                                : 'Doubles! Roll again'
-                              : 'Your turn to roll'
-                    : `Waiting · ${activeTurnPlayer?.name || 'Player'}`}
-              </p>
-              {board?.lastRoll && (
-                <p className="font-num tabular-nums text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
-                  Dice {board.lastRoll.die1} + {board.lastRoll.die2} = {board.lastRoll.total}
-                  {board.lastRoll.isDoubles && !board.lastRoll.sentToJail ? ' · Doubles' : ''}
-                </p>
-              )}
-            </div>
+          {/* Mobile Compact Turn Action Bar (< md) — zero overflow from 320px up to tablet */}
+          {(() => {
+            const mobileActions: Array<{
+              id: string;
+              isPrimary: boolean;
+              node: React.ReactNode;
+            }> = [];
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {canRoll && (
-                <button
-                  type="button"
-                  disabled={rolling}
-                  onClick={handleRollDice}
-                  className={`min-h-[44px] px-4 rounded-xl disabled:opacity-50 font-display font-bold text-xs tracking-wide whitespace-nowrap transition-colors ${
-                    hasDoublesBonus
-                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  }`}
-                >
-                  {rolling
-                    ? 'Rolling...'
-                    : currentPlayer?.inJail
-                      ? 'Roll Doubles'
-                      : hasDoublesBonus
-                        ? 'Roll Again'
-                        : 'Roll Dice'}
-                </button>
-              )}
+            if (canRoll) {
+              mobileActions.push({
+                id: 'roll',
+                isPrimary: true,
+                node: (
+                  <button
+                    type="button"
+                    disabled={rolling}
+                    onClick={handleRollDice}
+                    className={`w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl disabled:opacity-50 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors ${
+                      hasDoublesBonus
+                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                  >
+                    <Dices size={15} className="shrink-0" />
+                    <span className="truncate">
+                      {rolling
+                        ? 'Rolling...'
+                        : currentPlayer?.inJail
+                          ? 'Roll Doubles'
+                          : hasDoublesBonus
+                            ? 'Roll Again'
+                            : 'Roll Dice'}
+                    </span>
+                  </button>
+                ),
+              });
+            }
 
-              {activePendingCard && cardModalMinimized && (
-                <button
-                  type="button"
-                  onClick={() => setCardModalMinimized(false)}
-                  className={`min-h-[44px] px-3.5 rounded-xl font-display font-bold text-xs whitespace-nowrap inline-flex items-center gap-1.5 transition-colors ${
-                    activePendingCard.deck === 'chance'
-                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                      : 'bg-sky-600 hover:bg-sky-700 text-white'
-                  }`}
-                >
-                  <Sparkles size={14} />
-                  Action Card
-                </button>
-              )}
+            if (myPendingLanding && landingActionMinimized) {
+              mobileActions.push({
+                id: 'landing',
+                isPrimary: !canRoll,
+                node: (
+                  <button
+                    type="button"
+                    onClick={() => setLandingActionMinimized(false)}
+                    className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors"
+                  >
+                    <ReceiptText size={14} className="shrink-0" />
+                    <span className="truncate">
+                      {myPendingLanding.type === 'tax' ? 'Pay Tax' : 'Pay Rent'}
+                    </span>
+                  </button>
+                ),
+              });
+            }
 
-              {myPendingLanding && landingActionMinimized && (
-                <button
-                  type="button"
-                  onClick={() => setLandingActionMinimized(false)}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-display font-bold text-xs whitespace-nowrap inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <ReceiptText size={14} />
-                  {myPendingLanding.type === 'tax' ? 'Pay Tax' : 'Pay Rent'}
-                </button>
-              )}
+            if (isMyTurn && awaitingCardDeck && !activePendingCard) {
+              mobileActions.push({
+                id: 'draw-card',
+                isPrimary: !canRoll && !myPendingLanding,
+                node: (
+                  <button
+                    type="button"
+                    disabled={drawingCard}
+                    onClick={() => void handleDrawCard(awaitingCardDeck)}
+                    className={`w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl disabled:opacity-50 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors ${
+                      awaitingCardDeck === 'chance'
+                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                        : 'bg-sky-600 hover:bg-sky-700 text-white'
+                    }`}
+                  >
+                    <Sparkles size={14} className="shrink-0" />
+                    <span className="truncate">{drawingCard ? 'Drawing...' : 'Draw Card'}</span>
+                  </button>
+                ),
+              });
+            }
 
-              {isMyTurn && awaitingCardDeck && !activePendingCard && (
-                <button
-                  type="button"
-                  disabled={drawingCard}
-                  onClick={() => void handleDrawCard(awaitingCardDeck)}
-                  className={`min-h-[44px] px-3.5 rounded-xl font-display font-bold text-xs whitespace-nowrap transition-colors ${
-                    awaitingCardDeck === 'chance'
-                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                      : 'bg-sky-600 hover:bg-sky-700 text-white'
-                  }`}
-                >
-                  {drawingCard ? 'Drawing...' : 'Draw Card'}
-                </button>
-              )}
+            if (activePendingCard && cardModalMinimized) {
+              mobileActions.push({
+                id: 'view-card',
+                isPrimary: false,
+                node: (
+                  <button
+                    type="button"
+                    onClick={() => setCardModalMinimized(false)}
+                    className={`w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors ${
+                      activePendingCard.deck === 'chance'
+                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                        : 'bg-sky-600 hover:bg-sky-700 text-white'
+                    }`}
+                  >
+                    <Sparkles size={14} className="shrink-0" />
+                    <span className="truncate">View Card</span>
+                  </button>
+                ),
+              });
+            }
 
-              {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
-                <button
-                  type="button"
-                  onClick={() => dispatch(setDecisionModalMinimized(false))}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs whitespace-nowrap inline-flex items-center gap-1 transition-colors"
-                >
-                  <Gavel size={14} />
-                  Decide
-                </button>
-              )}
+            if (isMyTurn && turnPhase === 'awaiting_purchase_decision') {
+              mobileActions.push({
+                id: 'decide',
+                isPrimary: !canRoll,
+                node: (
+                  <button
+                    type="button"
+                    onClick={() => dispatch(setDecisionModalMinimized(false))}
+                    className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors"
+                  >
+                    <Gavel size={14} className="shrink-0" />
+                    <span className="truncate">Decide</span>
+                  </button>
+                ),
+              });
+            }
 
-              {activeAuction && (
-                <button
-                  type="button"
-                  onClick={() => dispatch(setAuctionModalMinimized(false))}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs font-num tabular-nums whitespace-nowrap inline-flex items-center gap-1 transition-colors"
-                >
-                  <Gavel size={14} />
-                  {auctionSecondsLeft}s
-                </button>
-              )}
+            if (activeAuction) {
+              mobileActions.push({
+                id: 'auction',
+                isPrimary: !canRoll,
+                node: (
+                  <button
+                    type="button"
+                    onClick={() => dispatch(setAuctionModalMinimized(false))}
+                    className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs leading-tight font-num tabular-nums inline-flex items-center justify-center gap-1.5 text-center transition-colors"
+                  >
+                    <Gavel size={14} className="shrink-0" />
+                    <span className="truncate">Auction · {auctionSecondsLeft}s</span>
+                  </button>
+                ),
+              });
+            }
 
-              {canEndTurn && (
-                <button
-                  type="button"
-                  disabled={endingTurn}
-                  onClick={() => void handleEndTurn(false)}
-                  className="min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-xs whitespace-nowrap transition-colors"
-                >
-                  {endingTurn ? 'Ending...' : 'End Turn'}
-                </button>
-              )}
-            </div>
-          </div>
+            if (canEndTurn) {
+              mobileActions.push({
+                id: 'end-turn',
+                isPrimary: mobileActions.length === 0,
+                node: (
+                  <button
+                    type="button"
+                    disabled={endingTurn}
+                    onClick={() => void handleEndTurn(false)}
+                    className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50 text-white dark:text-slate-950 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors"
+                  >
+                    <span className="truncate">{endingTurn ? 'Ending...' : 'End Turn'}</span>
+                  </button>
+                ),
+              });
+            }
+
+            const total = mobileActions.length;
+            const hasOddTailAfterPrimary = total >= 3 && (total - 1) % 2 === 1;
+
+            return (
+              <div className="md:hidden sticky bottom-2 z-30 w-full max-w-full box-border overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/90 rounded-2xl p-3 shadow-[0_10px_28px_-8px_rgba(15,23,42,0.28)] dark:shadow-[0_12px_30px_-8px_rgba(0,0,0,0.75)] flex flex-col gap-2.5 pb-safe">
+                {/* Status + Latest Dice row (wraps cleanly on 320px) */}
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 w-full min-w-0">
+                  <p
+                    className={`min-w-0 flex-1 text-xs font-semibold leading-snug truncate ${
+                      hasDoublesBonus
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : 'text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {activeAuction
+                      ? `Auction: ${activeAuction.propertyName} · ${auctionSecondsLeft}s`
+                      : isMyTurn
+                        ? turnPhase === 'awaiting_purchase_decision'
+                          ? `Decide: ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'Property'}`
+                          : turnPhase === 'awaiting_card'
+                            ? `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`
+                            : turnPhase === 'ready_to_end'
+                              ? 'Move complete'
+                              : currentPlayer?.inJail
+                                ? 'In Jail · Roll or bail'
+                                : hasDoublesBonus
+                                  ? consecutiveDoubles === 2
+                                    ? 'Doubles ×2! Next jails'
+                                    : 'Doubles! Roll again'
+                                  : 'Your turn to roll'
+                        : `Waiting · ${activeTurnPlayer?.name || 'Player'}`}
+                  </p>
+                  {board?.lastRoll && (
+                    <span className="shrink-0 max-w-full font-num tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100">
+                      {board.lastRoll.die1} + {board.lastRoll.die2} = {board.lastRoll.total}
+                      {board.lastRoll.isDoubles && !board.lastRoll.sentToJail ? ' · 2×' : ''}
+                    </span>
+                  )}
+                </div>
+
+                {/* Adaptive button grid: 1 full-width, 2 side-by-side, 3+ primary on top + balanced pairs */}
+                {total > 0 && (
+                  <div className="grid grid-cols-2 gap-2 w-full min-w-0 items-center">
+                    {mobileActions.map((action, idx) => {
+                      const spanFull =
+                        total === 1 ||
+                        (total >= 3 && idx === 0) ||
+                        (hasOddTailAfterPrimary && idx === total - 1);
+                      return (
+                        <div
+                          key={action.id}
+                          className={`min-w-0 w-full ${spanFull ? 'col-span-2' : 'col-span-1'}`}
+                        >
+                          {action.node}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Secondary Sidebar HUD (tabs on mobile < md, 2-col grid on tablet, vertical rail on xl+) */}
-        <aside className="w-full xl:w-[340px] shrink-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 items-start">
+        <aside className="w-full min-w-0 xl:w-[340px] shrink-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 items-start">
           {/* Mobile Segmented Panel Tabs (< md) */}
-          <div className="md:hidden grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+          <div className="md:hidden w-full max-w-full box-border overflow-hidden grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
             {(
               [
                 { id: 'controls', label: 'Controls' },
@@ -1573,7 +1693,7 @@ export function MonopolyBoardView() {
                   key={tab.id}
                   type="button"
                   onClick={() => setMobilePanelTab(tab.id)}
-                  className={`min-h-[44px] px-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                  className={`min-w-0 w-full min-h-[44px] px-1.5 rounded-lg text-xs font-bold transition-colors truncate ${
                     active
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -1589,14 +1709,14 @@ export function MonopolyBoardView() {
           <div
             className={`${
               mobilePanelTab === 'controls' ? 'block' : 'hidden md:block'
-            } bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3`}
+            } w-full max-w-full box-border overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3`}
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
                 Turn & Controls
               </h2>
               <span
-                className={`px-2 py-0.5 rounded-md text-[11px] font-bold uppercase ${
+                className={`max-w-full truncate px-2 py-0.5 rounded-md text-[11px] font-bold uppercase ${
                   isMyTurn
                     ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'

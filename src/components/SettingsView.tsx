@@ -42,6 +42,11 @@ import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView, setTheme, toggleSoundEnabled } from '../store/slices/uiSlice';
 import type { Player, PropertyColorGroup } from '../types/monopoly';
 import {
+  BOARD_THEME_PRESETS,
+  DEFAULT_BOARD_ACCENT_COLOR,
+  DEFAULT_BOARD_EDITION,
+  DEFAULT_BOARD_NAME,
+  DEFAULT_BOARD_SURFACE_COLOR,
   DEFAULT_THEME_NAME,
   buildTemplateBoardSetupJson,
   downloadJsonFile,
@@ -232,6 +237,14 @@ export function SettingsView() {
   const [confirmResetBoardOpen, setConfirmResetBoardOpen] = useState(false);
   const [resettingBoard, setResettingBoard] = useState(false);
 
+  // Board Branding & Color Theme draft state (Banker only)
+  const [draftBoardName, setDraftBoardName] = useState(DEFAULT_BOARD_NAME);
+  const [draftEdition, setDraftEdition] = useState(DEFAULT_BOARD_EDITION);
+  const [draftAccentColor, setDraftAccentColor] = useState(DEFAULT_BOARD_ACCENT_COLOR);
+  const [draftSurfaceColor, setDraftSurfaceColor] = useState(DEFAULT_BOARD_SURFACE_COLOR);
+  const [savingBranding, setSavingBranding] = useState(false);
+  const [brandingSavedNotice, setBrandingSavedNotice] = useState(false);
+
   const playerIdsKey = room.players.map((p) => p.id).join(',');
   const savedOrderKey = room.diceTurnOrder.join(',');
 
@@ -263,6 +276,22 @@ export function SettingsView() {
     setMortgageDefaultRounds(String(getMortgageDefaultRounds(room.settings)));
     setUnlimitedBank(room.settings?.unlimitedBank ?? true);
     setBankBalance(String(room.bankBalance ?? 205800));
+    setDraftBoardName(room.settings?.boardName?.trim() || DEFAULT_BOARD_NAME);
+    setDraftEdition(
+      room.settings?.edition?.trim() ||
+        room.settings?.themeName?.trim() ||
+        DEFAULT_BOARD_EDITION
+    );
+    setDraftAccentColor(
+      room.settings?.boardAccentColor && /^#[0-9A-Fa-f]{6}$/.test(room.settings.boardAccentColor)
+        ? room.settings.boardAccentColor.toUpperCase()
+        : DEFAULT_BOARD_ACCENT_COLOR
+    );
+    setDraftSurfaceColor(
+      room.settings?.boardSurfaceColor && /^#[0-9A-Fa-f]{6}$/.test(room.settings.boardSurfaceColor)
+        ? room.settings.boardSurfaceColor.toUpperCase()
+        : DEFAULT_BOARD_SURFACE_COLOR
+    );
   }, [
     room.settings?.name,
     room.settings?.currencySymbol,
@@ -271,6 +300,11 @@ export function SettingsView() {
     room.settings?.jailBailFine,
     room.settings?.mortgageDefaultRounds,
     room.settings?.unlimitedBank,
+    room.settings?.boardName,
+    room.settings?.edition,
+    room.settings?.themeName,
+    room.settings?.boardAccentColor,
+    room.settings?.boardSurfaceColor,
     room.bankBalance,
   ]);
 
@@ -431,12 +465,45 @@ export function SettingsView() {
   const chanceCardCount = customChanceCount > 0 ? customChanceCount : DEFAULT_CHANCE_CARDS.length;
   const chestCardCount = customChestCount > 0 ? customChestCount : DEFAULT_COMMUNITY_CHEST_CARDS.length;
 
-  const activeThemeName = room.settings?.themeName?.trim() || DEFAULT_THEME_NAME;
+  const activeBoardName = room.settings?.boardName?.trim() || DEFAULT_BOARD_NAME;
+  const activeEdition =
+    room.settings?.edition?.trim() || room.settings?.themeName?.trim() || DEFAULT_BOARD_EDITION;
+  const activeThemeName = room.settings?.themeName?.trim() || activeEdition || DEFAULT_THEME_NAME;
   const activeCurrencyCode = (room.settings?.currencyCode?.trim() || currency).toUpperCase();
   const groupColorOverrides = useMemo(
     () => getGroupColorOverrides(spaceOverrides),
     [spaceOverrides]
   );
+
+  const handleSaveBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingBranding) return;
+    const cleanName = draftBoardName.trim().slice(0, 32) || DEFAULT_BOARD_NAME;
+    const cleanEdition = draftEdition.trim().slice(0, 36) || DEFAULT_BOARD_EDITION;
+    const cleanAccent = /^#[0-9A-Fa-f]{6}$/.test(draftAccentColor)
+      ? draftAccentColor.toUpperCase()
+      : DEFAULT_BOARD_ACCENT_COLOR;
+    const cleanSurface = /^#[0-9A-Fa-f]{6}$/.test(draftSurfaceColor)
+      ? draftSurfaceColor.toUpperCase()
+      : DEFAULT_BOARD_SURFACE_COLOR;
+
+    setSavingBranding(true);
+    try {
+      const ok = await roomService.updateSettings({
+        boardName: cleanName,
+        edition: cleanEdition,
+        themeName: cleanEdition,
+        boardAccentColor: cleanAccent,
+        boardSurfaceColor: cleanSurface,
+      });
+      if (ok) {
+        setBrandingSavedNotice(true);
+        window.setTimeout(() => setBrandingSavedNotice(false), 2400);
+      }
+    } finally {
+      setSavingBranding(false);
+    }
+  };
   const ownedPropertiesCount = useMemo(
     () =>
       Object.values(spaceOverrides).filter(
@@ -1427,25 +1494,231 @@ export function SettingsView() {
             transition={{ duration: 0.18 }}
             className="space-y-5"
           >
+            {/* Board Branding & Color Theme — Banker Only */}
+            <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span
+                    style={{ backgroundColor: draftAccentColor }}
+                    className="w-10 h-10 rounded-xl text-white inline-flex items-center justify-center shrink-0 transition-colors"
+                  >
+                    <Palette size={19} />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                      Board Branding &amp; Color Theme
+                    </h2>
+                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                      Customize the board center title, edition label, accent bar, and surface tint for every player.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Center Mini Preview */}
+              <div
+                style={{ backgroundColor: draftSurfaceColor }}
+                className="relative rounded-2xl border border-slate-200/90 dark:border-slate-700 px-4 py-5 flex flex-col items-center justify-center text-center gap-1.5 overflow-hidden"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 hidden dark:block bg-slate-950/88"
+                />
+                <span className="relative z-10 font-display font-extrabold text-lg sm:text-xl tracking-[0.16em] text-slate-900 dark:text-white uppercase break-words max-w-full leading-none">
+                  {draftBoardName.trim() || DEFAULT_BOARD_NAME}
+                </span>
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: draftAccentColor }}
+                  className="relative z-10 h-[3px] w-12 rounded-full transition-colors"
+                />
+                <span className="relative z-10 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-300 leading-none truncate max-w-full">
+                  {draftEdition.trim() || DEFAULT_BOARD_EDITION}
+                </span>
+              </div>
+
+              <form onSubmit={handleSaveBranding} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="settings-board-name"
+                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
+                    >
+                      Board Title / Name
+                    </label>
+                    <input
+                      id="settings-board-name"
+                      type="text"
+                      maxLength={32}
+                      value={draftBoardName}
+                      onChange={(e) => setDraftBoardName(e.target.value)}
+                      placeholder="MONOPOLY"
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm font-display font-bold uppercase tracking-wider bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="settings-board-edition"
+                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
+                    >
+                      Edition / Version Label
+                    </label>
+                    <input
+                      id="settings-board-edition"
+                      type="text"
+                      maxLength={36}
+                      value={draftEdition}
+                      onChange={(e) => setDraftEdition(e.target.value)}
+                      placeholder="Global Edition"
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Preset Color Themes */}
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Theme Presets
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {BOARD_THEME_PRESETS.map((preset) => {
+                      const active =
+                        draftAccentColor.toUpperCase() === preset.accentColor.toUpperCase() &&
+                        draftSurfaceColor.toUpperCase() === preset.surfaceColor.toUpperCase();
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setDraftAccentColor(preset.accentColor);
+                            setDraftSurfaceColor(preset.surfaceColor);
+                          }}
+                          className={`min-h-[44px] px-3 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
+                            active
+                              ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          }`}
+                        >
+                          <span className="flex items-center shrink-0">
+                            <span
+                              className="w-4 h-4 rounded-full border border-black/10"
+                              style={{ backgroundColor: preset.accentColor }}
+                            />
+                            <span
+                              className="w-4 h-4 rounded-full border border-black/15 -ml-1.5"
+                              style={{ backgroundColor: preset.surfaceColor }}
+                            />
+                          </span>
+                          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {preset.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Custom Hex Color Pickers */}
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 cursor-pointer">
+                    <span className="min-w-0">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Accent
+                      </span>
+                      <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
+                        {draftAccentColor}
+                      </span>
+                    </span>
+                    <input
+                      type="color"
+                      aria-label="Board accent color"
+                      value={draftAccentColor}
+                      onChange={(e) => setDraftAccentColor(e.target.value.toUpperCase())}
+                      className="w-8 h-8 rounded-lg border-0 bg-transparent cursor-pointer shrink-0"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 cursor-pointer">
+                    <span className="min-w-0">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Surface
+                      </span>
+                      <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
+                        {draftSurfaceColor}
+                      </span>
+                    </span>
+                    <input
+                      type="color"
+                      aria-label="Board surface color"
+                      value={draftSurfaceColor}
+                      onChange={(e) => setDraftSurfaceColor(e.target.value.toUpperCase())}
+                      className="w-8 h-8 rounded-lg border-0 bg-transparent cursor-pointer shrink-0"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftBoardName(DEFAULT_BOARD_NAME);
+                        setDraftEdition(DEFAULT_BOARD_EDITION);
+                        setDraftAccentColor(DEFAULT_BOARD_ACCENT_COLOR);
+                        setDraftSurfaceColor(DEFAULT_BOARD_SURFACE_COLOR);
+                      }}
+                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <RotateCcw size={13} />
+                      Reset Defaults
+                    </button>
+                    <AnimatePresence>
+                      {brandingSavedNotice && (
+                        <motion.span
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
+                        >
+                          <Check size={14} />
+                          Saved
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  <motion.button
+                    whileTap={{ scale: 0.98 }}
+                    type="submit"
+                    disabled={savingBranding}
+                    className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
+                  >
+                    {savingBranding ? 'Saving...' : 'Save Branding & Theme'}
+                  </motion.button>
+                </div>
+              </form>
+            </section>
+
             {/* Board Setup / Theme (Import & Export) — Banker Only */}
             <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
                   <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
-                    <Palette size={19} />
+                    <FileJson size={19} />
                   </span>
                   <div className="min-w-0">
                     <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
                       Board Setup / Theme (Import &amp; Export)
                     </h2>
                     <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                      Download a JSON template, customize cities, colors, prices, rents, taxes, and card decks, or import a saved theme.
+                      Download a JSON template, customize board name, edition, colors, cities, prices, rents, taxes, and card decks, or import a saved theme.
                     </p>
                   </div>
                 </div>
 
                 <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-900/70 text-xs font-semibold text-emerald-800 dark:text-emerald-300 self-start shrink-0">
-                  {activeThemeName}
+                  {activeBoardName} · {activeThemeName}
                 </span>
               </div>
 
@@ -1792,10 +2065,24 @@ export function SettingsView() {
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 grid grid-cols-2 gap-2.5 text-xs">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Theme
+                  Board Name
                 </p>
-                <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {pendingImport.summary.themeName}
+                <p className="font-display font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {pendingImport.summary.boardName}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Edition / Theme
+                </p>
+                <p className="font-semibold text-slate-900 dark:text-slate-100 truncate inline-flex items-center gap-1.5 max-w-full">
+                  {pendingImport.summary.accentColor && (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/15"
+                      style={{ backgroundColor: pendingImport.summary.accentColor }}
+                    />
+                  )}
+                  <span className="truncate">{pendingImport.summary.edition}</span>
                 </p>
               </div>
               <div>

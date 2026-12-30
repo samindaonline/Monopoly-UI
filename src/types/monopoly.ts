@@ -170,6 +170,10 @@ export interface RoomSettings {
   currencySymbol: string;
   currencyCode?: string;
   themeName?: string;
+  boardName?: string;
+  edition?: string;
+  boardAccentColor?: string;
+  boardSurfaceColor?: string;
   startingCash: number;
   passGoAmount: number;
   jailBailFine?: number;

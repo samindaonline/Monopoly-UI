@@ -24,8 +24,28 @@ import {
 import { getJailBailFine, getMortgageDefaultRounds } from './format';
 
 export const BOARD_SETUP_SCHEMA_VERSION = '1.0.0';
+export const DEFAULT_BOARD_NAME = 'MONOPOLY';
+export const DEFAULT_BOARD_EDITION = 'Global Edition';
 export const DEFAULT_THEME_NAME = 'Global Edition';
 export const DEFAULT_CURRENCY_CODE = 'LKR';
+export const DEFAULT_BOARD_ACCENT_COLOR = '#E11D48';
+export const DEFAULT_BOARD_SURFACE_COLOR = '#F8FAFC';
+
+export interface BoardThemePreset {
+  id: string;
+  label: string;
+  accentColor: string;
+  surfaceColor: string;
+}
+
+export const BOARD_THEME_PRESETS: readonly BoardThemePreset[] = [
+  { id: 'classic-slate', label: 'Classic Slate', accentColor: '#E11D48', surfaceColor: '#F8FAFC' },
+  { id: 'emerald-felt', label: 'Emerald Felt', accentColor: '#059669', surfaceColor: '#ECFDF5' },
+  { id: 'royal-ocean', label: 'Royal Ocean', accentColor: '#2563EB', surfaceColor: '#EFF6FF' },
+  { id: 'ceylon-gold', label: 'Ceylon Gold', accentColor: '#D97706', surfaceColor: '#FFFBEB' },
+  { id: 'vintage-linen', label: 'Vintage Linen', accentColor: '#B91C1C', surfaceColor: '#F7F3EA' },
+  { id: 'midnight-indigo', label: 'Midnight Indigo', accentColor: '#4F46E5', surfaceColor: '#EEF2FF' },
+] as const;
 
 export type BoardSetupTileType =
   | 'property'
@@ -53,11 +73,15 @@ export const VALID_BOARD_SETUP_TILE_TYPES: readonly BoardSetupTileType[] = [
 ] as const;
 
 export interface BoardSetupMeta {
+  boardName: string;
+  edition: string;
   themeName: string;
   currencySymbol: string;
   currencyCode: string;
   goSalary: number;
   version: string;
+  accentColor?: string;
+  surfaceColor?: string;
 }
 
 export interface BoardSetupTile {
@@ -97,10 +121,14 @@ export interface BoardSetupJson {
 }
 
 export interface BoardSetupSummary {
+  boardName: string;
+  edition: string;
   themeName: string;
   currencySymbol: string;
   currencyCode: string;
   goSalary: number;
+  accentColor?: string;
+  surfaceColor?: string;
   tileCount: number;
   propertyCount: number;
   chanceCount: number;
@@ -177,10 +205,21 @@ export function exportBoardSetupJson(params: {
   const currencyCode = (settings.currencyCode?.trim() || currencySymbol || DEFAULT_CURRENCY_CODE)
     .toUpperCase()
     .slice(0, 8);
-  const themeName = (settings.themeName?.trim() || settings.name?.trim() || DEFAULT_THEME_NAME).slice(
-    0,
-    48
-  );
+  const boardName = (settings.boardName?.trim() || DEFAULT_BOARD_NAME).slice(0, 32);
+  const edition = (
+    settings.edition?.trim() ||
+    settings.themeName?.trim() ||
+    DEFAULT_BOARD_EDITION
+  ).slice(0, 36);
+  const themeName = (settings.themeName?.trim() || edition || DEFAULT_THEME_NAME).slice(0, 48);
+  const accentColor =
+    settings.boardAccentColor && HEX_COLOR_RE.test(settings.boardAccentColor)
+      ? settings.boardAccentColor.toUpperCase()
+      : DEFAULT_BOARD_ACCENT_COLOR;
+  const surfaceColor =
+    settings.boardSurfaceColor && HEX_COLOR_RE.test(settings.boardSurfaceColor)
+      ? settings.boardSurfaceColor.toUpperCase()
+      : DEFAULT_BOARD_SURFACE_COLOR;
   const goSalary = Math.max(0, Math.min(100_000, Math.round(settings.passGoAmount ?? 2000)));
 
   const tiles: BoardSetupTile[] = MONOPOLY_GLOBAL_SPACES.map((space) => {
@@ -238,11 +277,15 @@ export function exportBoardSetupJson(params: {
 
   return {
     meta: {
+      boardName,
+      edition,
       themeName,
       currencySymbol,
       currencyCode,
       goSalary,
       version: BOARD_SETUP_SCHEMA_VERSION,
+      accentColor,
+      surfaceColor,
     },
     tiles,
     chanceCards: (activeChance.length > 0 ? activeChance : DEFAULT_CHANCE_CARDS).map(toExportCard),
@@ -268,6 +311,10 @@ export function buildTemplateBoardSetupJson(params?: {
     settings: {
       name: DEFAULT_THEME_NAME,
       themeName: DEFAULT_THEME_NAME,
+      boardName: DEFAULT_BOARD_NAME,
+      edition: DEFAULT_BOARD_EDITION,
+      boardAccentColor: DEFAULT_BOARD_ACCENT_COLOR,
+      boardSurfaceColor: DEFAULT_BOARD_SURFACE_COLOR,
       currencySymbol,
       currencyCode,
       startingCash: 15000,
@@ -329,12 +376,59 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
     pushErr('"meta" must be an object if provided.');
   }
 
-  const themeName =
+  const rawThemeName =
     typeof rawMeta.themeName === 'string' && rawMeta.themeName.trim()
       ? rawMeta.themeName.trim().slice(0, 48)
-      : 'Custom Board';
+      : undefined;
   if ('themeName' in rawMeta && (typeof rawMeta.themeName !== 'string' || !rawMeta.themeName.trim())) {
     pushErr('"meta.themeName" must be a non-empty string.');
+  }
+
+  const boardName =
+    typeof rawMeta.boardName === 'string' && rawMeta.boardName.trim()
+      ? rawMeta.boardName.trim().slice(0, 32)
+      : DEFAULT_BOARD_NAME;
+  if (
+    'boardName' in rawMeta &&
+    (typeof rawMeta.boardName !== 'string' ||
+      !rawMeta.boardName.trim() ||
+      rawMeta.boardName.trim().length > 32)
+  ) {
+    pushErr('"meta.boardName" must be a 1–32 character string (e.g., "MONOPOLY", "CEYLONOPOLY").');
+  }
+
+  const rawEdition =
+    typeof rawMeta.edition === 'string' && rawMeta.edition.trim()
+      ? rawMeta.edition.trim().slice(0, 36)
+      : undefined;
+  if (
+    'edition' in rawMeta &&
+    (typeof rawMeta.edition !== 'string' ||
+      !rawMeta.edition.trim() ||
+      rawMeta.edition.trim().length > 36)
+  ) {
+    pushErr('"meta.edition" must be a 1–36 character string (e.g., "Global Edition").');
+  }
+
+  const edition = (rawEdition || rawThemeName || DEFAULT_BOARD_EDITION).slice(0, 36);
+  const themeName = (rawThemeName || rawEdition || 'Custom Board').slice(0, 48);
+
+  let accentColor: string | undefined;
+  if ('accentColor' in rawMeta && rawMeta.accentColor !== undefined && rawMeta.accentColor !== '') {
+    if (typeof rawMeta.accentColor !== 'string' || !HEX_COLOR_RE.test(rawMeta.accentColor.trim())) {
+      pushErr('"meta.accentColor" must be a valid hex color (#RRGGBB).');
+    } else {
+      accentColor = rawMeta.accentColor.trim().toUpperCase();
+    }
+  }
+
+  let surfaceColor: string | undefined;
+  if ('surfaceColor' in rawMeta && rawMeta.surfaceColor !== undefined && rawMeta.surfaceColor !== '') {
+    if (typeof rawMeta.surfaceColor !== 'string' || !HEX_COLOR_RE.test(rawMeta.surfaceColor.trim())) {
+      pushErr('"meta.surfaceColor" must be a valid hex color (#RRGGBB).');
+    } else {
+      surfaceColor = rawMeta.surfaceColor.trim().toUpperCase();
+    }
   }
 
   const currencySymbol =
@@ -691,11 +785,15 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
 
   const data: BoardSetupJson = {
     meta: {
+      boardName,
+      edition,
       themeName,
       currencySymbol,
       currencyCode,
       goSalary: resolvedGoSalary,
       version,
+      ...(accentColor ? { accentColor } : {}),
+      ...(surfaceColor ? { surfaceColor } : {}),
     },
     tiles: normalizedTiles,
     chanceCards,
@@ -707,10 +805,14 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
     valid: true,
     data,
     summary: {
+      boardName,
+      edition,
       themeName,
       currencySymbol,
       currencyCode,
       goSalary: resolvedGoSalary,
+      ...(accentColor ? { accentColor } : {}),
+      ...(surfaceColor ? { surfaceColor } : {}),
       tileCount: normalizedTiles.length,
       propertyCount,
       chanceCount: chanceCards.length,

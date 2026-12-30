@@ -53,11 +53,15 @@ service cloud.firestore {
     function isValidRoomSettings(s) {
       return s is map
         && s.keys().hasAll(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
-        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
+        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'boardName', 'edition', 'boardAccentColor', 'boardSurfaceColor', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
         && s.name is string && s.name.size() >= 1 && s.name.size() <= 40
         && s.currencySymbol is string && s.currencySymbol.size() >= 1 && s.currencySymbol.size() <= 4
         && (!('currencyCode' in s) || (s.currencyCode is string && s.currencyCode.size() >= 1 && s.currencyCode.size() <= 8))
         && (!('themeName' in s) || (s.themeName is string && s.themeName.size() >= 1 && s.themeName.size() <= 48))
+        && (!('boardName' in s) || (s.boardName is string && s.boardName.size() >= 1 && s.boardName.size() <= 32))
+        && (!('edition' in s) || (s.edition is string && s.edition.size() >= 1 && s.edition.size() <= 36))
+        && (!('boardAccentColor' in s) || (s.boardAccentColor is string && s.boardAccentColor.size() == 7 && s.boardAccentColor.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!('boardSurfaceColor' in s) || (s.boardSurfaceColor is string && s.boardSurfaceColor.size() == 7 && s.boardSurfaceColor.matches('^#[0-9A-Fa-f]{6}$')))
         && s.startingCash is number && s.startingCash >= 0 && s.startingCash <= 1000000
         && s.passGoAmount is number && s.passGoAmount >= 0 && s.passGoAmount <= 100000
         && (!('jailBailFine' in s) || (s.jailBailFine is number && s.jailBailFine >= 0 && s.jailBailFine <= 100000))
