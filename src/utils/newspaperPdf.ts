@@ -114,6 +114,12 @@ function measureArticleHeight(
     colWidth
   ) as string[];
 
+  doc.setFont('times', 'italic');
+  doc.setFontSize(8.2);
+  const commentaryLines = article.commentary
+    ? (doc.splitTextToSize(sanitizePdfText(article.commentary), colWidth - 10) as string[])
+    : [];
+
   const valueHeight = article.amount ? 11 : 0;
   return (
     12 + // kicker line
@@ -122,6 +128,7 @@ function measureArticleHeight(
     11 + // byline
     valueHeight +
     bodyLines.length * 11.8 +
+    (commentaryLines.length > 0 ? commentaryLines.length * 10.2 + 9 : 0) +
     18 // bottom divider padding
   );
 }
@@ -171,6 +178,16 @@ function renderArticleInColumn(
   doc.setFontSize(9.2);
   doc.setTextColor(41, 37, 36);
   y = renderWrappedText(doc, article.body, x, y, colWidth, 11.8);
+
+  if (article.commentary) {
+    const startNoteY = y + 1;
+    doc.setFont('times', 'italic');
+    doc.setFontSize(8.2);
+    doc.setTextColor(87, 83, 78);
+    y = renderWrappedText(doc, article.commentary, x + 8, y + 5, colWidth - 10, 10.2);
+    drawVerticalRule(doc, x + 2, startNoteY, y - 4, 1.4, kickerRgb);
+    y += 2;
+  }
 
   y += 6;
   drawHorizontalRule(doc, x, x + colWidth, y, 0.5, [214, 206, 190]);
@@ -374,6 +391,23 @@ export async function exportNewspaperToPdf(
   doc.setFontSize(9.8);
   doc.setTextColor(28, 25, 23);
   leftY = renderWrappedText(doc, lead.body, marginX, leftY, leftColWidth, 13.2);
+
+  if (lead.commentary) {
+    const noteStart = leftY + 2;
+    doc.setFont('times', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(87, 83, 78);
+    leftY = renderWrappedText(
+      doc,
+      lead.commentary,
+      marginX + 9,
+      leftY + 6,
+      leftColWidth - 12,
+      11
+    );
+    drawVerticalRule(doc, marginX + 2, noteStart, leftY - 4, 1.6, [154, 52, 18]);
+    leftY += 2;
+  }
 
   leftY += 8;
   drawHorizontalRule(doc, marginX, marginX + leftColWidth, leftY, 0.8, [28, 25, 23]);

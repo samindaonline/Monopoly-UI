@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
 import { MAX_JAIL_ATTEMPTS, type RentRequest } from '../types/monopoly';
+import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
 import { clampJailAttempts, formatMoney, getJailBailFine } from '../utils/format';
 import { MONIVO_OWL_SRC, MonivoWordmark } from './MonivoBrand';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -30,6 +31,9 @@ const QUICK_CHIPS = [10, 20, 50, 100, 500, 1000];
 export function MoneyTabView() {
   const room = useAppSelector((s) => s.room);
   const activeAuction = useAppSelector((s) => s.board.activeAuction);
+  const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const boardState = useAppSelector((s) => s.board.gameState);
+  const agreements = useAppSelector((s) => s.agreements.items);
   const rentRequests = useAppSelector((s) => s.transactions.rentRequests);
   const currency = room.settings?.currencySymbol || 'LKR';
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
@@ -56,6 +60,31 @@ export function MoneyTabView() {
   // Pending payment requests state
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [resolveReq, setResolveReq] = useState<RentRequest | null>(null);
+  const [confirmBankrupt, setConfirmBankrupt] = useState(false);
+  const [declaringBankrupt, setDeclaringBankrupt] = useState(false);
+
+  const bankruptcyEligibility = useMemo(
+    () =>
+      calculateBankruptcyEligibility({
+        player: currentPlayer,
+        rentRequests,
+        spaceOverrides,
+        agreements,
+        boardState,
+      }),
+    [currentPlayer, rentRequests, spaceOverrides, agreements, boardState]
+  );
+
+  const handleDeclareSelfBankruptcy = async () => {
+    if (!bankruptcyEligibility.isEligible || declaringBankrupt) return;
+    setDeclaringBankrupt(true);
+    try {
+      const ok = await roomService.declareSelfBankruptcy();
+      if (ok) setConfirmBankrupt(false);
+    } finally {
+      setDeclaringBankrupt(false);
+    }
+  };
 
   const prevPlayerIdRef = useRef<string | null>(null);
   const prevBalanceRef = useRef<number | null>(null);
@@ -1025,6 +1054,98 @@ export function MoneyTabView() {
                 </div>
               )}
             </>
+          )}
+
+          {(currentPlayer.isBankrupt || bankruptcyEligibility.hasActiveObligation) && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+              {currentPlayer.isBankrupt ? (
+                <div className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 px-3.5 py-3 text-xs text-rose-800 dark:text-rose-200 font-semibold">
+                  You have declared bankruptcy. Transfers, rolls, and purchases are paused.
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      Bankruptcy Eligibility
+                    </p>
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                        bankruptcyEligibility.isEligible
+                          ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {bankruptcyEligibility.isEligible ? 'Eligible' : 'Not Eligible'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center font-num">
+                    <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70 py-1.5 px-2">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Owed</p>
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {formatMoney(bankruptcyEligibility.totalAmountOwed, currency)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70 py-1.5 px-2">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Cash</p>
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {formatMoney(bankruptcyEligibility.currentCash, currency)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70 py-1.5 px-2">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Max Liquid.</p>
+                      <p
+                        className={`text-xs font-bold ${
+                          bankruptcyEligibility.isEligible
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {formatMoney(bankruptcyEligibility.maxLiquidatableValue, currency)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {bankruptcyEligibility.reason}
+                  </p>
+
+                  {confirmBankrupt && bankruptcyEligibility.isEligible ? (
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={declaringBankrupt}
+                        onClick={() => setConfirmBankrupt(false)}
+                        className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={declaringBankrupt}
+                        onClick={() => void handleDeclareSelfBankruptcy()}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                      >
+                        {declaringBankrupt ? 'Filing...' : 'Confirm Bankruptcy'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!bankruptcyEligibility.isEligible || declaringBankrupt}
+                      onClick={() => setConfirmBankrupt(true)}
+                      className={`w-full min-h-[42px] px-4 rounded-xl text-xs font-bold transition-colors ${
+                        bankruptcyEligibility.isEligible
+                          ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      Declare Bankruptcy
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </section>

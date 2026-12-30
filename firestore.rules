@@ -679,8 +679,14 @@ service cloud.firestore {
                      == get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.jailFreeCards - 1
                 )
                 || (
+                  playerId == request.auth.uid
+                  && existing().isBankrupt == false
+                  && incoming().isBankrupt == true
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['isBankrupt', 'updatedAt'])
+                )
+                || (
                   isRoomBankerOrOwner(roomCode)
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isBankrupt', 'tokenId', 'boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'tokenId', 'boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'updatedAt'])
                 )
               )
             )
@@ -1345,7 +1351,11 @@ service cloud.firestore {
               )
             )
             || (
-              (existing().fromId == request.auth.uid || isRoomBankerOrOwner(roomCode))
+              isRoomBankerOrOwner(roomCode)
+              && incoming().status in ['declined', 'cancelled']
+            )
+            || (
+              existing().fromId == request.auth.uid
               && incoming().status == 'cancelled'
             )
           );

@@ -110,6 +110,7 @@ import {
   normalizeCardActionType,
   sanitizeCardParams,
 } from '../utils/cardActionEngine';
+import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
 import { calculateTableGdp, evaluateGdpNewsAlert } from '../utils/gdpCalculator';
 import { clampJailAttempts, getJailBailFine, getMortgageDefaultRounds } from '../utils/format';
 import { calculatePropertyRentForOwner, getSharedDoublesState } from '../utils/rentHelpers';
@@ -2351,10 +2352,77 @@ class FirebaseRoomService {
     }, 'transferMoney');
   }
 
+  public async declareSelfBankruptcy(explicitAmountOwed = 0): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const state = store.getState();
+      const player = state.room.players.find((p) => p.id === uid);
+      if (!player) {
+        throw new GameRuleError('Your player seat was not found.');
+      }
+      const eligibility = calculateBankruptcyEligibility({
+        player,
+        rentRequests: state.transactions.rentRequests,
+        spaceOverrides: state.board.spaceOverrides,
+        agreements: state.agreements.items,
+        boardState: state.board.gameState,
+        explicitAmountOwed,
+      });
+      if (!eligibility.isEligible) {
+        throw new GameRuleError(eligibility.reason);
+      }
+
+      const playerRef = doc(db, 'rooms', code, 'players', uid);
+      const ntfId = createSafeId('ntf');
+      const ntfRef = doc(db, 'rooms', code, 'notifications', ntfId);
+      const currency = state.room.settings?.currencySymbol || '$';
+
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(playerRef);
+        if (!snap.exists()) {
+          throw new GameRuleError('Your player seat was not found.');
+        }
+        const liveData = snap.data();
+        if (Boolean(liveData.isBankrupt)) {
+          throw new GameRuleError('You have already declared bankruptcy.');
+        }
+        const liveCash = Math.max(0, Math.round(Number(liveData.balance ?? 0)));
+        if (eligibility.totalAmountOwed <= liveCash) {
+          throw new GameRuleError('Your current cash now covers all active obligations.');
+        }
+        const liveMaxLiquidatable =
+          liveCash +
+          eligibility.unmortgagedPropertyMortgageValue +
+          eligibility.buildingLiquidationRefund +
+          eligibility.activeAgreedCashAssets;
+        if (liveMaxLiquidatable >= eligibility.totalAmountOwed) {
+          throw new GameRuleError(
+            'Your maximum liquidatable wealth can cover your obligations.'
+          );
+        }
+
+        tx.update(playerRef, {
+          isBankrupt: true,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(
+          ntfRef,
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: 'Player Declared Bankrupt',
+            message: `${String(liveData.name || player.name)} formally declared bankruptcy facing ${formatMoneySimple(currency, eligibility.totalAmountOwed)} owed against ${formatMoneySimple(currency, liveMaxLiquidatable)} max liquidatable assets.`.slice(0, 220),
+            amount: Math.min(100000000, Math.max(0, Math.round(eligibility.totalAmountOwed))),
+            highlight: true,
+            createdBy: uid,
+          })
+        );
+      });
+    }, 'declareSelfBankruptcy');
+  }
+
   public async managePlayer(params: {
     targetPlayerId: string;
     action:
-      | 'toggle_bankrupt'
       | 'remove_player'
       | 'set_balance'
       | 'send_to_jail'
@@ -2396,28 +2464,6 @@ class FirebaseRoomService {
         }
         const targetData = targetSnap.data();
         const members: string[] = Array.isArray(roomData.memberUids) ? roomData.memberUids : [];
-
-        if (params.action === 'toggle_bankrupt') {
-          const next = !Boolean(targetData.isBankrupt);
-          tx.update(targetRef, {
-            isBankrupt: next,
-            updatedAt: serverTimestamp(),
-          });
-          tx.set(
-            ntfRef,
-            buildNotificationDoc({
-              id: ntfId,
-              category: 'room',
-              title: next ? 'Player Declared Bankrupt' : 'Player Restored',
-              message: next
-                ? `${targetData.name} was marked bankrupt by the Banker.`
-                : `${targetData.name} is active again.`,
-              highlight: false,
-              createdBy: uid,
-            })
-          );
-          return;
-        }
 
         if (params.action === 'remove_player') {
           if (
@@ -7215,6 +7261,8 @@ class FirebaseRoomService {
               createdAt: serverTimestamp(),
             });
 
+            const totalBids = Math.max(1, Number(auction.bidCount ?? 1));
+            const bidSummary = totalBids > 1 ? ` after ${totalBids} bids` : '';
             const ntfId = createSafeId('ntf');
             tx.set(
               doc(db, 'rooms', code, 'notifications', ntfId),
@@ -7222,7 +7270,7 @@ class FirebaseRoomService {
                 id: ntfId,
                 category: 'bank_collect',
                 title: 'Property Auction Won',
-                message: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}!`,
+                message: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}${bidSummary}!`,
                 amount: winningBid,
                 highlight: true,
                 createdBy: uid,
@@ -7459,6 +7507,8 @@ class FirebaseRoomService {
               createdAt: serverTimestamp(),
             });
 
+            const totalBids = Math.max(1, Number(auction.bidCount ?? 1));
+            const bidSummary = totalBids > 1 ? ` after ${totalBids} bids` : '';
             const ntfId = createSafeId('ntf');
             tx.set(
               doc(db, 'rooms', code, 'notifications', ntfId),
@@ -7466,7 +7516,7 @@ class FirebaseRoomService {
                 id: ntfId,
                 category: 'bank_collect',
                 title: 'Property Auction Won',
-                message: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}!`,
+                message: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}${bidSummary}!`,
                 amount: winningBid,
                 highlight: true,
                 createdBy: uid,
@@ -10414,13 +10464,36 @@ class FirebaseRoomService {
       if (!snap.exists()) return;
       const data = snap.data();
       if (data.status !== 'pending') return;
-      if (data.toId !== uid) {
-        throw new GameRuleError('Only the requested player can decline this request.');
+      const roomState = store.getState().room;
+      const isBanker = roomState.ownerUid ? roomState.ownerUid === uid : roomState.bankerId === uid;
+      const isRecipient = data.toId === uid;
+      if (!isRecipient && !isBanker) {
+        throw new GameRuleError('Only the requested player or the Banker can decline this request.');
       }
       await updateDoc(reqRef, {
         status: 'declined',
         updatedAt: serverTimestamp(),
       });
+      if (isBanker && !isRecipient) {
+        const ntfId = createSafeId('ntf');
+        const currency = roomState.settings?.currencySymbol || '$';
+        const reqLabel =
+          data.requestType === 'bank_payment' || data.fromId === 'BANK'
+            ? String(data.reason || data.propertyName || 'Bank payment')
+            : `${String(data.propertyName || 'Rent')} rent`;
+        await setDoc(
+          doc(db, 'rooms', code, 'notifications', ntfId),
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'room',
+            title: 'Payment Request Declined',
+            message: `Banker declined ${reqLabel} (${formatMoneySimple(currency, Number(data.amount || 0))}) from ${String(data.fromName || 'sender')} to ${String(data.toName || 'player')}.`.slice(0, 220),
+            amount: Math.min(100000000, Math.max(0, Math.round(Number(data.amount || 0)))),
+            highlight: false,
+            createdBy: uid,
+          })
+        );
+      }
     }, 'declineRentRequest');
   }
 

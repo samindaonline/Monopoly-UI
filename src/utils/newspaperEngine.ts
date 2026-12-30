@@ -46,6 +46,7 @@ export interface NewspaperArticle {
   score: number;
   createdAt: number;
   isEditorialSynthesis?: boolean;
+  commentary?: string;
 }
 
 export interface PlayerWealthStanding {
@@ -145,6 +146,7 @@ const PROPERTY_NOTIFICATION_TITLES = new Set([
   'Property Unmortgaged',
   'Property Sold to Bank',
   'Property Deed Transferred',
+  'Mortgage Defaulted',
 ]);
 
 const JAIL_NOTIFICATION_TITLES = new Set([
@@ -162,6 +164,38 @@ const GDP_NOTIFICATION_TITLES = new Set([
   'Higher GDP Report',
   'Low GDP Report',
 ]);
+
+const DEAL_NOTIFICATION_TITLES = new Set([
+  'Deal Agreed',
+  'Deal Settled',
+]);
+
+const BANKRUPTCY_NOTIFICATION_TITLES = new Set([
+  'Player Declared Bankrupt',
+]);
+
+function pickTemplate(seed: string, templates: string[]): string {
+  if (templates.length === 0) return '';
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const index = Math.abs(hash) % templates.length;
+  return templates[index];
+}
+
+function extractLeadingActor(message: string, players: Player[]): string | null {
+  const trimmed = (message || '').trim();
+  const sorted = [...players].sort((a, b) => b.name.length - a.name.length);
+  for (const player of sorted) {
+    if (player.name && trimmed.toLowerCase().startsWith(player.name.toLowerCase())) {
+      return player.name;
+    }
+  }
+  const match = trimmed.match(/^(.+?)\s+(?:landed|drew|was|rolled|used|paid|sent|mortgaged|sold|won|formally|agreed)\b/i);
+  return match ? match[1].trim() : null;
+}
 
 function isPropertyRelatedTransaction(tx: Transaction): boolean {
   const note = (tx.note || '').trim();
@@ -194,41 +228,71 @@ function getBeatLabel(beat: ArticleBeat): string {
 
 function buildPropertyArticleFromNotification(
   ntf: RoomNotification,
-  currency: string
+  currency: string,
+  players: Player[],
+  isDistressSale: boolean,
+  lowCashThreshold: number
 ): NewspaperArticle {
   const amount = ntf.amount;
   const amountStr = amount ? formatMoney(amount, currency) : null;
+  const seed = ntf.id || `${ntf.title}-${ntf.createdAt}`;
+  const actor = extractLeadingActor(ntf.message || '', players);
+  const actorPlayer = actor ? players.find((p) => p.name === actor) : undefined;
   let kicker = 'Property Market';
   let headline = ntf.title;
-  let deck = ntf.message;
+  const deck = ntf.message;
   let body = ntf.message;
   let score = 70;
+  let commentary: string | undefined;
 
   switch (ntf.title) {
     case 'Hotel Built': {
       kicker = 'Grand Development';
       headline = amountStr
-        ? `Luxury Hotel Opens Following ${amountStr} Capital Outlay`
-        : 'Flagship Hotel Completion Reshapes Local Rent Schedule';
-      deck = ntf.message;
+        ? pickTemplate(seed, [
+            `Luxury Hotel Opens Following ${amountStr} Capital Outlay`,
+            `${amountStr} Flagship Hotel Raises the Stakes Across the Block`,
+            `Skyline Shift: New Hotel Debuts After ${amountStr} Build`,
+            `Peak Hospitality Arrives With ${amountStr} Hotel Completion`,
+          ])
+        : pickTemplate(seed, [
+            'Flagship Hotel Completion Reshapes Local Rent Schedule',
+            'Developer Elevates Block to Peak Hotel Tariffs',
+            'New Hotel Towers Over Competing City Holdings',
+          ]);
       body = `${ntf.message} By returning four residential houses back to the Bank inventory, ownership locks in peak hospitality rental tariffs across the block.`;
       score = 96;
+      if (actorPlayer && (actorPlayer.balance ?? 0) < lowCashThreshold) {
+        commentary = `Desk Note: ${actorPlayer.name} holds under ${formatMoney(lowCashThreshold, currency)} in cash reserves after this upgrade—one heavy rent landing could trigger a quick mortgage.`;
+      } else {
+        commentary = 'Desk Note: Hotel upgrades maximize per-landing rent while freeing four houses back to the Bank supply for rival builders.';
+      }
       break;
     }
     case 'House Built': {
       kicker = 'Residential Expansion';
       headline = amountStr
-        ? `New Residential Construction Priced at ${amountStr}`
-        : 'Developer Expands Housing Stock on Monopoly Holding';
-      deck = ntf.message;
+        ? pickTemplate(seed, [
+            `New Residential Construction Priced at ${amountStr}`,
+            `Housing Stock Tightens After ${amountStr} Build`,
+            `Developer Adds Fresh Residential Unit for ${amountStr}`,
+          ])
+        : pickTemplate(seed, [
+            'Developer Expands Housing Stock on Monopoly Holding',
+            'New Residential Build Lifts District Rent Pressure',
+            'Fresh Construction Deepens Owner Leverage',
+          ]);
       body = `${ntf.message} Additional residential capacity tightens housing supply at the Bank while raising landing costs for rival investors.`;
       score = 78;
       break;
     }
     case 'Property Deed Transferred': {
       kicker = 'Private Acquisition';
-      headline = 'Private Title Deed Changes Hands in Direct Negotiation';
-      deck = ntf.message;
+      headline = pickTemplate(seed, [
+        'Private Title Deed Changes Hands in Direct Negotiation',
+        'Backroom Closing: Deed Shifts Between Active Portfolios',
+        'Direct Transfer Alters Color-Group Balance Across the Table',
+      ]);
       body = `${ntf.message} Market observers note that direct player-to-player deed transfers frequently precede color-group consolidation and new building sprees.`;
       score = 91;
       break;
@@ -236,77 +300,167 @@ function buildPropertyArticleFromNotification(
     case 'Title Deed Issued': {
       kicker = 'Deed Registry';
       headline = amountStr
-        ? `Treasury Issues New Title Deed in ${amountStr} Closing`
-        : 'Bank Treasury Assigns Title Deed to Active Portfolio';
-      deck = ntf.message;
+        ? pickTemplate(seed, [
+            `Treasury Issues New Title Deed in ${amountStr} Closing`,
+            `Fresh Parcel Claimed From Bank Vault for ${amountStr}`,
+            `${amountStr} Registry Filing Moves Another Deed Off the Stack`,
+          ])
+        : pickTemplate(seed, [
+            'Bank Treasury Assigns Title Deed to Active Portfolio',
+            'New Deed Enters Private Hands at the Registry',
+            'Bank Stack Shrinks Following Latest Deed Closing',
+          ]);
       body = `${ntf.message} With the deed formally recorded in the registry, rival players landing on the parcel now face direct rent obligations.`;
       score = 84;
       break;
     }
     case 'Property Auction Won': {
-      kicker = 'Auction Result';
-      headline = amountStr
-        ? `Final Auction Result: Deed Sold for ${amountStr}`
-        : 'Final Auction Result: Title Deed Awarded to High Bidder';
-      deck = ntf.message;
-      body = `${ntf.message} After floor bidding closed, the final hammer settled ownership directly into private hands.`;
-      score = 90;
+      const bidCountMatch = (ntf.message || '').match(/after\s+(\d+)\s+bids?/i);
+      const bidCount = bidCountMatch ? Number(bidCountMatch[1]) : 0;
+      const isBiddingWar = bidCount >= 2;
+      kicker = isBiddingWar ? 'Bidding War Result' : 'Auction Result';
+      headline = isBiddingWar && amountStr
+        ? pickTemplate(seed, [
+            `Bidding War Ends: Deed Hammers at ${amountStr} After ${bidCount} Bids`,
+            `${bidCount}-Bid Floor Battle Closes at ${amountStr}`,
+            `Heated Auction Decides Ownership in ${bidCount} Rounds (${amountStr})`,
+            `Hammer Drops at ${amountStr} After ${bidCount} Contested Bids`,
+          ])
+        : amountStr
+          ? pickTemplate(seed, [
+              `Final Auction Result: Deed Sold for ${amountStr}`,
+              `Gavel Falls on ${amountStr} Winning Auction Bid`,
+              `Competitive Closing Awards Deed at ${amountStr}`,
+            ])
+          : pickTemplate(seed, [
+              'Final Auction Result: Title Deed Awarded to High Bidder',
+              'Floor Bidding Concludes With New Deed Owner',
+              'Auction Hammer Settles Disputed Property Ownership',
+            ]);
+      body = isBiddingWar
+        ? `${ntf.message} Intermediate floor bids were condensed for clarity—${bidCount} competing offers drove the final hammer price before ownership settled into private hands.`
+        : `${ntf.message} After floor bidding closed, the final hammer settled ownership directly into private hands.`;
+      score = isBiddingWar ? 94 : 90;
+      if (isBiddingWar) {
+        commentary = `Desk Note: Sustained ${bidCount}-bid tension kept pricing active without cluttering the feed with intermediate offers.`;
+      }
       break;
     }
     case 'Auction Ended Unsold': {
       kicker = 'Auction Result';
-      headline = 'Final Auction Result: Property Closes Without Buyer';
-      deck = ntf.message;
+      headline = pickTemplate(seed, [
+        'Final Auction Result: Property Closes Without Buyer',
+        'No Takers on Floor as Deed Returns to Bank Stack',
+        'Auction Bell Rings Quietly With Zero Winning Bids',
+      ]);
       body = `${ntf.message} With no qualifying bid accepted before the close, the Title Deed stays in the Central Bank stack at list terms.`;
       score = 74;
       break;
     }
     case 'Property Mortgaged': {
-      kicker = 'Liquidity Watch';
-      headline = amountStr
-        ? `Owner Raises ${amountStr} Liquidity via Deed Mortgage`
-        : 'Property Placed Under Bank Mortgage';
-      deck = ntf.message;
+      kicker = isDistressSale ? 'Liquidity Crisis · Fire Sale' : 'Liquidity Watch';
+      headline = isDistressSale
+        ? amountStr
+          ? pickTemplate(seed, [
+              `Fire Sale Watch: Deed Mortgaged for ${amountStr} Cash Relief`,
+              `Cash Crunch Forces ${amountStr} Mortgage Under Pressure`,
+              `Liquidity Squeeze Triggers ${amountStr} Emergency Mortgage`,
+            ])
+          : pickTemplate(seed, [
+              'Fire Sale Watch: Owner Mortgages Deed to Stay Solvent',
+              'Cash Crunch Forces Emergency Mortgage Filing',
+              'Distress Liquidity Move Suspends Rent on Key Deed',
+            ])
+        : amountStr
+          ? pickTemplate(seed, [
+              `Owner Raises ${amountStr} Liquidity via Deed Mortgage`,
+              `Short-Term Cash Move: ${amountStr} Raised on Property Lien`,
+              `Balance Sheet Shifted via ${amountStr} Bank Mortgage`,
+            ])
+          : 'Property Placed Under Bank Mortgage';
       body = `${ntf.message} While under mortgage, rental collections on the parcel are suspended until full principal is repaid to the Bank.`;
-      score = 76;
+      score = isDistressSale ? 89 : 76;
+      if (isDistressSale) {
+        commentary = 'Desk Note: Rapid asset pledges or thin cash reserves signal acute balance-sheet strain—watch mortgage countdown rounds closely.';
+      }
+      break;
+    }
+    case 'Mortgage Defaulted': {
+      kicker = 'Foreclosure Notice';
+      headline = pickTemplate(seed, [
+        'Foreclosure Notice: Defaulted Deed Seized Back by Bank',
+        'Mortgage Clock Expires—Property Reverts to Bank Reserve',
+        'Bank Reclaims Defaulted Collateral After Missed Redemption',
+        'Foreclosure Filed as Unpaid Mortgage Hits Zero Rounds',
+      ]);
+      body = `${ntf.message} With the redemption countdown exhausted, the Central Bank cleared the lien and reclaimed the title deed for future acquisition.`;
+      score = 95;
+      commentary = 'Desk Note: Foreclosure permanently wipes out prior equity—reclaimed deeds reset the board economy and reopen competition for color groups.';
       break;
     }
     case 'Property Unmortgaged': {
       kicker = 'Debt Redemption';
       headline = amountStr
-        ? `Parcel Redeemed From Mortgage in ${amountStr} Buyback`
+        ? pickTemplate(seed, [
+            `Parcel Redeemed From Mortgage in ${amountStr} Buyback`,
+            `Owner Clears Bank Lien With ${amountStr} Payoff`,
+            `Rent Restored After ${amountStr} Mortgage Redemption`,
+          ])
         : 'Owner Restores Full Rental Status to Redeemed Deed';
-      deck = ntf.message;
       body = `${ntf.message} Clearing the Bank lien immediately restores active rent collection and future development eligibility.`;
       score = 74;
       break;
     }
     case 'Property Sold to Bank': {
-      kicker = 'Asset Liquidation';
+      kicker = isDistressSale ? 'Liquidity Crisis · Fire Sale' : 'Asset Liquidation';
       headline = amountStr
-        ? `Title Deed Returned to Bank Stack for ${amountStr}`
+        ? pickTemplate(seed, [
+            `Title Deed Returned to Bank Stack for ${amountStr}`,
+            `Portfolio Trimmed: Deed Liquidated Back for ${amountStr}`,
+            `Bank Buys Back Deed in ${amountStr} Cash Settlement`,
+          ])
         : 'Owner Divests Title Deed Back to Bank Reserve';
-      deck = ntf.message;
       body = `${ntf.message} The deed re-enters the open Bank stack and becomes available for future acquisition across the table.`;
-      score = 82;
+      score = isDistressSale ? 88 : 82;
       break;
     }
     case 'Hotel Sold to Bank':
     case 'House Sold to Bank': {
-      kicker = 'De-Development';
-      headline = amountStr
-        ? `Building Liquidated Back to Bank for ${amountStr}`
-        : 'Developer Trims Structural Inventory to Raise Cash';
-      deck = ntf.message;
+      kicker = isDistressSale ? 'Liquidity Crisis · Fire Sale' : 'De-Development';
+      headline = isDistressSale
+        ? amountStr
+          ? pickTemplate(seed, [
+              `Fire Sale: Building Liquidated for ${amountStr} Emergency Cash`,
+              `Forced Downgrade Releases ${amountStr} From Property Portfolio`,
+              `Cash Squeeze Strips Building Stock in ${amountStr} Buyback`,
+            ])
+          : pickTemplate(seed, [
+              'Fire Sale: Structures Sold Back to Cover Obligations',
+              'Emergency De-Development Releases Building Inventory',
+              'Owner Dismantles Upgrades Under Liquidity Pressure',
+            ])
+        : amountStr
+          ? pickTemplate(seed, [
+              `Building Liquidated Back to Bank for ${amountStr}`,
+              `Developer Releases Structure to Vault for ${amountStr}`,
+              `Vertical Assets Trimmed in ${amountStr} Bank Buyback`,
+            ])
+          : 'Developer Trims Structural Inventory to Raise Cash';
       body = `${ntf.message} Released structures replenish the Bank's finite building pool, easing scarcity for competing developers.`;
-      score = 72;
+      score = isDistressSale ? 87 : 72;
+      if (isDistressSale) {
+        commentary = 'Desk Note: Selling buildings back at half cost is a classic distress signal—released units immediately ease Bank supply constraints.';
+      }
       break;
     }
     case 'Hotel Transferred':
     case 'House Transferred': {
       kicker = 'Structural Deal';
-      headline = `${ntf.title} Between Competing Portfolios`;
-      deck = ntf.message;
+      headline = pickTemplate(seed, [
+        `${ntf.title} Between Competing Portfolios`,
+        `Private Upgrade Swap: ${ntf.title} Recorded`,
+        `Direct Deal Shifts Vertical Density (${ntf.title})`,
+      ]);
       body = `${ntf.message} Shifting vertical structures directly between estates alters rental leverage without passing through the Bank auction.`;
       score = 86;
       break;
@@ -322,9 +476,102 @@ function buildPropertyArticleFromNotification(
     body,
     byline: getBeatLabel('real_estate'),
     amount,
-    playersInvolved: [],
+    playersInvolved: actor ? [actor] : [],
     score,
     createdAt: ntf.createdAt,
+    commentary,
+  };
+}
+
+function buildDealArticleFromNotification(
+  ntf: RoomNotification,
+  currency: string,
+  players: Player[]
+): NewspaperArticle {
+  const amount = ntf.amount;
+  const amountStr = amount ? formatMoney(amount, currency) : null;
+  const seed = ntf.id || `${ntf.title}-${ntf.createdAt}`;
+  const isSettled = ntf.title === 'Deal Settled';
+  const involved = players
+    .filter((p) => p.name && (ntf.message || '').includes(p.name))
+    .map((p) => p.name);
+
+  return {
+    id: `ntf-${ntf.id}`,
+    beat: 'transfers_treasury',
+    kicker: isSettled ? 'Treaty Settled' : 'Treaty / Pact Signed',
+    headline: isSettled
+      ? amountStr
+        ? pickTemplate(seed, [
+            `Pact Fulfilled: Multi-Clause Treaty Closes at ${amountStr}`,
+            `Final Settlement Reached on Table Agreement (${amountStr})`,
+            `Binding Accord Concludes With ${amountStr} Settlement`,
+          ])
+        : pickTemplate(seed, [
+            'Table Pact Fulfilled and Formally Closed',
+            'Active Multi-Clause Agreement Reaches Completion',
+            'Parties Close Out Final Terms of Private Accord',
+          ])
+      : amountStr
+        ? pickTemplate(seed, [
+            `Treaty Signed: Private Accord Carries ${amountStr} Cash Term`,
+            `New Multi-Clause Pact Activated With ${amountStr} Stake`,
+            `Diplomatic Deal Sealed Across ${amountStr} Settlement Clause`,
+          ])
+        : pickTemplate(seed, [
+            'Treaty Signed: Rivals Activate Multi-Clause Agreement',
+            'Private Pact Executed Between Active Portfolios',
+            'New Table Accord Sets Mutual Concessions in Motion',
+          ]),
+    deck: ntf.message,
+    body: isSettled
+      ? `${ntf.message} With every remaining obligation satisfied, the agreement moved off the active ledger.`
+      : `${ntf.message} Multi-clause agreements alter real-time rent exposure and cash obligations until every term is fulfilled or mutually cancelled.`,
+    byline: getBeatLabel('transfers_treasury'),
+    amount,
+    playersInvolved: involved,
+    score: isSettled ? 83 : 86,
+    createdAt: ntf.createdAt,
+    commentary: !isSettled
+      ? 'Desk Note: Watch how rent-pass clauses and deferred cash terms reshape net liquidity over the next few turns.'
+      : undefined,
+  };
+}
+
+function buildBankruptcyArticleFromNotification(
+  ntf: RoomNotification,
+  currency: string,
+  players: Player[]
+): NewspaperArticle {
+  const amount = ntf.amount;
+  const amountStr = amount ? formatMoney(amount, currency) : null;
+  const seed = ntf.id || `${ntf.title}-${ntf.createdAt}`;
+  const actor = extractLeadingActor(ntf.message || '', players) || 'Contender';
+
+  return {
+    id: `ntf-${ntf.id}`,
+    beat: 'transfers_treasury',
+    kicker: 'Bankruptcy Filing',
+    headline: amountStr
+      ? pickTemplate(seed, [
+          `Bankruptcy Filing: ${actor} Exits Under ${amountStr} Shortfall`,
+          `${actor} Formally Declares Bankruptcy Facing ${amountStr} Due`,
+          `Insolvency at the Table: ${actor} Files Bankruptcy (${amountStr})`,
+          `End of the Line: ${actor} Enters Bankruptcy After ${amountStr} Crunch`,
+        ])
+      : pickTemplate(seed, [
+          `Bankruptcy Filing: ${actor} Formally Exits Active Play`,
+          `${actor} Declares Insolvency Under Unpayable Obligations`,
+          `Table Shake-Up as ${actor} Enters Self-Declared Bankruptcy`,
+        ]),
+    deck: ntf.message,
+    body: `${ntf.message} Under table solvency rules, self-declared bankruptcy is unlocked strictly when a player's maximum liquidatable cash, unmortgaged mortgage values, building refunds, and active receivables cannot cover current obligations.`,
+    byline: 'Front Page · Treasury Desk',
+    amount,
+    playersInvolved: [actor],
+    score: 99,
+    createdAt: ntf.createdAt,
+    commentary: `Desk Note: ${actor}'s exit narrows active competition at the table—remaining contenders should reassess cash cushions before bidding aggressively.`,
   };
 }
 
@@ -334,6 +581,7 @@ function buildJailArticleFromNotification(
 ): NewspaperArticle {
   const amount = ntf.amount;
   const amountStr = amount ? formatMoney(amount, currency) : null;
+  const seed = ntf.id || `${ntf.title}-${ntf.createdAt}`;
   const actorMatch = ntf.message.match(/^(.+?)\s+(?:landed|drew|was|rolled|used|paid|sent)\b/i);
   const actor = actorMatch ? actorMatch[1].trim() : 'Contender';
 
@@ -346,28 +594,44 @@ function buildJailArticleFromNotification(
   switch (ntf.title) {
     case 'Go to Jail': {
       kicker = 'Board Detention';
-      headline = `${actor} Sent to Jail After Landing on Space #30`;
+      headline = pickTemplate(seed, [
+        `${actor} Sent to Jail After Landing on Space #30`,
+        `Detention Ordered: ${actor} Booked Directly Into Jail`,
+        `Turn Halted as ${actor} Moves Behind Bars`,
+      ]);
       body = `${ntf.message} Movement ends immediately and rent operations pause at the Jail block until release via doubles, bail, or a Get Out of Jail Free card.`;
       score = 87;
       break;
     }
     case 'Go to Jail Card': {
       kicker = 'Court Summons';
-      headline = `${actor} Ordered Straight to Jail on Card Draw`;
+      headline = pickTemplate(seed, [
+        `${actor} Ordered Straight to Jail on Card Draw`,
+        `Bad Draw Sends ${actor} Directly to Detention`,
+        `Surprise Writ Locks ${actor} Inside the Jail Block`,
+      ]);
       body = `${ntf.message} Without passing GO or collecting stipends, the contender relocated directly to Jail pending bail or doubles.`;
       score = 88;
       break;
     }
     case 'Sent to Jail': {
       kicker = 'Banker Warrant';
-      headline = `Banker Places ${actor} Under Jail Detention`;
+      headline = pickTemplate(seed, [
+        `Banker Places ${actor} Under Jail Detention`,
+        `Official Warrant Confines ${actor} to Jail`,
+        `Executive Order Halts ${actor}'s Board Movement`,
+      ]);
       body = `${ntf.message} The table Banker formally recorded Jail custody for ${actor} until bail or pardon terms are met.`;
       score = 88;
       break;
     }
     case 'Escaped Jail': {
       kicker = 'Jail Release';
-      headline = `${actor} Walks Free From Jail`;
+      headline = pickTemplate(seed, [
+        `${actor} Walks Free From Jail`,
+        `Custody Ends: ${actor} Returns to Open Play`,
+        `${actor} Clears Jail and Rejoins Board Circuit`,
+      ]);
       body = `${ntf.message} Released from custody, ${actor} resumes normal board turns across all districts.`;
       score = 85;
       break;
@@ -375,7 +639,11 @@ function buildJailArticleFromNotification(
     case 'Paid Jail Bail': {
       kicker = 'Bail Posted';
       headline = amountStr
-        ? `${actor} Posts ${amountStr} Bail to Clear Jail`
+        ? pickTemplate(seed, [
+            `${actor} Posts ${amountStr} Bail to Clear Jail`,
+            `${amountStr} Cash Bail Frees ${actor} Immediately`,
+            `Treasury Accepts ${amountStr} Release Bond From ${actor}`,
+          ])
         : `${actor} Posts Official Bail for Jail Release`;
       body = `${ntf.message} Treasury clerks cleared the bail settlement and restored ${actor} to active standing.`;
       score = 84;
@@ -426,6 +694,7 @@ function buildGdpArticleFromNotification(
   const isHigh = ntf.title === 'Higher GDP Report';
   const amount = ntf.amount;
   const avgStr = amount ? formatMoney(amount, currency) : null;
+  const seed = ntf.id || `${ntf.title}-${ntf.createdAt}`;
 
   return {
     id: `ntf-${ntf.id}`,
@@ -433,10 +702,18 @@ function buildGdpArticleFromNotification(
     kicker: isHigh ? 'GDP Surge' : 'GDP Slowdown',
     headline: isHigh
       ? avgStr
-        ? `Table Average GDP Climbs to ${avgStr} on Strong Round Output`
+        ? pickTemplate(seed, [
+            `Table Average GDP Climbs to ${avgStr} on Strong Round Output`,
+            `Expansion Signal: Average GDP Hits ${avgStr} Across Circuits`,
+            `Brisk Rent Flow Lifts Table GDP Average to ${avgStr}`,
+          ])
         : 'Higher GDP Milestone Recorded Across Table Circuits'
       : avgStr
-        ? `Table Average GDP Eases to ${avgStr} in Subdued Circuit Pace`
+        ? pickTemplate(seed, [
+            `Table Average GDP Eases to ${avgStr} in Subdued Circuit Pace`,
+            `Cautious Spending Holds Average GDP Near ${avgStr}`,
+            `Slower Rent Turnover Pulls Table GDP Down to ${avgStr}`,
+          ])
         : 'Low GDP Pace Signals Cautious Spending Across Table',
     deck: ntf.message,
     body: isHigh
@@ -447,6 +724,9 @@ function buildGdpArticleFromNotification(
     playersInvolved: [],
     score: isHigh ? 92 : 88,
     createdAt: ntf.createdAt,
+    commentary: isHigh
+      ? 'Desk Note: Strong table-wide output favors property owners with active monopolies and developed color groups.'
+      : 'Desk Note: During softer GDP phases, preserving cash liquidity cushions players against sudden high-rent landings.',
   };
 }
 
@@ -682,9 +962,46 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
   const auctionUnsoldNotifTimestamps: number[] = [];
   let hasGdpNotification = false;
 
+  const lowCashThreshold = Math.max(1, settings?.passGoAmount ?? 200);
+  const LIQUIDATION_TITLES = new Set([
+    'Property Mortgaged',
+    'House Sold to Bank',
+    'Hotel Sold to Bank',
+    'Property Sold to Bank',
+  ]);
+  const liquidationEvents = notifications
+    .filter((n) => LIQUIDATION_TITLES.has(n.title))
+    .map((n) => ({
+      actor: extractLeadingActor(n.message || '', players) || '',
+      createdAt: n.createdAt,
+    }));
+
   for (const ntf of notifications) {
     if (PROPERTY_NOTIFICATION_TITLES.has(ntf.title)) {
-      articles.push(buildPropertyArticleFromNotification(ntf, currency));
+      let isDistressSale = false;
+      if (LIQUIDATION_TITLES.has(ntf.title)) {
+        const actor = extractLeadingActor(ntf.message || '', players) || '';
+        const actorPlayer = actor ? players.find((p) => p.name === actor) : undefined;
+        const burstCount = actor
+          ? liquidationEvents.filter(
+              (ev) =>
+                ev.actor === actor &&
+                Math.abs(ev.createdAt - ntf.createdAt) <= 5 * 60 * 1000
+            ).length
+          : 0;
+        isDistressSale =
+          burstCount >= 2 ||
+          Boolean(actorPlayer && (actorPlayer.balance ?? 0) < lowCashThreshold);
+      }
+      articles.push(
+        buildPropertyArticleFromNotification(
+          ntf,
+          currency,
+          players,
+          isDistressSale,
+          lowCashThreshold
+        )
+      );
       propertyNotifTimestamps.push(ntf.createdAt);
       if (ntf.title === 'Property Auction Won') {
         auctionWonNotifs.push({
@@ -701,6 +1018,10 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
     } else if (GDP_NOTIFICATION_TITLES.has(ntf.title)) {
       articles.push(buildGdpArticleFromNotification(ntf, currency));
       hasGdpNotification = true;
+    } else if (DEAL_NOTIFICATION_TITLES.has(ntf.title)) {
+      articles.push(buildDealArticleFromNotification(ntf, currency, players));
+    } else if (BANKRUPTCY_NOTIFICATION_TITLES.has(ntf.title)) {
+      articles.push(buildBankruptcyArticleFromNotification(ntf, currency, players));
     }
   }
 
@@ -927,6 +1248,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
 
   for (const standing of wealthRankings) {
     if (standing.monopolies.length > 0) {
+      const lowLiquidity = standing.cash < lowCashThreshold && !standing.isBankrupt;
       articles.push({
         id: `monopoly-watch-${standing.playerId}`,
         beat: 'real_estate',
@@ -940,6 +1262,11 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
         score: 94,
         createdAt: publishedAt - 1000,
         isEditorialSynthesis: true,
+        commentary: lowLiquidity
+          ? `Desk Note: Low liquidity alert—${standing.playerName} owns a full monopoly while holding only ${formatMoney(standing.cash, currency)} cash on hand.`
+          : standing.housesCount === 0 && standing.hotelsCount === 0
+            ? 'Desk Note: Base rents are doubled, though vertical building has not begun yet.'
+            : undefined,
       });
     }
   }

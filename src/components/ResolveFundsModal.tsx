@@ -19,6 +19,7 @@ import {
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
+import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
 import { formatMoney } from '../utils/format';
 
 export interface ResolveFundsModalProps {
@@ -46,6 +47,9 @@ export function ResolveFundsModal({
 }: ResolveFundsModalProps) {
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const rentRequests = useAppSelector((s) => s.transactions.rentRequests);
+  const agreements = useAppSelector((s) => s.agreements.items);
+  const boardState = useAppSelector((s) => s.board.gameState);
   const currency = room.settings?.currencySymbol || '$';
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId);
   const currentBalance = Math.max(0, Math.round(Number(currentPlayer?.balance ?? 0)));
@@ -55,6 +59,21 @@ export function ResolveFundsModal({
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmSellIndex, setConfirmSellIndex] = useState<number | null>(null);
+  const [confirmBankrupt, setConfirmBankrupt] = useState(false);
+  const [declaringBankrupt, setDeclaringBankrupt] = useState(false);
+
+  const bankruptcyEligibility = useMemo(
+    () =>
+      calculateBankruptcyEligibility({
+        player: currentPlayer,
+        rentRequests,
+        spaceOverrides,
+        agreements,
+        boardState,
+        explicitAmountOwed: safeOwed,
+      }),
+    [currentPlayer, rentRequests, spaceOverrides, agreements, boardState, safeOwed]
+  );
 
   const ownedProperties = useMemo(() => {
     if (!currentPlayer) return [];
@@ -125,6 +144,20 @@ export function ResolveFundsModal({
       }
     } finally {
       setBusyKey(null);
+    }
+  };
+
+  const handleDeclareBankruptcy = async () => {
+    if (!bankruptcyEligibility.isEligible || declaringBankrupt) return;
+    setDeclaringBankrupt(true);
+    try {
+      const ok = await roomService.declareSelfBankruptcy(safeOwed);
+      if (ok) {
+        setConfirmBankrupt(false);
+        onClose();
+      }
+    } finally {
+      setDeclaringBankrupt(false);
     }
   };
 
@@ -259,6 +292,26 @@ export function ResolveFundsModal({
                   }`}
                 />
               </div>
+
+              {!canAffordNow && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 font-num pt-0.5">
+                  <span>
+                    Max liquidatable:{' '}
+                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                      {formatMoney(bankruptcyEligibility.maxLiquidatableValue, currency)}
+                    </span>
+                  </span>
+                  {bankruptcyEligibility.isEligible ? (
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                      Short by {formatMoney(bankruptcyEligibility.shortfallVsMaxAssets, currency)} even after liquidation
+                    </span>
+                  ) : (
+                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                      Assets can cover this bill
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Liquidate assets list */}
@@ -395,31 +448,76 @@ export function ResolveFundsModal({
             </div>
 
             {/* Footer */}
-            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                Later
-              </button>
-              <motion.button
-                whileTap={{ scale: canAffordNow ? 0.97 : 1 }}
-                type="button"
-                disabled={!canAffordNow || paying}
-                onClick={() => void onPayNow()}
-                className={`flex-1 min-h-[46px] px-5 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
-                  canAffordNow
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
-                }`}
-              >
-                {paying
-                  ? 'Paying...'
-                  : canAffordNow
-                    ? `Pay ${formatMoney(safeOwed, currency)} Now`
-                    : `Need ${formatMoney(stillNeeded, currency)} More`}
-              </motion.button>
+            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5 shrink-0">
+              {bankruptcyEligibility.isEligible && (
+                <div className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                  {confirmBankrupt ? (
+                    <>
+                      <span className="text-[11px] font-semibold text-rose-800 dark:text-rose-200">
+                        Confirm permanent bankruptcy filing?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={declaringBankrupt}
+                          onClick={() => setConfirmBankrupt(false)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={declaringBankrupt}
+                          onClick={() => void handleDeclareBankruptcy()}
+                          className="min-h-[34px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                        >
+                          {declaringBankrupt ? 'Filing...' : 'Confirm Bankruptcy'}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[11px] text-rose-800 dark:text-rose-200">
+                        Cannot cover bill even after liquidating all assets.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmBankrupt(true)}
+                        className="min-h-[36px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold whitespace-nowrap"
+                      >
+                        Declare Bankruptcy
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Later
+                </button>
+                <motion.button
+                  whileTap={{ scale: canAffordNow ? 0.97 : 1 }}
+                  type="button"
+                  disabled={!canAffordNow || paying}
+                  onClick={() => void onPayNow()}
+                  className={`flex-1 min-h-[46px] px-5 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
+                    canAffordNow
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  {paying
+                    ? 'Paying...'
+                    : canAffordNow
+                      ? `Pay ${formatMoney(safeOwed, currency)} Now`
+                      : `Need ${formatMoney(stillNeeded, currency)} More`}
+                </motion.button>
+              </div>
             </div>
           </motion.div>
         </div>
