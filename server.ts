@@ -64,11 +64,11 @@ async function bootstrap() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Mono Wallet server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Monivo by Lazarus server listening on http://0.0.0.0:${PORT}`);
   });
 }
 
 bootstrap().catch((err) => {
-  console.error('Failed to start Mono Wallet server:', err);
+  console.error('Failed to start Monivo by Lazarus server:', err);
   process.exit(1);
 });

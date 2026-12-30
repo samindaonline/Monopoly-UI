@@ -9,7 +9,6 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  COLOR_GROUP_META,
   MONOPOLY_GLOBAL_SPACES,
   getColorGroupSpaces,
   getDeedColorHex,
@@ -145,16 +144,22 @@ export function PropertyAuctionModal() {
     }
   }, [activeAuction, turnPhase]);
 
-  // Live countdown ticker while auction is active
+  // Live countdown ticker while auction is active (updates once/sec above 5s, smoothly in final 5s)
   useEffect(() => {
     if (!activeAuction) return;
-    void roomService.syncServerClock(true).finally(() => {
-      setNowMs(roomService.getSyncedNowMs());
-    });
-    setNowMs(roomService.getSyncedNowMs());
-    const interval = window.setInterval(() => {
-      setNowMs(roomService.getSyncedNowMs());
-    }, 100);
+    let lastSec = -1;
+    const tick = (force = false) => {
+      const nextNow = roomService.getSyncedNowMs();
+      const remMs = roomService.getAuctionRemainingMs(activeAuction, nextNow);
+      const nextSec = Math.max(0, Math.ceil(remMs / 1000));
+      if (force || remMs <= 5000 || nextSec !== lastSec) {
+        lastSec = nextSec;
+        setNowMs(nextNow);
+      }
+    };
+    void roomService.syncServerClock(true).finally(() => tick(true));
+    tick(true);
+    const interval = window.setInterval(() => tick(false), 120);
     return () => window.clearInterval(interval);
   }, [activeAuction?.auctionId]);
 

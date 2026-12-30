@@ -92,8 +92,7 @@ function renderWrappedText(
 function measureArticleHeight(
   doc: jsPDF,
   article: NewspaperArticle,
-  colWidth: number,
-  currency: string
+  colWidth: number
 ): number {
   doc.setFont('times', 'bold');
   doc.setFontSize(11.5);
@@ -382,7 +381,7 @@ export async function exportNewspaperToPdf(
 
   // Front Page secondary highlights (only if they fit comfortably above bottomLimit)
   for (const story of edition.featureStories.slice(0, 2)) {
-    const needed = measureArticleHeight(doc, story, leftColWidth, edition.currency);
+    const needed = measureArticleHeight(doc, story, leftColWidth);
     if (leftY + needed > bottomLimit) break;
     leftY = renderArticleInColumn(
       doc,
@@ -819,8 +818,7 @@ export async function exportNewspaperToPdf(
       const needed = measureArticleHeight(
         doc,
         emptyPlaceholder,
-        deskColWidth,
-        edition.currency
+        deskColWidth
       );
       ensureSpaceForBlock(needed, runningLabel);
       const activeX = marginX + colIndex * (deskColWidth + colGap);
@@ -837,7 +835,7 @@ export async function exportNewspaperToPdf(
       else col1MaxY = Math.max(col1MaxY, curY);
     } else {
       for (const art of section.articles) {
-        const needed = measureArticleHeight(doc, art, deskColWidth, edition.currency);
+        const needed = measureArticleHeight(doc, art, deskColWidth);
         ensureSpaceForBlock(needed, runningLabel);
         const activeX = marginX + colIndex * (deskColWidth + colGap);
         curY = renderArticleInColumn(
@@ -876,7 +874,7 @@ export async function exportNewspaperToPdf(
     doc.setTextColor(120, 113, 108);
     doc.text(
       sanitizePdfText(
-        `The Mono Chronicle · Room ${edition.roomCode} · Edition #${edition.editionNumber}`
+        `The Mono Chronicle · Monivo by Lazarus · Room ${edition.roomCode} · Edition #${edition.editionNumber}`
       ),
       marginX,
       pageHeight - 19

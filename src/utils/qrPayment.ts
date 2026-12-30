@@ -9,7 +9,7 @@ export interface ParsedPlayerQrPayload {
 export function encodePlayerPaymentQr(roomCode: string, playerId: string): string {
   const cleanRoom = roomCode.trim().toUpperCase();
   const cleanPlayer = playerId.trim();
-  return `monowallet://pay?v=1&room=${encodeURIComponent(cleanRoom)}&to=${encodeURIComponent(cleanPlayer)}`;
+  return `monivo://pay?v=1&room=${encodeURIComponent(cleanRoom)}&to=${encodeURIComponent(cleanPlayer)}`;
 }
 
 export function parsePlayerPaymentQr(raw: string): ParsedPlayerQrPayload | null {
@@ -18,8 +18,12 @@ export function parsePlayerPaymentQr(raw: string): ParsedPlayerQrPayload | null 
 
   const lower = trimmed.toLowerCase();
 
-  // 1. Primary URI format: monowallet://pay?v=1&room=ABC123&to=PLAYER_ID (backwards-compatible with monovault://)
-  if (lower.startsWith('monowallet://') || lower.startsWith('monovault://')) {
+  // 1. Primary URI format: monivo://pay?v=1&room=ABC123&to=PLAYER_ID (backwards-compatible with legacy prefixes)
+  if (
+    lower.startsWith('monivo://') ||
+    lower.startsWith('monowallet://') ||
+    lower.startsWith('monovault://')
+  ) {
     try {
       const url = new URL(trimmed);
       if (url.hostname.toLowerCase() !== 'pay') return null;
@@ -32,11 +36,17 @@ export function parsePlayerPaymentQr(raw: string): ParsedPlayerQrPayload | null 
     }
   }
 
-  // 2. Fallback JSON format: {"app":"monowallet","room":"ABC123","to":"PLAYER_ID"}
+  // 2. Fallback JSON format: {"app":"monivo","room":"ABC123","to":"PLAYER_ID"}
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
     try {
       const parsed = JSON.parse(trimmed) as { app?: string; room?: string; to?: string };
-      if (parsed.app !== 'monowallet' && parsed.app !== 'monovault') return null;
+      if (
+        parsed.app !== 'monivo' &&
+        parsed.app !== 'monowallet' &&
+        parsed.app !== 'monovault'
+      ) {
+        return null;
+      }
       const roomCode = String(parsed.room || '').trim().toUpperCase();
       const playerId = String(parsed.to || '').trim();
       if (!roomCode || !playerId) return null;

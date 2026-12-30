@@ -93,7 +93,7 @@ export function QrScanPayModal({
       };
 
       if (!parsed) {
-        reject('Not a valid Mono Wallet player QR code.');
+        reject('Not a valid Monivo by Lazarus player QR code.');
         return;
       }
 
@@ -300,7 +300,7 @@ export function QrScanPayModal({
     if (file && file.type.startsWith('image/')) {
       void processQrFile(file);
     } else if (file) {
-      setScanError('Please drop an image file containing a Mono Wallet QR code.');
+      setScanError('Please drop an image file containing a Monivo by Lazarus QR code.');
       playErrorTone();
     }
   };

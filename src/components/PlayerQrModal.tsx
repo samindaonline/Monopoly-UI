@@ -38,7 +38,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
-    await downloadPlayerQrPng(qrValue, `mono-wallet-${roomCode}-${safeName || 'qr'}.png`);
+    await downloadPlayerQrPng(qrValue, `monivo-${roomCode}-${safeName || 'qr'}.png`);
     setSavedPng(true);
     window.setTimeout(() => setSavedPng(false), 2000);
   };
@@ -84,7 +84,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                     My Payment QR
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                    Mono Wallet · Room {roomCode}
+                    Monivo <span className="text-[#009E60] font-semibold">by Lazarus</span> · Room {roomCode}
                   </p>
                 </div>
               </div>

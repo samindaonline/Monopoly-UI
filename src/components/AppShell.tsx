@@ -32,6 +32,7 @@ import {
 } from '../store/slices/uiSlice';
 import type { SidebarView } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
+import { MonivoLogoMark, MonivoWordmark } from './MonivoBrand';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface AppShellProps {
@@ -96,10 +97,20 @@ export function AppShell({ children }: AppShellProps) {
 
   useEffect(() => {
     if (!activeAuction) return;
-    setAuctionClockMs(roomService.getSyncedNowMs());
-    const id = window.setInterval(() => {
-      setAuctionClockMs(roomService.getSyncedNowMs());
-    }, 250);
+    let lastSec = -1;
+    const tick = (force = false) => {
+      const nextNow = roomService.getSyncedNowMs();
+      const nextSec = Math.max(
+        0,
+        Math.ceil(roomService.getAuctionRemainingMs(activeAuction, nextNow) / 1000)
+      );
+      if (force || nextSec !== lastSec) {
+        lastSec = nextSec;
+        setAuctionClockMs(nextNow);
+      }
+    };
+    tick(true);
+    const id = window.setInterval(() => tick(false), 250);
     return () => window.clearInterval(id);
   }, [activeAuction?.auctionId]);
 
@@ -261,14 +272,10 @@ export function AppShell({ children }: AppShellProps) {
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex flex-col h-full min-h-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800">
       {/* Brand Header */}
-      <div className="h-12 px-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
-            <Landmark size={15} />
-          </span>
-          <span className="font-display font-bold text-sm lg:text-base tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-            Mono Wallet
-          </span>
+      <div className="h-13 px-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <MonivoLogoMark size="sm" />
+          <MonivoWordmark size="sm" layout="stacked" />
         </div>
         <button
           type="button"

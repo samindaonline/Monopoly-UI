@@ -9,7 +9,7 @@ import {
   type NewspaperArticle,
   type NewspaperBeat,
 } from '../utils/newspaperEngine';
-import { exportNewspaperToPdf } from '../utils/newspaperPdf';
+import { MONIVO_OWL_SRC } from './MonivoBrand';
 
 const BEAT_TABS: Array<{ id: NewspaperBeat; label: string }> = [
   { id: 'all', label: 'Front Page' },
@@ -102,6 +102,7 @@ export function NewspaperView() {
     if (pdfFeedback === 'exporting') return;
     setPdfFeedback('exporting');
     try {
+      const { exportNewspaperToPdf } = await import('../utils/newspaperPdf');
       await exportNewspaperToPdf(edition);
       setPdfFeedback('exported');
       window.setTimeout(() => {
@@ -169,12 +170,22 @@ export function NewspaperView() {
 
       {/* Classic Broadsheet Masthead */}
       <header className="px-4 sm:px-7 lg:px-9 pt-6 sm:pt-8 pb-4 text-center">
-        <h2 className="font-editorial-display text-3xl sm:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight leading-none text-[#1C1917] dark:text-[#F5F2EB] text-balance">
-          The Mono Chronicle
-        </h2>
-        <p className="font-editorial-serif italic text-xs sm:text-sm text-[#57534E] dark:text-stone-400 mt-2.5">
-          Real Estate · Treasury &amp; Transfers · Jail &amp; Civic Dispatch
-        </p>
+        <div className="flex flex-col items-center">
+          <div className="inline-flex items-center justify-center gap-2.5 sm:gap-4 max-w-full">
+            <img
+              src={MONIVO_OWL_SRC}
+              alt="Monivo by Lazarus owl emblem"
+              className="w-10 h-10 sm:w-14 sm:h-14 lg:w-16 lg:h-16 object-contain shrink-0 select-none pointer-events-none grayscale contrast-125 dark:invert dark:brightness-95"
+              decoding="async"
+            />
+            <h2 className="font-editorial-display text-2xl sm:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight leading-none text-[#1C1917] dark:text-[#F5F2EB] text-left sm:text-center">
+              The Mono Chronicle
+            </h2>
+          </div>
+          <p className="font-editorial-serif italic text-xs sm:text-sm text-[#57534E] dark:text-stone-400 mt-2.5">
+            Real Estate · Treasury &amp; Transfers · Jail &amp; Civic Dispatch
+          </p>
+        </div>
 
         {/* Double-Rule Dateline Bar */}
         <div className="mt-5 border-t border-b-2 border-[#1C1917] dark:border-stone-300 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#44403C] dark:text-stone-300">
@@ -632,7 +643,10 @@ export function NewspaperView() {
 
       {/* Quiet Editorial Colophon Footer */}
       <footer className="px-4 sm:px-7 lg:px-9 py-3 border-t border-[#D6CEBE] dark:border-stone-800 bg-[#F7F4EE] dark:bg-[#1C1A17] flex flex-wrap items-center justify-between gap-2 text-xs text-[#57534E] dark:text-stone-400">
-        <span>The Mono Chronicle · Classic Broadsheet Edition</span>
+        <span>
+          The Mono Chronicle · Monivo{' '}
+          <span className="font-semibold text-[#009E60]">by Lazarus</span>
+        </span>
         <span className="font-mono tabular-nums">
           Room {edition.roomCode} · Edition #{edition.editionNumber}
         </span>

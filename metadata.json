@@ -1,6 +1,6 @@
 {
-  "name": "MonoVault",
-  "description": "Real-time multi-device Monopoly banking, money transfers, loans, agreements, and live notifications.",
+  "name": "Monivo by Lazarus",
+  "description": "Real-time multi-device Monopoly banking, money transfers, loans, agreements, and live notifications by Monivo by Lazarus.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

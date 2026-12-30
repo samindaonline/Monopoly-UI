@@ -2,7 +2,6 @@ import { signOut, type User } from 'firebase/auth';
 import {
   ArrowRight,
   KeyRound,
-  Landmark,
   LogOut,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -15,6 +14,7 @@ import { setRoomError } from '../store/slices/roomSlice';
 import type { RoomSummary } from '../types/monopoly';
 import { ActionErrorToast } from './ActionErrorToast';
 import { ModernSelect } from './ModernSelect';
+import { MonivoLogoMark, MonivoWordmark } from './MonivoBrand';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface LobbyViewProps {
@@ -211,12 +211,8 @@ export function LobbyView({ user }: LobbyViewProps) {
       <header className="border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
-            <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center">
-              <Landmark size={17} />
-            </span>
-            <span className="font-display font-bold text-lg tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-              Mono Wallet
-            </span>
+            <MonivoLogoMark size="md" />
+            <MonivoWordmark size="md" />
           </div>
 
           <div className="flex items-center gap-2 min-w-0">

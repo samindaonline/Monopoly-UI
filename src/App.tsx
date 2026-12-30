@@ -1,26 +1,49 @@
 import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
-import { Landmark } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ActionErrorToast } from './components/ActionErrorToast';
-import { AgreementsView } from './components/AgreementsView';
 import { AppShell } from './components/AppShell';
-import { BankerTabView } from './components/BankerTabView';
-import { EconomicStatsView } from './components/EconomicStatsPanel';
-import { LoansView } from './components/LoansView';
 import { LobbyView } from './components/LobbyView';
+import { MonivoLogoMark, MonivoWordmark } from './components/MonivoBrand';
 import { MoneyTabView } from './components/MoneyTabView';
-import { MonopolyBoardView } from './components/MonopolyBoardView';
-import { NewspaperView } from './components/NewspaperView';
-import { RollDiceView } from './components/RollDiceView';
 import {
   NotificationSidebar,
   NotificationToastStack,
 } from './components/NotificationSidebar';
 import { PropertyAuctionModal } from './components/PropertyAuctionModal';
-import { RulesGuideView } from './components/RulesGuideView';
-import { SettingsView } from './components/SettingsView';
-import { TransactionHistoryView } from './components/TransactionHistoryView';
+
+const AgreementsView = lazy(() =>
+  import('./components/AgreementsView').then((m) => ({ default: m.AgreementsView }))
+);
+const BankerTabView = lazy(() =>
+  import('./components/BankerTabView').then((m) => ({ default: m.BankerTabView }))
+);
+const EconomicStatsView = lazy(() =>
+  import('./components/EconomicStatsPanel').then((m) => ({ default: m.EconomicStatsView }))
+);
+const LoansView = lazy(() =>
+  import('./components/LoansView').then((m) => ({ default: m.LoansView }))
+);
+const MonopolyBoardView = lazy(() =>
+  import('./components/MonopolyBoardView').then((m) => ({ default: m.MonopolyBoardView }))
+);
+const NewspaperView = lazy(() =>
+  import('./components/NewspaperView').then((m) => ({ default: m.NewspaperView }))
+);
+const RollDiceView = lazy(() =>
+  import('./components/RollDiceView').then((m) => ({ default: m.RollDiceView }))
+);
+const RulesGuideView = lazy(() =>
+  import('./components/RulesGuideView').then((m) => ({ default: m.RulesGuideView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const TransactionHistoryView = lazy(() =>
+  import('./components/TransactionHistoryView').then((m) => ({
+    default: m.TransactionHistoryView,
+  }))
+);
 import { auth, googleProvider, testConnection } from './firebase/client';
 import { roomService } from './firebase/roomService';
 import { useAppDispatch, useAppSelector } from './store';
@@ -167,11 +190,15 @@ export default function App() {
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
             className="flex flex-col items-center"
           >
-            <span className="w-12 h-12 rounded-2xl bg-emerald-600 text-white inline-flex items-center justify-center mb-3 shadow-sm">
-              <Landmark size={24} />
-            </span>
+            <MonivoLogoMark size="lg" className="mb-3 shadow-sm" />
             <p className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-              {restoring ? 'Connecting to your table...' : 'Loading Mono Wallet...'}
+              {restoring ? (
+                'Connecting to your table...'
+              ) : (
+                <>
+                  Loading Monivo <span className="text-[#009E60]">by Lazarus</span>...
+                </>
+              )}
             </p>
           </motion.div>
         </div>
@@ -186,12 +213,8 @@ export default function App() {
           <header className="border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
             <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5 shrink-0">
-                <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center">
-                  <Landmark size={17} />
-                </span>
-                <span className="font-display font-bold text-lg tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                  Mono Wallet
-                </span>
+                <MonivoLogoMark size="md" />
+                <MonivoWordmark size="md" />
               </div>
               <span className="text-xs font-medium text-slate-400 dark:text-slate-500 whitespace-nowrap">
                 Monopoly Banking
@@ -206,13 +229,16 @@ export default function App() {
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
               className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-8 text-center space-y-6"
             >
-              <div className="space-y-2">
-                <span className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center mx-auto">
-                  <Landmark size={24} />
-                </span>
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
-                  Sign in to Play
-                </h1>
+              <div className="space-y-3">
+                <MonivoLogoMark size="xl" className="mx-auto shadow-md" />
+                <div className="space-y-1">
+                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
+                    Sign in to Play
+                  </h1>
+                  <p className="text-xs font-display font-semibold text-slate-500 dark:text-slate-400">
+                    Monivo <span className="text-[#009E60]">by Lazarus</span>
+                  </p>
+                </div>
                 <p className="text-sm text-slate-500 dark:text-slate-400">
                   Sync your Monopoly bank, loans, and player deals in real time across devices.
                 </p>
@@ -311,7 +337,15 @@ export default function App() {
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 >
-                  {renderView()}
+                  <Suspense
+                    fallback={
+                      <div className="min-h-[40vh] flex items-center justify-center p-6">
+                        <div className="w-6 h-6 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-[#009E60] animate-spin" />
+                      </div>
+                    }
+                  >
+                    {renderView()}
+                  </Suspense>
                 </motion.div>
               </AnimatePresence>
             </AppShell>

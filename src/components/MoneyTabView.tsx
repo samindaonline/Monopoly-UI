@@ -18,6 +18,7 @@ import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
 import { MAX_JAIL_ATTEMPTS, type RentRequest } from '../types/monopoly';
 import { clampJailAttempts, formatMoney, getJailBailFine } from '../utils/format';
+import { MONIVO_OWL_SRC, MonivoWordmark } from './MonivoBrand';
 import { PlayerAvatar } from './PlayerAvatar';
 import { PlayerDeedsPanel } from './PlayerDeedsPanel';
 import { PlayerQrModal } from './PlayerQrModal';
@@ -364,12 +365,10 @@ export function MoneyTabView() {
               </svg>
             </div>
 
-            <div className="text-right">
-              <p className="font-display font-bold text-sm tracking-tight text-white">
-                Mono Wallet
-              </p>
+            <div className="text-right flex flex-col items-end">
+              <MonivoWordmark size="sm" tone="light" />
               <p
-                className={`text-[11px] font-semibold ${
+                className={`text-[11px] font-semibold mt-0.5 ${
                   currentPlayer.isBanker ? 'text-emerald-400' : 'text-slate-400'
                 }`}
               >
@@ -454,9 +453,13 @@ export function MoneyTabView() {
                 <QrCode size={14} className="text-emerald-400" />
                 <span>Tap for QR</span>
               </span>
-              <div className="flex items-center shrink-0" aria-hidden="true">
-                <span className="w-6 h-6 rounded-full bg-emerald-500" />
-                <span className="w-6 h-6 rounded-full bg-blue-500/90 -ml-2.5" />
+              <div className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 inline-flex items-center justify-center">
+                <img
+                  src={MONIVO_OWL_SRC}
+                  alt="Monivo by Lazarus owl emblem"
+                  className="w-full h-full object-contain drop-shadow-[0_2px_8px_rgba(0,158,96,0.35)]"
+                  decoding="async"
+                />
               </div>
             </div>
           </div>

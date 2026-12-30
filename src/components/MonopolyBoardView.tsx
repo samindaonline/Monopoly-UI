@@ -55,6 +55,7 @@ import {
 import { getSharedDoublesState } from '../utils/rentHelpers';
 import { playBoardStep, playCardDraw } from '../utils/soundEffects';
 import { DrawnCardModal } from './BoardCardModal';
+import { MONIVO_OWL_SRC } from './MonivoBrand';
 import {
   BoardCornerArtwork,
   CardDeckStack,
@@ -520,8 +521,20 @@ export function MonopolyBoardView() {
 
   useEffect(() => {
     if (!activeAuction) return;
-    setAuctionClockMs(roomService.getSyncedNowMs());
-    const id = window.setInterval(() => setAuctionClockMs(roomService.getSyncedNowMs()), 250);
+    let lastSec = -1;
+    const tick = (force = false) => {
+      const nextNow = roomService.getSyncedNowMs();
+      const nextSec = Math.max(
+        0,
+        Math.ceil(roomService.getAuctionRemainingMs(activeAuction, nextNow) / 1000)
+      );
+      if (force || nextSec !== lastSec) {
+        lastSec = nextSec;
+        setAuctionClockMs(nextNow);
+      }
+    };
+    tick(true);
+    const id = window.setInterval(() => tick(false), 250);
     return () => window.clearInterval(id);
   }, [activeAuction?.auctionId]);
 
@@ -1200,6 +1213,12 @@ export function MonopolyBoardView() {
                     {/* Center Brand Mark + Clean Elevated Dice & Action Card */}
                     <div className="relative z-10 w-full max-w-[330px] flex flex-col items-center gap-2.5 sm:gap-3">
                       <div className="flex flex-col items-center gap-1.5 text-center max-w-full px-2">
+                        <img
+                          src={MONIVO_OWL_SRC}
+                          alt="Monivo by Lazarus owl emblem"
+                          className="w-9 h-9 sm:w-11 sm:h-11 object-contain select-none pointer-events-none drop-shadow-[0_2px_6px_rgba(0,158,96,0.22)]"
+                          decoding="async"
+                        />
                         <span className="font-display font-extrabold text-lg sm:text-2xl tracking-[0.16em] text-slate-900 dark:text-white leading-none uppercase break-words max-w-full">
                           {customBoardName}
                         </span>
@@ -2395,7 +2414,6 @@ export function MonopolyBoardView() {
           );
         }
         const { deed } = activeProp;
-        const groupMeta = COLOR_GROUP_META[deed.colorGroup];
         const isMortgaged = deed.ownershipStatus === 'mortgaged';
         const unmortgageCost = getUnmortgageCost(deed.mortgageValue);
         const unmortgageInterest = Math.max(0, unmortgageCost - deed.mortgageValue);
