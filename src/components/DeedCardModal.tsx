@@ -9,6 +9,7 @@ import {
   Lock,
   Plane,
   Plus,
+  ReceiptText,
   Save,
   ShieldAlert,
   ShieldCheck,
@@ -49,6 +50,7 @@ import {
   formatMortgageCountdown,
   getMortgageDefaultRounds,
 } from '../utils/format';
+import { calculatePropertyRentForOwner } from '../utils/rentHelpers';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { ModernSelect } from './ModernSelect';
 import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
@@ -80,6 +82,9 @@ export function DeedCardModal({
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
   const roomSettings = useAppSelector((s) => s.room.settings);
+  const lastDiceTotal = useAppSelector(
+    (s) => s.board.gameState?.lastRoll?.total ?? s.room.standaloneDice?.total ?? 7
+  );
   const mortgageDefaultRounds = getMortgageDefaultRounds(roomSettings);
   const loans = useAppSelector((s) => s.loans.items);
 
@@ -118,6 +123,10 @@ export function DeedCardModal({
     'none' | 'mortgage' | 'sell_bank' | 'transfer'
   >('none');
   const [deedTransferTargetId, setDeedTransferTargetId] = useState<string>('');
+  const [requestRentOpen, setRequestRentOpen] = useState(false);
+  const [requestRentTargetId, setRequestRentTargetId] = useState<string>('');
+  const [requestRentNote, setRequestRentNote] = useState<string>('');
+  const [requestRentBusy, setRequestRentBusy] = useState(false);
 
   // Banker edit form state
   const [name, setName] = useState('');
@@ -146,6 +155,9 @@ export function DeedCardModal({
     setBuildingTargetPlayerId('');
     setBuildingTargetSpaceIdx(null);
     setDeedTransferTargetId('');
+    setRequestRentOpen(false);
+    setRequestRentTargetId('');
+    setRequestRentNote('');
     if (deed) {
       setName(deed.propertyName);
       setPurchasePrice(String(deed.purchasePrice));
@@ -170,7 +182,10 @@ export function DeedCardModal({
   }, [open, space, deed, override]);
 
   const anyConfirmOpen =
-    buyBuildingConfirmOpen || sellBuildingMode !== 'none' || deedActionMode !== 'none';
+    buyBuildingConfirmOpen ||
+    sellBuildingMode !== 'none' ||
+    deedActionMode !== 'none' ||
+    requestRentOpen;
 
   // Escape closes the Deed modal only when no confirmation popup is active
   useEffect(() => {
@@ -293,6 +308,21 @@ export function DeedCardModal({
   const activeRentValue = deed
     ? getCurrentDeedRent(deed, ownedSameGroupCount, ownsFullGroup)
     : 0;
+  const isUnmortgagedOwner = Boolean(
+    deed &&
+      deed.ownershipStatus === 'owned' &&
+      deed.ownerId &&
+      deed.ownerId === currentPlayerId
+  );
+  const rentRequestCalc =
+    isUnmortgagedOwner && currentPlayerId
+      ? calculatePropertyRentForOwner(
+          space.index,
+          currentPlayerId,
+          spaceOverrides,
+          lastDiceTotal
+        )
+      : null;
 
   const formatFieldValue = (val: number) => {
     if (isPlaceholder && val === 0) {
@@ -1237,6 +1267,38 @@ export function DeedCardModal({
                   <div className="px-4 py-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/70 space-y-2 shrink-0">
                     {isDeedOwner && (
                       <>
+                        {/* Request Rent Action (unmortgaged owned deeds only) */}
+                        {isUnmortgagedOwner && (
+                          <button
+                            type="button"
+                            disabled={
+                              actionBusy ||
+                              buyingBuilding ||
+                              requestRentBusy ||
+                              !rentRequestCalc ||
+                              rentRequestCalc.amount <= 0 ||
+                              otherActivePlayers.length === 0
+                            }
+                            onClick={() => {
+                              setBuyBuildingConfirmOpen(false);
+                              setSellBuildingMode('none');
+                              setDeedActionMode('none');
+                              setRequestRentTargetId(otherActivePlayers[0]?.id || '');
+                              setRequestRentNote('');
+                              setRequestRentOpen(true);
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <ReceiptText size={15} className="shrink-0" />
+                            <span>
+                              Request Rent
+                              {rentRequestCalc && rentRequestCalc.amount > 0
+                                ? ` · ${formatMoney(rentRequestCalc.amount, currencySymbol)}`
+                                : ''}
+                            </span>
+                          </button>
+                        )}
+
                         {/* Building Actions Row (only for owned city properties) */}
                         {(canOwnerBuild || (isCurrentOwner && hasAnyBuildings)) && (
                           <div className="grid grid-cols-2 gap-2">
@@ -1741,6 +1803,100 @@ export function DeedCardModal({
               },
             }))}
           />
+        </div>
+      </PropertyActionConfirmModal>
+
+      {/* Stacked Confirmation Popup: Request Rent */}
+      <PropertyActionConfirmModal
+        open={Boolean(open && deed && isUnmortgagedOwner && requestRentOpen)}
+        onClose={() => setRequestRentOpen(false)}
+        onConfirm={() => {
+          if (!deed || !requestRentTargetId || !rentRequestCalc || requestRentBusy) return;
+          void (async () => {
+            setRequestRentBusy(true);
+            try {
+              const ok = await roomService.sendRentRequest({
+                toId: requestRentTargetId,
+                spaceIndex: space.index,
+                note: requestRentNote,
+              });
+              if (ok) {
+                setRequestRentOpen(false);
+                setRequestRentNote('');
+              }
+            } finally {
+              setRequestRentBusy(false);
+            }
+          })();
+        }}
+        title="Request Rent"
+        propertyName={deed?.propertyName}
+        propertyColorHex={groupMeta?.hex}
+        icon={<ReceiptText size={18} />}
+        tone="amber"
+        amountSummary={
+          rentRequestCalc
+            ? {
+                label: 'Current Rent Amount',
+                amount: formatMoney(rentRequestCalc.amount, currencySymbol),
+                direction: 'receive',
+                detail: rentRequestCalc.basisLabel,
+              }
+            : undefined
+        }
+        description="Sends a payment request straight to the selected player's Pending Requests list."
+        confirmLabel={
+          rentRequestCalc
+            ? `Send Request (${formatMoney(rentRequestCalc.amount, currencySymbol)})`
+            : 'Send Request'
+        }
+        busyLabel="Sending..."
+        busy={requestRentBusy}
+        confirmDisabled={!requestRentTargetId || !rentRequestCalc || rentRequestCalc.amount <= 0}
+      >
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+              Select Player (Payer)
+            </span>
+            <ModernSelect
+              size="sm"
+              accent="amber"
+              sheetTitle="Request Rent From"
+              placeholder="Choose player..."
+              value={requestRentTargetId}
+              onChange={(val) => setRequestRentTargetId(val)}
+              options={otherActivePlayers.map((p) => ({
+                value: p.id,
+                label: p.name,
+                sublabel: p.inJail ? 'In Jail' : 'Active player',
+                avatar: {
+                  name: p.name,
+                  color: p.color,
+                  photoUrl: p.photoUrl,
+                  isBanker: p.isBanker,
+                },
+              }))}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="deed-request-rent-note"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+            >
+              Note (optional)
+            </label>
+            <input
+              id="deed-request-rent-note"
+              type="text"
+              maxLength={120}
+              value={requestRentNote}
+              onChange={(e) => setRequestRentNote(e.target.value)}
+              placeholder="e.g. landed on turn 8"
+              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
         </div>
       </PropertyActionConfirmModal>
     </>

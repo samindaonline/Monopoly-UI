@@ -1224,7 +1224,7 @@ class FirebaseRoomService {
       }
     );
 
-    // 8. Deed-based rent requests listener
+    // 8. Unified pending payment requests listener (Title Deed rent & Bank payment requests)
     const rentReqPath = `rooms/${cleanedCode}/rentRequests`;
     const rentReqQ = query(collection(db, rentReqPath), orderBy('createdAt', 'desc'), limit(30));
     const unsubRentRequests = onSnapshot(
@@ -1236,20 +1236,28 @@ class FirebaseRoomService {
           const st = data.status;
           const status: RentRequestStatus =
             st === 'paid' || st === 'declined' || st === 'cancelled' ? st : 'pending';
+          const isBankReq = data.requestType === 'bank_payment' || data.fromId === 'BANK';
+          const hasSpaceIdx =
+            typeof data.spaceIndex === 'number' && Number.isFinite(data.spaceIndex);
           return {
             id: String(data.id || d.id),
+            requestType: isBankReq ? 'bank_payment' : 'rent',
             fromId: String(data.fromId || ''),
-            fromName: String(data.fromName || ''),
+            fromName: String(data.fromName || (isBankReq ? 'Bank' : '')),
             toId: String(data.toId || ''),
             toName: String(data.toName || ''),
-            spaceIndex: Math.max(0, Math.min(39, Math.round(Number(data.spaceIndex ?? 0)))),
-            propertyName: String(data.propertyName || ''),
+            spaceId: typeof data.spaceId === 'string' ? data.spaceId : undefined,
+            spaceIndex: hasSpaceIdx
+              ? Math.max(0, Math.min(39, Math.round(data.spaceIndex)))
+              : undefined,
+            propertyName: String(data.propertyName || (isBankReq ? 'Bank payment' : '')),
             colorHex:
               typeof data.colorHex === 'string' && /^#[0-9A-Fa-f]{6}$/.test(data.colorHex)
                 ? data.colorHex
                 : undefined,
             amount: Math.max(0, Math.round(Number(data.amount ?? 0))),
             basisLabel: typeof data.basisLabel === 'string' ? data.basisLabel : undefined,
+            reason: typeof data.reason === 'string' ? data.reason : undefined,
             note: typeof data.note === 'string' ? data.note : undefined,
             status,
             createdAt: tsToMillis(data.createdAt),
@@ -10059,7 +10067,7 @@ class FirebaseRoomService {
     note?: string;
   }): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
-      if (!params.toId || params.toId === uid) {
+      if (!params.toId || params.toId === uid || params.toId === 'BANK') {
         throw new GameRuleError('Select another player to request rent from.');
       }
       const state = store.getState();
@@ -10067,6 +10075,10 @@ class FirebaseRoomService {
       const sender = state.room.players.find((p) => p.id === uid);
       if (!target || !sender) {
         throw new GameRuleError('Selected player is not available.');
+      }
+      const baseSpace = MONOPOLY_GLOBAL_SPACES[params.spaceIndex];
+      if (!baseSpace || !baseSpace.defaultDeed) {
+        throw new GameRuleError('Selected board space is not a valid Title Deed.');
       }
       const calc = calculatePropertyRentForOwner(
         params.spaceIndex,
@@ -10082,6 +10094,19 @@ class FirebaseRoomService {
       if (calc.amount <= 0) {
         throw new GameRuleError('Calculated rent amount must be greater than zero.');
       }
+      const duplicate = state.transactions.rentRequests.some(
+        (r) =>
+          r.status === 'pending' &&
+          (r.requestType ?? 'rent') === 'rent' &&
+          r.fromId === uid &&
+          r.toId === target.id &&
+          r.spaceIndex === params.spaceIndex
+      );
+      if (duplicate) {
+        throw new GameRuleError(
+          `A pending rent request for ${calc.deed.propertyName} is already open for ${target.name}.`
+        );
+      }
 
       const curr = state.room.settings?.currencySymbol || '$';
       const reqId = createSafeId('rreq');
@@ -10089,10 +10114,12 @@ class FirebaseRoomService {
       const batch = writeBatch(db);
       batch.set(doc(db, 'rooms', code, 'rentRequests', reqId), {
         id: reqId,
+        requestType: 'rent',
         fromId: uid,
         fromName: sender.name.slice(0, 40),
         toId: target.id,
         toName: target.name.slice(0, 40),
+        spaceId: baseSpace.id,
         spaceIndex: params.spaceIndex,
         propertyName: calc.deed.propertyName.slice(0, 48),
         colorHex: calc.colorHex,
@@ -10109,8 +10136,8 @@ class FirebaseRoomService {
         buildNotificationDoc({
           id: ntfId,
           category: 'transfer',
-          title: 'Rent Requested',
-          message: `${sender.name} requested ${formatMoneySimple(curr, calc.amount)} rent from ${target.name} for ${calc.deed.propertyName}.`,
+          title: 'Payment Request',
+          message: `${sender.name} requested ${formatMoneySimple(curr, calc.amount)} rent from ${target.name} for ${calc.deed.propertyName}. Check Pending Requests.`,
           amount: calc.amount,
           highlight: true,
           createdBy: uid,
@@ -10118,6 +10145,76 @@ class FirebaseRoomService {
       );
       await batch.commit();
     }, 'sendRentRequest');
+  }
+
+  public async sendBankPaymentRequest(params: {
+    toIds: string[];
+    amount: number;
+    reason?: string;
+    note?: string;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const state = store.getState();
+      const isBanker = state.room.ownerUid
+        ? state.room.ownerUid === uid
+        : state.room.bankerId === uid;
+      if (!isBanker) {
+        throw new GameRuleError('Only the Banker can send Bank payment requests.');
+      }
+      const amount = Math.round(Number(params.amount));
+      if (!Number.isFinite(amount) || amount < 1 || amount > 10000000) {
+        throw new GameRuleError('Enter a valid request amount between 1 and 10,000,000.');
+      }
+      const uniqueIds = Array.from(
+        new Set(params.toIds.filter((id) => Boolean(id) && id !== 'BANK'))
+      );
+      const targets = uniqueIds
+        .map((id) => state.room.players.find((p) => p.id === id && !p.isBankrupt))
+        .filter((p): p is Player => Boolean(p));
+      if (targets.length === 0) {
+        throw new GameRuleError('Select at least one active player to request payment from.');
+      }
+      const safeReason = (params.reason || '').trim().slice(0, 48) || 'Bank payment';
+      const note = (params.note || '').trim().slice(0, 120);
+      const curr = state.room.settings?.currencySymbol || '$';
+
+      const batch = writeBatch(db);
+      for (const target of targets) {
+        const reqId = createSafeId('breq');
+        batch.set(doc(db, 'rooms', code, 'rentRequests', reqId), {
+          id: reqId,
+          requestType: 'bank_payment',
+          fromId: 'BANK',
+          fromName: 'Bank',
+          toId: target.id,
+          toName: target.name.slice(0, 40),
+          propertyName: safeReason,
+          reason: safeReason,
+          amount,
+          basisLabel: 'Bank payment request',
+          ...(note ? { note } : {}),
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      const ntfId = createSafeId('ntf');
+      const targetSummary =
+        targets.length === 1 ? targets[0].name : `${targets.length} players`;
+      batch.set(
+        doc(db, 'rooms', code, 'notifications', ntfId),
+        buildNotificationDoc({
+          id: ntfId,
+          category: 'bank_collect',
+          title: 'Bank Payment Request',
+          message: `Bank requested ${formatMoneySimple(curr, amount)} from ${targetSummary} (${safeReason}). Check Pending Requests.`,
+          amount,
+          highlight: true,
+          createdBy: uid,
+        })
+      );
+      await batch.commit();
+    }, 'sendBankPaymentRequest');
   }
 
   public async payRentRequest(requestId: string): Promise<{
@@ -10133,7 +10230,7 @@ class FirebaseRoomService {
     }
     const reqItem = store.getState().transactions.rentRequests.find((r) => r.id === requestId);
     if (!reqItem || reqItem.status !== 'pending' || reqItem.toId !== uid) {
-      store.dispatch(setActionBannerError('This rent request is no longer pending for you.'));
+      store.dispatch(setActionBannerError('This payment request is no longer pending for you.'));
       return { ok: false };
     }
     const me = store.getState().room.players.find((p) => p.id === uid);
@@ -10150,45 +10247,46 @@ class FirebaseRoomService {
     const ok = await this.runRoomAction(async (rCode, rUid) => {
       const reqRef = doc(db, 'rooms', rCode, 'rentRequests', requestId);
       const payerRef = doc(db, 'rooms', rCode, 'players', rUid);
-      const ownerRef = doc(db, 'rooms', rCode, 'players', reqItem.fromId);
       const roomRef = doc(db, 'rooms', rCode);
+      const preIsBank = reqItem.requestType === 'bank_payment' || reqItem.fromId === 'BANK';
+      const ownerRef = preIsBank ? null : doc(db, 'rooms', rCode, 'players', reqItem.fromId);
 
       await runTransaction(db, async (tx) => {
         const [roomSnap, reqSnap, payerSnap, ownerSnap] = await Promise.all([
           tx.get(roomRef),
           tx.get(reqRef),
           tx.get(payerRef),
-          tx.get(ownerRef),
+          ownerRef ? tx.get(ownerRef) : Promise.resolve(null),
         ]);
-        if (!roomSnap.exists() || !reqSnap.exists() || !payerSnap.exists() || !ownerSnap.exists()) {
-          throw new GameRuleError('Rent request or player account not found.');
+        if (!roomSnap.exists() || !reqSnap.exists() || !payerSnap.exists()) {
+          throw new GameRuleError('Payment request or player account not found.');
         }
         const liveReq = reqSnap.data();
         if (liveReq.status !== 'pending') {
           return;
         }
         if (liveReq.toId !== rUid) {
-          throw new GameRuleError('Only the requested payer can pay this rent.');
+          throw new GameRuleError('Only the requested player can pay this request.');
+        }
+        const isBankReq = liveReq.requestType === 'bank_payment' || liveReq.fromId === 'BANK';
+        if (!isBankReq && (!ownerRef || !ownerSnap || !ownerSnap.exists())) {
+          throw new GameRuleError('Recipient player account not found.');
         }
         const payerData = payerSnap.data();
-        const ownerData = ownerSnap.data();
         const amount = Math.max(0, Math.round(Number(liveReq.amount ?? 0)));
         const payerBal = Number(payerData.balance ?? 0);
         if (payerBal < amount) {
           shortfallInfo = { shortfall: Math.round(amount - payerBal), amountOwed: amount };
           return;
         }
-        const curr = (roomSnap.data().settings as RoomSettings).currencySymbol || '$';
+        const roomData = roomSnap.data();
+        const roomSettings = roomData.settings as RoomSettings;
+        const curr = roomSettings.currencySymbol || '$';
         const payerName = String(payerData.name || 'Player').slice(0, 40);
-        const ownerName = String(ownerData.name || liveReq.fromName || 'Owner').slice(0, 40);
-        const propName = String(liveReq.propertyName || 'Property').slice(0, 48);
+        const label = String(liveReq.reason || liveReq.propertyName || (isBankReq ? 'Bank payment' : 'Property')).slice(0, 48);
 
         tx.update(payerRef, {
           balance: payerBal - amount,
-          updatedAt: serverTimestamp(),
-        });
-        tx.update(ownerRef, {
-          balance: Number(ownerData.balance ?? 0) + amount,
           updatedAt: serverTimestamp(),
         });
         tx.update(reqRef, {
@@ -10197,31 +10295,75 @@ class FirebaseRoomService {
         });
 
         const txId = createSafeId('tx');
-        tx.set(doc(db, 'rooms', rCode, 'transactions', txId), {
-          id: txId,
-          type: 'peer_transfer',
-          fromId: rUid,
-          fromName: payerName,
-          toId: liveReq.fromId,
-          toName: ownerName,
-          amount,
-          note: `Rent: ${propName}`.slice(0, 100),
-          createdBy: rUid,
-          createdAt: serverTimestamp(),
-        });
         const ntfId = createSafeId('ntf');
-        tx.set(
-          doc(db, 'rooms', rCode, 'notifications', ntfId),
-          buildNotificationDoc({
-            id: ntfId,
-            category: 'transfer',
-            title: 'Rent Paid',
-            message: `${payerName} paid ${formatMoneySimple(curr, amount)} rent to ${ownerName} for ${propName}.`,
+
+        if (isBankReq) {
+          if (!roomSettings.unlimitedBank) {
+            const nextBankBalance = Math.min(
+              100000000,
+              Math.max(0, Math.round(Number(roomData.bankBalance ?? 0)) + amount)
+            );
+            tx.update(roomRef, {
+              bankBalance: nextBankBalance,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          tx.set(doc(db, 'rooms', rCode, 'transactions', txId), {
+            id: txId,
+            type: 'bank_collect',
+            fromId: rUid,
+            fromName: payerName,
+            toId: 'BANK',
+            toName: 'Bank',
             amount,
-            highlight: true,
+            note: `Bank request: ${label}`.slice(0, 100),
             createdBy: rUid,
-          })
-        );
+            createdAt: serverTimestamp(),
+          });
+          tx.set(
+            doc(db, 'rooms', rCode, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'bank_collect',
+              title: 'Bank Payment Completed',
+              message: `${payerName} paid ${formatMoneySimple(curr, amount)} to the Bank (${label}).`,
+              amount,
+              highlight: true,
+              createdBy: rUid,
+            })
+          );
+        } else {
+          const ownerData = ownerSnap!.data()!;
+          const ownerName = String(ownerData.name || liveReq.fromName || 'Owner').slice(0, 40);
+          tx.update(ownerRef!, {
+            balance: Number(ownerData.balance ?? 0) + amount,
+            updatedAt: serverTimestamp(),
+          });
+          tx.set(doc(db, 'rooms', rCode, 'transactions', txId), {
+            id: txId,
+            type: 'peer_transfer',
+            fromId: rUid,
+            fromName: payerName,
+            toId: liveReq.fromId,
+            toName: ownerName,
+            amount,
+            note: `Rent: ${label}`.slice(0, 100),
+            createdBy: rUid,
+            createdAt: serverTimestamp(),
+          });
+          tx.set(
+            doc(db, 'rooms', rCode, 'notifications', ntfId),
+            buildNotificationDoc({
+              id: ntfId,
+              category: 'transfer',
+              title: 'Rent Paid',
+              message: `${payerName} paid ${formatMoneySimple(curr, amount)} rent to ${ownerName} for ${label}.`,
+              amount,
+              highlight: true,
+              createdBy: rUid,
+            })
+          );
+        }
       });
     }, 'payRentRequest');
 
@@ -10239,7 +10381,7 @@ class FirebaseRoomService {
       const data = snap.data();
       if (data.status !== 'pending') return;
       if (data.toId !== uid) {
-        throw new GameRuleError('Only the requested payer can decline this rent request.');
+        throw new GameRuleError('Only the requested player can decline this request.');
       }
       await updateDoc(reqRef, {
         status: 'declined',
@@ -10258,7 +10400,7 @@ class FirebaseRoomService {
       const roomState = store.getState().room;
       const isBanker = roomState.ownerUid ? roomState.ownerUid === uid : roomState.bankerId === uid;
       if (data.fromId !== uid && !isBanker) {
-        throw new GameRuleError('Only the sender or Banker can cancel this rent request.');
+        throw new GameRuleError('Only the sender or Banker can cancel this request.');
       }
       await updateDoc(reqRef, {
         status: 'cancelled',

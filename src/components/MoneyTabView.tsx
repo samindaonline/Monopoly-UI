@@ -1,5 +1,4 @@
 import {
-  ArrowRight,
   Check,
   Dices,
   KeyRound,
@@ -15,13 +14,10 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MONOPOLY_GLOBAL_SPACES, resolveSpaceDeed } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
 import { useAppSelector } from '../store';
 import { MAX_JAIL_ATTEMPTS, type RentRequest } from '../types/monopoly';
 import { clampJailAttempts, formatMoney, getJailBailFine } from '../utils/format';
-import { calculatePropertyRentForOwner } from '../utils/rentHelpers';
-import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 import { PlayerDeedsPanel } from './PlayerDeedsPanel';
 import { PlayerQrModal } from './PlayerQrModal';
@@ -33,13 +29,13 @@ const QUICK_CHIPS = [10, 20, 50, 100, 500, 1000];
 export function MoneyTabView() {
   const room = useAppSelector((s) => s.room);
   const activeAuction = useAppSelector((s) => s.board.activeAuction);
-  const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
-  const lastDiceTotal = useAppSelector(
-    (s) => s.board.gameState?.lastRoll?.total ?? s.room.standaloneDice?.total ?? 7
-  );
   const rentRequests = useAppSelector((s) => s.transactions.rentRequests);
   const currency = room.settings?.currencySymbol || 'LKR';
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
+  const isBanker = Boolean(
+    currentPlayer &&
+      (room.ownerUid ? room.ownerUid === currentPlayer.id : room.bankerId === currentPlayer.id)
+  );
   const otherPlayers = room.players.filter((p) => p.id !== room.currentPlayerId);
   const myBalance = currentPlayer?.balance ?? 0;
   const reservedAuctionBid =
@@ -56,13 +52,9 @@ export function MoneyTabView() {
   const [showMyQr, setShowMyQr] = useState(false);
   const [showScanQr, setShowScanQr] = useState(false);
 
-  // Request Rent using Deed state
-  const [rentTargetId, setRentTargetId] = useState<string>('');
-  const [rentSpaceIndex, setRentSpaceIndex] = useState<string>('');
-  const [rentNote, setRentNote] = useState<string>('');
-  const [sendingRentReq, setSendingRentReq] = useState(false);
-  const [busyRentReqId, setBusyRentReqId] = useState<string | null>(null);
-  const [resolveRentReq, setResolveRentReq] = useState<RentRequest | null>(null);
+  // Pending payment requests state
+  const [busyReqId, setBusyReqId] = useState<string | null>(null);
+  const [resolveReq, setResolveReq] = useState<RentRequest | null>(null);
 
   const prevPlayerIdRef = useRef<string | null>(null);
   const prevBalanceRef = useRef<number | null>(null);
@@ -126,31 +118,7 @@ export function MoneyTabView() {
     return () => stopAmountHold();
   }, []);
 
-  const myUnmortgagedDeeds = useMemo(() => {
-    if (!currentPlayer) return [];
-    return MONOPOLY_GLOBAL_SPACES.filter((sp) => Boolean(sp.defaultDeed))
-      .map((sp) => {
-        const deed = resolveSpaceDeed(sp, spaceOverrides[sp.index]);
-        if (!deed || deed.ownerId !== currentPlayer.id || deed.ownershipStatus !== 'owned') {
-          return null;
-        }
-        const calc = calculatePropertyRentForOwner(
-          sp.index,
-          currentPlayer.id,
-          spaceOverrides,
-          lastDiceTotal
-        );
-        if (!calc) return null;
-        return { spaceIndex: sp.index, calc };
-      })
-      .filter((item): item is NonNullable<typeof item> => Boolean(item));
-  }, [currentPlayer, spaceOverrides, lastDiceTotal]);
-
-  const selectedRentDeed = myUnmortgagedDeeds.find(
-    (d) => String(d.spaceIndex) === rentSpaceIndex
-  );
-
-  const incomingPendingRent = useMemo(
+  const incomingPendingRequests = useMemo(
     () =>
       currentPlayer
         ? rentRequests.filter((r) => r.status === 'pending' && r.toId === currentPlayer.id)
@@ -158,12 +126,17 @@ export function MoneyTabView() {
     [rentRequests, currentPlayer]
   );
 
-  const outgoingPendingRent = useMemo(
+  const outgoingPendingRequests = useMemo(
     () =>
       currentPlayer
-        ? rentRequests.filter((r) => r.status === 'pending' && r.fromId === currentPlayer.id)
+        ? rentRequests.filter(
+            (r) =>
+              r.status === 'pending' &&
+              (r.fromId === currentPlayer.id ||
+                (isBanker && (r.requestType === 'bank_payment' || r.fromId === 'BANK')))
+          )
         : [],
-    [rentRequests, currentPlayer]
+    [rentRequests, currentPlayer, isBanker]
   );
 
   if (!currentPlayer) return null;
@@ -276,62 +249,42 @@ export function MoneyTabView() {
     }
   };
 
-  const handleSendRentRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rentTargetId || !selectedRentDeed || sendingRentReq) return;
-    setSendingRentReq(true);
-    try {
-      const ok = await roomService.sendRentRequest({
-        toId: rentTargetId,
-        spaceIndex: selectedRentDeed.spaceIndex,
-        note: rentNote,
-      });
-      if (ok) {
-        setRentTargetId('');
-        setRentSpaceIndex('');
-        setRentNote('');
-      }
-    } finally {
-      setSendingRentReq(false);
-    }
-  };
-
-  const handlePayRentRequest = async (reqItem: RentRequest) => {
-    if (busyRentReqId) return;
+  const handlePayPendingRequest = async (reqItem: RentRequest) => {
+    if (busyReqId) return;
     if (spendableBalance < reqItem.amount) {
-      setResolveRentReq(reqItem);
+      setResolveReq(reqItem);
       return;
     }
-    setBusyRentReqId(reqItem.id);
+    setBusyReqId(reqItem.id);
     try {
       const res = await roomService.payRentRequest(reqItem.id);
       if (res.ok) {
-        setResolveRentReq(null);
+        setResolveReq(null);
       } else if (typeof res.shortfall === 'number' && res.shortfall > 0) {
-        setResolveRentReq(reqItem);
+        setResolveReq(reqItem);
       }
     } finally {
-      setBusyRentReqId(null);
+      setBusyReqId(null);
     }
   };
 
-  const handleDeclineRentRequest = async (id: string) => {
-    if (busyRentReqId) return;
-    setBusyRentReqId(id);
+  const handleDeclinePendingRequest = async (id: string) => {
+    if (busyReqId) return;
+    setBusyReqId(id);
     try {
       await roomService.declineRentRequest(id);
     } finally {
-      setBusyRentReqId(null);
+      setBusyReqId(null);
     }
   };
 
-  const handleCancelRentRequest = async (id: string) => {
-    if (busyRentReqId) return;
-    setBusyRentReqId(id);
+  const handleCancelPendingRequest = async (id: string) => {
+    if (busyReqId) return;
+    setBusyReqId(id);
     try {
       await roomService.cancelRentRequest(id);
     } finally {
-      setBusyRentReqId(null);
+      setBusyReqId(null);
     }
   };
 
@@ -884,289 +837,191 @@ export function MoneyTabView() {
         </section>
       </div>
 
-      {/* Players List (Private Balances Hidden) */}
+      {/* Unified Pending Requests (Title Deed Rent & Bank Payment Requests) */}
       <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-            Table Players
-          </h2>
-          <span className="font-num text-xs font-semibold text-slate-400 dark:text-slate-500">
-            {room.players.length} players
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 inline-flex items-center justify-center shrink-0">
+              <ReceiptText size={16} />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100 truncate">
+                Pending Requests
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                Rent requests from deeds and Bank payment requests
+              </p>
+            </div>
+          </div>
+          <span className="font-num text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+            {incomingPendingRequests.length + outgoingPendingRequests.length} open
           </span>
         </div>
 
-        <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {room.players.map((p) => (
-            <div
-              key={p.id}
-              className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <PlayerAvatar
-                  name={p.name}
-                  color={p.color}
-                  photoUrl={p.photoUrl}
-                  size="md"
-                  isBanker={p.isBanker}
-                />
-                <div className="min-w-0">
-                  <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
-                    {p.name}
-                    {p.id === currentPlayer.id ? ' (You)' : ''}
-                  </p>
-                  <p className="text-xs text-slate-400 dark:text-slate-500">
-                    {p.isBanker ? 'Banker' : 'Player'}
-                    {p.inJail
-                      ? ` · In Jail (${clampJailAttempts(p.jailAttempts)}/${MAX_JAIL_ATTEMPTS})`
-                      : ''}
-                    {(p.jailFreeCards ?? 0) > 0
-                      ? ` · ${p.jailFreeCards} Escape ${p.jailFreeCards === 1 ? 'Card' : 'Cards'}`
-                      : ''}
-                    {p.isBankrupt ? ' · Bankrupt' : ''}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2.5 shrink-0">
-                {p.id === currentPlayer.id ? (
-                  <span className="font-num text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                    {formatMoney(myBalance, currency)}
-                  </span>
-                ) : isInJail ? (
-                  <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50">
-                    Bail Only
-                  </span>
-                ) : (
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    type="button"
-                    onClick={() => setRecipientId(p.id)}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-xs sm:text-sm font-semibold text-blue-700 dark:text-blue-300 inline-flex items-center gap-1.5 transition-colors"
-                  >
-                    Pay
-                    <ArrowRight size={14} />
-                  </motion.button>
-                )}
-              </div>
+        <div className="p-4 sm:p-5 space-y-4">
+          {incomingPendingRequests.length === 0 && outgoingPendingRequests.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 px-4 py-8 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                No pending requests
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                To request rent, open any owned unmortgaged Title Deed and tap{' '}
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  Request Rent
+                </span>
+                .
+              </p>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Pending Rent Requests & Send Rent Request (Using Owned Deed) */}
-      <section className="lg:col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 inline-flex items-center justify-center shrink-0">
-                <ReceiptText size={18} />
-              </span>
-              <div>
-                <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-                  Request Rent Using Deed
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Auto-calculates rent from houses, hotels, airports &amp; utilities.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {myUnmortgagedDeeds.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 px-3.5 py-4 text-center">
-              Own at least one unmortgaged property deed to request rent.
-            </p>
           ) : (
-            <form onSubmit={handleSendRentRequest} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                    Request From Player
-                  </label>
-                  <ModernSelect
-                    size="sm"
-                    sheetTitle="Select Payer"
-                    placeholder="Choose player..."
-                    value={rentTargetId}
-                    onChange={setRentTargetId}
-                    options={otherPlayers
-                      .filter((p) => !p.isBankrupt)
-                      .map((p) => ({
-                        value: p.id,
-                        label: p.name,
-                        sublabel: p.inJail ? 'In Jail' : 'Active player',
-                      }))}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                    Your Title Deed
-                  </label>
-                  <ModernSelect
-                    size="sm"
-                    sheetTitle="Select Owned Deed"
-                    placeholder="Choose deed..."
-                    value={rentSpaceIndex}
-                    onChange={setRentSpaceIndex}
-                    options={myUnmortgagedDeeds.map(({ spaceIndex, calc }) => ({
-                      value: String(spaceIndex),
-                      label: calc.deed.propertyName,
-                      sublabel: `${formatMoney(calc.amount, currency)} · ${calc.basisLabel}`,
-                    }))}
-                  />
-                </div>
-              </div>
-
-              {selectedRentDeed && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/50 px-3.5 py-2.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="w-3 h-7 rounded-md shrink-0 border border-black/10"
-                      style={{ backgroundColor: selectedRentDeed.calc.colorHex }}
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0">
-                      <p className="font-display font-bold text-xs text-slate-900 dark:text-slate-100 truncate">
-                        {selectedRentDeed.calc.deed.propertyName}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {selectedRentDeed.calc.basisLabel}
-                      </p>
-                    </div>
-                  </div>
-                  <p className="font-num font-extrabold text-base text-emerald-700 dark:text-emerald-400 shrink-0">
-                    {formatMoney(selectedRentDeed.calc.amount, currency)}
+            <>
+              {incomingPendingRequests.length > 0 && (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    To Pay ({incomingPendingRequests.length})
                   </p>
+                  <AnimatePresence initial={false}>
+                    {incomingPendingRequests.map((r) => {
+                      const isBankReq = r.requestType === 'bank_payment' || r.fromId === 'BANK';
+                      const short = spendableBalance < r.amount;
+                      const titleText = isBankReq ? r.reason || r.propertyName : r.propertyName;
+                      return (
+                        <motion.div
+                          key={r.id}
+                          layout
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          className={`rounded-xl border p-3.5 space-y-3 ${
+                            isBankReq
+                              ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/55 dark:bg-emerald-950/20'
+                              : 'border-rose-200 dark:border-rose-900/70 bg-rose-50/55 dark:bg-rose-950/20'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              {isBankReq ? (
+                                <span className="w-8 h-8 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center shrink-0 mt-0.5">
+                                  <Landmark size={15} />
+                                </span>
+                              ) : (
+                                <span
+                                  className="w-3 h-8 rounded-md shrink-0 border border-black/10 mt-0.5"
+                                  style={{ backgroundColor: r.colorHex || '#64748B' }}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                                  {titleText}
+                                </p>
+                                <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                                  {isBankReq ? 'From Bank' : `From ${r.fromName} · Title Deed`}
+                                </p>
+                                {(r.basisLabel || r.note) && (
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {r.basisLabel || ''}
+                                    {r.basisLabel && r.note ? ' · ' : ''}
+                                    {r.note || ''}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <span
+                              className={`font-num font-extrabold text-base shrink-0 ${
+                                isBankReq
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : 'text-rose-700 dark:text-rose-300'
+                              }`}
+                            >
+                              {formatMoney(r.amount, currency)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busyReqId === r.id}
+                              onClick={() => void handlePayPendingRequest(r)}
+                              className="flex-1 min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition-colors"
+                            >
+                              {busyReqId === r.id
+                                ? 'Paying...'
+                                : short
+                                  ? 'Raise Funds & Pay'
+                                  : `Pay ${formatMoney(r.amount, currency)}`}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyReqId === r.id}
+                              onClick={() => void handleDeclinePendingRequest(r.id)}
+                              className="min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
                 </div>
               )}
 
-              <input
-                type="text"
-                maxLength={120}
-                value={rentNote}
-                onChange={(e) => setRentNote(e.target.value)}
-                placeholder="Optional note (e.g. landed on turn 8)"
-                className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs sm:text-sm text-slate-900 dark:text-slate-100"
-              />
-
-              <motion.button
-                whileTap={{ scale: 0.98 }}
-                type="submit"
-                disabled={!rentTargetId || !selectedRentDeed || sendingRentReq}
-                className="w-full min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-45 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <ReceiptText size={16} />
-                {sendingRentReq
-                  ? 'Sending Request...'
-                  : selectedRentDeed
-                    ? `Send Rent Request (${formatMoney(selectedRentDeed.calc.amount, currency)})`
-                    : 'Send Rent Request'}
-              </motion.button>
-            </form>
-          )}
-        </div>
-
-        <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-              Pending Rent Requests
-            </h2>
-            <span className="font-num text-xs font-semibold text-slate-400 dark:text-slate-500">
-              {incomingPendingRent.length + outgoingPendingRent.length} open
-            </span>
-          </div>
-
-          {incomingPendingRent.length === 0 && outgoingPendingRent.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 px-3.5 py-6 text-center">
-              No pending rent requests right now.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {incomingPendingRent.map((r) => {
-                const short = spendableBalance < r.amount;
-                return (
-                  <div
-                    key={r.id}
-                    className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/60 dark:bg-rose-950/25 p-3 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-3 h-7 rounded-md shrink-0 border border-black/10"
-                          style={{ backgroundColor: r.colorHex || '#64748B' }}
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                            {r.propertyName} · From {r.fromName}
-                          </p>
-                          <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                            {r.basisLabel || 'Rent due'}
-                            {r.note ? ` · ${r.note}` : ''}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="font-num font-extrabold text-sm sm:text-base text-rose-700 dark:text-rose-300 shrink-0">
-                        {formatMoney(r.amount, currency)}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busyRentReqId === r.id}
-                        onClick={() => void handlePayRentRequest(r)}
-                        className="flex-1 min-h-[40px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
-                      >
-                        {busyRentReqId === r.id
-                          ? 'Paying...'
-                          : short
-                            ? 'Raise Funds & Pay'
-                            : `Pay Rent (${formatMoney(r.amount, currency)})`}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyRentReqId === r.id}
-                        onClick={() => void handleDeclineRentRequest(r.id)}
-                        className="min-h-[40px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                      >
-                        Decline
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {outgoingPendingRent.map((r) => (
-                <div
-                  key={r.id}
-                  className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/20 p-3 flex items-center justify-between gap-2.5"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="w-3 h-7 rounded-md shrink-0 border border-black/10"
-                      style={{ backgroundColor: r.colorHex || '#64748B' }}
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0">
-                      <p className="font-display font-bold text-xs text-slate-900 dark:text-slate-100 truncate">
-                        Sent to {r.toName} · {r.propertyName}
-                      </p>
-                      <p className="text-[11px] font-num text-amber-800 dark:text-amber-300">
-                        Awaiting {formatMoney(r.amount, currency)}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busyRentReqId === r.id}
-                    onClick={() => void handleCancelRentRequest(r.id)}
-                    className="min-h-[36px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-                  >
-                    Cancel
-                  </button>
+              {outgoingPendingRequests.length > 0 && (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Sent &amp; Awaiting ({outgoingPendingRequests.length})
+                  </p>
+                  <AnimatePresence initial={false}>
+                    {outgoingPendingRequests.map((r) => {
+                      const isBankReq = r.requestType === 'bank_payment' || r.fromId === 'BANK';
+                      const titleText = isBankReq ? r.reason || r.propertyName : r.propertyName;
+                      return (
+                        <motion.div
+                          key={r.id}
+                          layout
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/20 p-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {isBankReq ? (
+                              <span className="w-8 h-8 rounded-lg bg-emerald-600/90 text-white inline-flex items-center justify-center shrink-0">
+                                <Landmark size={14} />
+                              </span>
+                            ) : (
+                              <span
+                                className="w-3 h-8 rounded-md shrink-0 border border-black/10"
+                                style={{ backgroundColor: r.colorHex || '#64748B' }}
+                                aria-hidden="true"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
+                                {isBankReq ? `Bank → ${r.toName}` : `To ${r.toName}`} · {titleText}
+                              </p>
+                              <p className="text-[11px] font-num text-amber-800 dark:text-amber-300 truncate">
+                                Awaiting {formatMoney(r.amount, currency)}
+                                {r.note ? ` · ${r.note}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busyReqId === r.id}
+                            onClick={() => void handleCancelPendingRequest(r.id)}
+                            className="min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
         </div>
       </section>
@@ -1196,21 +1051,35 @@ export function MoneyTabView() {
       />
 
       <ResolveFundsModal
-        open={Boolean(resolveRentReq)}
-        onClose={() => setResolveRentReq(null)}
-        title="Insufficient Funds for Rent"
+        open={Boolean(resolveReq)}
+        onClose={() => setResolveReq(null)}
+        title={
+          resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
+            ? 'Insufficient Funds for Bank Payment'
+            : 'Insufficient Funds for Rent'
+        }
         subtitle={
-          resolveRentReq
-            ? `${resolveRentReq.propertyName} · Requested by ${resolveRentReq.fromName}`
+          resolveReq
+            ? resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK'
+              ? `${resolveReq.reason || resolveReq.propertyName} · Requested by Bank`
+              : `${resolveReq.propertyName} · Requested by ${resolveReq.fromName}`
             : undefined
         }
-        recipientLabel={resolveRentReq?.fromName || 'Owner'}
-        amountOwed={resolveRentReq?.amount ?? 0}
-        accentHex={resolveRentReq?.colorHex}
-        paying={Boolean(resolveRentReq && busyRentReqId === resolveRentReq.id)}
+        recipientLabel={
+          resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
+            ? 'Bank'
+            : resolveReq?.fromName || 'Owner'
+        }
+        amountOwed={resolveReq?.amount ?? 0}
+        accentHex={
+          resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
+            ? '#059669'
+            : resolveReq?.colorHex
+        }
+        paying={Boolean(resolveReq && busyReqId === resolveReq.id)}
         onPayNow={async () => {
-          if (resolveRentReq) {
-            await handlePayRentRequest(resolveRentReq);
+          if (resolveReq) {
+            await handlePayPendingRequest(resolveReq);
           }
         }}
       />

@@ -9,34 +9,40 @@ import {
   Landmark,
   LayoutGrid,
   Lock,
+  ReceiptText,
   Settings2,
   Unlock,
   UserCheck,
   UserX,
+  Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
-import { setActiveView } from '../store/slices/uiSlice';
+import { setActiveView, setBankerTab } from '../store/slices/uiSlice';
 import { MAX_JAIL_ATTEMPTS, type Player } from '../types/monopoly';
 import { clampJailAttempts, formatMoney, getJailBailFine } from '../utils/format';
 import { BankDeedStack } from './BankDeedStack';
 import { PlayerAvatar } from './PlayerAvatar';
 
 const QUICK_AMOUNTS = [100, 250, 500, 1000, 2000];
+const BANK_REQUEST_REASONS = ['Tax', 'Fine', 'Fee', 'Building Repair'];
 
 export function BankerTabView() {
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
+  const rentRequests = useAppSelector((s) => s.transactions.rentRequests);
   const currency = room.settings?.currencySymbol || '$';
   const passGoAmount = room.settings?.passGoAmount ?? 2000;
   const jailBailFine = getJailBailFine(room.settings);
 
-  const [direction, setDirection] = useState<'pay' | 'collect'>('pay');
+  const [direction, setDirection] = useState<'pay' | 'collect' | 'request'>('pay');
   const [targetPlayerId, setTargetPlayerId] = useState<string>('');
+  const [requestAllPlayers, setRequestAllPlayers] = useState<boolean>(false);
   const [amountInput, setAmountInput] = useState<string>('');
+  const [reasonInput, setReasonInput] = useState<string>('Tax');
   const [noteInput, setNoteInput] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -67,8 +73,38 @@ export function BankerTabView() {
   const handleBankAction = async (e: React.FormEvent) => {
     e.preventDefault();
     const amount = Math.round(Number(amountInput));
-    if (!targetPlayerId || !Number.isFinite(amount) || amount <= 0 || submitting) return;
+    if (!Number.isFinite(amount) || amount <= 0 || submitting) return;
 
+    if (direction === 'request') {
+      const targetIds = requestAllPlayers
+        ? room.players
+            .filter((p) => !p.isBankrupt && p.id !== room.currentPlayerId)
+            .map((p) => p.id)
+        : targetPlayerId
+          ? [targetPlayerId]
+          : [];
+      if (targetIds.length === 0) return;
+      setSubmitting(true);
+      try {
+        const ok = await roomService.sendBankPaymentRequest({
+          toIds: targetIds,
+          amount,
+          reason: reasonInput.trim() || 'Bank payment',
+          note: noteInput.trim(),
+        });
+        if (ok) {
+          setTargetPlayerId('');
+          setRequestAllPlayers(false);
+          setAmountInput('');
+          setNoteInput('');
+        }
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (!targetPlayerId) return;
     setSubmitting(true);
     try {
       const ok =
@@ -123,10 +159,21 @@ export function BankerTabView() {
       .catch(() => {});
   };
 
+  const activeRequestTargets = room.players.filter(
+    (p) => !p.isBankrupt && p.id !== room.currentPlayerId
+  );
+  const openBankRequestsCount = rentRequests.filter(
+    (r) => r.status === 'pending' && (r.requestType === 'bank_payment' || r.fromId === 'BANK')
+  ).length;
   const selectedPlayer = room.players.find((p) => p.id === targetPlayerId) || null;
   const parsedAmount = Math.round(Number(amountInput) || 0);
   const jailedCount = room.players.filter((p) => Boolean(p.inJail)).length;
   const chipSep = currency.length > 1 ? ' ' : '';
+  const canSubmitRequest =
+    direction === 'request' &&
+    parsedAmount > 0 &&
+    !submitting &&
+    (requestAllPlayers ? activeRequestTargets.length > 0 : Boolean(selectedPlayer && !selectedPlayer.isBankrupt));
 
   return (
     <div className="space-y-5">
@@ -188,13 +235,16 @@ export function BankerTabView() {
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Bank Pay / Collect Console */}
+        {/* Bank Pay / Collect / Request Payment Console */}
         <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl mb-4 relative">
+          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl mb-4 relative">
             <button
               type="button"
-              onClick={() => setDirection('pay')}
-              className={`relative min-h-[44px] px-3 py-2 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap z-10 ${
+              onClick={() => {
+                setDirection('pay');
+                setRequestAllPlayers(false);
+              }}
+              className={`relative min-h-[44px] px-2 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap z-10 ${
                 direction === 'pay'
                   ? 'text-white'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -207,13 +257,16 @@ export function BankerTabView() {
                   className="absolute inset-0 rounded-lg bg-emerald-600 -z-10"
                 />
               )}
-              <ArrowUpRight size={16} />
+              <ArrowUpRight size={15} />
               Pay
             </button>
             <button
               type="button"
-              onClick={() => setDirection('collect')}
-              className={`relative min-h-[44px] px-3 py-2 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap z-10 ${
+              onClick={() => {
+                setDirection('collect');
+                setRequestAllPlayers(false);
+              }}
+              className={`relative min-h-[44px] px-2 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap z-10 ${
                 direction === 'collect'
                   ? 'text-white'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -226,30 +279,74 @@ export function BankerTabView() {
                   className="absolute inset-0 rounded-lg bg-rose-600 -z-10"
                 />
               )}
-              <ArrowDownLeft size={16} />
+              <ArrowDownLeft size={15} />
               Collect
+            </button>
+            <button
+              type="button"
+              onClick={() => setDirection('request')}
+              className={`relative min-h-[44px] px-2 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap z-10 ${
+                direction === 'request'
+                  ? 'text-slate-950'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              {direction === 'request' && (
+                <motion.span
+                  layoutId="bank-dir-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                  className="absolute inset-0 rounded-lg bg-amber-400 -z-10"
+                />
+              )}
+              <ReceiptText size={15} />
+              Request
             </button>
           </div>
 
           <form onSubmit={handleBankAction} className="space-y-4">
             <div>
-              <span className="block text-xs font-semibold text-slate-400 dark:text-slate-500 mb-2">
-                Player
-              </span>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+                  {direction === 'request' ? 'Request From' : 'Player'}
+                </span>
+                {direction === 'request' && activeRequestTargets.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !requestAllPlayers;
+                      setRequestAllPlayers(next);
+                      if (next) setTargetPlayerId('');
+                    }}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                      requestAllPlayers
+                        ? 'border-amber-500 bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Users size={13} />
+                    All Players ({activeRequestTargets.length})
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2">
-                {room.players.map((p) => {
-                  const active = p.id === targetPlayerId;
+                {(direction === 'request' ? activeRequestTargets : room.players).map((p) => {
+                  const active = !requestAllPlayers && p.id === targetPlayerId;
                   return (
                     <motion.button
                       whileTap={{ scale: 0.97 }}
                       key={p.id}
                       type="button"
-                      onClick={() => setTargetPlayerId(p.id)}
+                      onClick={() => {
+                        setRequestAllPlayers(false);
+                        setTargetPlayerId(p.id);
+                      }}
                       className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left flex items-center gap-2 transition-colors ${
                         active
                           ? direction === 'pay'
                             ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/50'
-                            : 'border-rose-500 bg-rose-50/80 dark:bg-rose-950/50'
+                            : direction === 'collect'
+                              ? 'border-rose-500 bg-rose-50/80 dark:bg-rose-950/50'
+                              : 'border-amber-500 bg-amber-50/80 dark:bg-amber-950/50'
                           : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
@@ -272,6 +369,11 @@ export function BankerTabView() {
                   );
                 })}
               </div>
+              {direction === 'request' && activeRequestTargets.length === 0 && (
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  No other active players available to request payment from.
+                </p>
+              )}
             </div>
 
             <div>
@@ -322,7 +424,9 @@ export function BankerTabView() {
                     className={`min-h-[44px] px-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-num text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap transition-colors ${
                       direction === 'pay'
                         ? 'hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-300'
-                        : 'hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-700 dark:hover:text-rose-300'
+                        : direction === 'collect'
+                          ? 'hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-700 dark:hover:text-rose-300'
+                          : 'hover:bg-amber-50 dark:hover:bg-amber-950/60 hover:text-amber-700 dark:hover:text-amber-300'
                     }`}
                   >
                     +{currency}
@@ -333,6 +437,42 @@ export function BankerTabView() {
               </div>
             </div>
 
+            {direction === 'request' && (
+              <div className="space-y-2">
+                <label
+                  htmlFor="bank-request-reason"
+                  className="block text-xs font-semibold text-slate-400 dark:text-slate-500"
+                >
+                  Reason
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {BANK_REQUEST_REASONS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setReasonInput(preset)}
+                      className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                        reasonInput.trim().toLowerCase() === preset.toLowerCase()
+                          ? 'border-amber-500 bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  id="bank-request-reason"
+                  type="text"
+                  value={reasonInput}
+                  onChange={(e) => setReasonInput(e.target.value)}
+                  placeholder="e.g. Tax, Fine, Fee"
+                  maxLength={48}
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            )}
+
             <div>
               <input
                 id="bank-note"
@@ -340,7 +480,7 @@ export function BankerTabView() {
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
                 placeholder="Note (optional)"
-                maxLength={80}
+                maxLength={direction === 'request' ? 120 : 80}
                 className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
               />
             </div>
@@ -348,23 +488,52 @@ export function BankerTabView() {
             <motion.button
               whileTap={{ scale: 0.985 }}
               type="submit"
-              disabled={!selectedPlayer || parsedAmount <= 0 || submitting}
-              className={`w-full min-h-[48px] px-4 py-3 rounded-xl text-white font-semibold text-sm sm:text-base transition-colors disabled:opacity-50 font-num ${
+              disabled={
+                direction === 'request'
+                  ? !canSubmitRequest
+                  : !selectedPlayer || parsedAmount <= 0 || submitting
+              }
+              className={`w-full min-h-[48px] px-4 py-3 rounded-xl font-semibold text-sm sm:text-base transition-colors disabled:opacity-50 font-num ${
                 direction === 'pay'
-                  ? 'bg-emerald-600 hover:bg-emerald-700'
-                  : 'bg-rose-600 hover:bg-rose-700'
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : direction === 'collect'
+                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                    : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
               }`}
             >
               {submitting
                 ? 'Processing...'
-                : !selectedPlayer
-                  ? direction === 'pay'
-                    ? 'Select a player to pay'
-                    : 'Select a player to collect'
-                  : direction === 'pay'
-                    ? `Pay ${formatMoney(parsedAmount, currency)} to ${selectedPlayer.name}`
-                    : `Collect ${formatMoney(parsedAmount, currency)} from ${selectedPlayer.name}`}
+                : direction === 'request'
+                  ? requestAllPlayers
+                    ? `Request Payment (${formatMoney(parsedAmount, currency)}) from ${activeRequestTargets.length} Players`
+                    : !selectedPlayer
+                      ? 'Select a player to request'
+                      : `Request Payment (${formatMoney(parsedAmount, currency)}) from ${selectedPlayer.name}`
+                  : !selectedPlayer
+                    ? direction === 'pay'
+                      ? 'Select a player to pay'
+                      : 'Select a player to collect'
+                    : direction === 'pay'
+                      ? `Pay ${formatMoney(parsedAmount, currency)} to ${selectedPlayer.name}`
+                      : `Collect ${formatMoney(parsedAmount, currency)} from ${selectedPlayer.name}`}
             </motion.button>
+
+            {direction === 'request' && (
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>
+                  {openBankRequestsCount > 0
+                    ? `${openBankRequestsCount} open Bank ${openBankRequestsCount === 1 ? 'request' : 'requests'} awaiting payment`
+                    : 'Appears in target Pending Requests'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => dispatch(setBankerTab('money'))}
+                  className="font-semibold text-amber-700 dark:text-amber-300 hover:underline whitespace-nowrap"
+                >
+                  View Pending Requests
+                </button>
+              </div>
+            )}
           </form>
         </section>
 

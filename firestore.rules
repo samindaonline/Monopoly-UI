@@ -339,20 +339,23 @@ service cloud.firestore {
     }
 
     function isValidRentRequest(data, requestId) {
-      return data.keys().hasAll(['id', 'fromId', 'fromName', 'toId', 'toName', 'spaceIndex', 'propertyName', 'amount', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'fromId', 'fromName', 'toId', 'toName', 'spaceIndex', 'propertyName', 'colorHex', 'amount', 'basisLabel', 'note', 'status', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'fromId', 'fromName', 'toId', 'toName', 'propertyName', 'amount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'requestType', 'fromId', 'fromName', 'toId', 'toName', 'spaceId', 'spaceIndex', 'propertyName', 'colorHex', 'amount', 'basisLabel', 'reason', 'note', 'status', 'createdAt', 'updatedAt'])
         && data.id == requestId
         && isValidId(data.id) && data.id.size() <= 64
+        && (!('requestType' in data) || data.requestType in ['rent', 'bank_payment'])
         && isValidId(data.fromId)
         && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 40
         && isValidId(data.toId)
         && data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 40
         && data.fromId != data.toId
-        && data.spaceIndex is number && data.spaceIndex >= 0 && data.spaceIndex <= 39
+        && (!('spaceId' in data) || (isValidId(data.spaceId) && data.spaceId.size() <= 64))
+        && (!('spaceIndex' in data) || (data.spaceIndex is number && data.spaceIndex >= 0 && data.spaceIndex <= 39))
         && data.propertyName is string && data.propertyName.size() >= 1 && data.propertyName.size() <= 48
         && (!('colorHex' in data) || (data.colorHex is string && data.colorHex.size() == 7 && data.colorHex.matches('^#[0-9A-Fa-f]{6}$')))
         && data.amount is number && data.amount >= 1 && data.amount <= 10000000
         && (!('basisLabel' in data) || (data.basisLabel is string && data.basisLabel.size() <= 60))
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 60))
         && (!('note' in data) || (data.note is string && data.note.size() <= 120))
         && data.status in ['pending', 'paid', 'declined', 'cancelled']
         && data.createdAt is timestamp
@@ -1276,7 +1279,7 @@ service cloud.firestore {
           && isRoomBankerOrOwner(roomCode);
       }
 
-      // Deed-based Rent Requests subcollection
+      // Unified Payment Requests subcollection (Title Deed rent & Bank payment requests)
       match /rentRequests/{requestId} {
         allow get, list: if isVerified() && isRoomMember(roomCode);
 
@@ -1284,10 +1287,28 @@ service cloud.firestore {
           && isValidId(requestId)
           && isRoomMember(roomCode)
           && isValidRentRequest(incoming(), requestId)
-          && incoming().fromId == request.auth.uid
+          && incoming().toId != 'BANK'
           && incoming().status == 'pending'
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && (
+            (
+              incoming().fromId == request.auth.uid
+              && (!('requestType' in incoming()) || incoming().requestType == 'rent')
+              && ('spaceIndex' in incoming())
+              && ('spaceId' in incoming())
+              && exists(/databases/$(database)/documents/rooms/$(roomCode)/boardSpaces/$(incoming().spaceId))
+              && get(/databases/$(database)/documents/rooms/$(roomCode)/boardSpaces/$(incoming().spaceId)).data.index == incoming().spaceIndex
+              && get(/databases/$(database)/documents/rooms/$(roomCode)/boardSpaces/$(incoming().spaceId)).data.ownerId == request.auth.uid
+              && get(/databases/$(database)/documents/rooms/$(roomCode)/boardSpaces/$(incoming().spaceId)).data.ownershipStatus == 'owned'
+            )
+            || (
+              isRoomBankerOrOwner(roomCode)
+              && incoming().fromId == 'BANK'
+              && ('requestType' in incoming())
+              && incoming().requestType == 'bank_payment'
+            )
+          );
 
         allow update: if isVerified()
           && isValidId(requestId)
@@ -1296,7 +1317,14 @@ service cloud.firestore {
           && incoming().id == existing().id
           && incoming().fromId == existing().fromId
           && incoming().toId == existing().toId
-          && incoming().spaceIndex == existing().spaceIndex
+          && (
+            (!('requestType' in existing()) && !('requestType' in incoming()))
+            || (('requestType' in existing()) && ('requestType' in incoming()) && incoming().requestType == existing().requestType)
+          )
+          && (
+            (!('spaceIndex' in existing()) && !('spaceIndex' in incoming()))
+            || (('spaceIndex' in existing()) && ('spaceIndex' in incoming()) && incoming().spaceIndex == existing().spaceIndex)
+          )
           && incoming().amount == existing().amount
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time

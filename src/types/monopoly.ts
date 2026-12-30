@@ -143,18 +143,22 @@ export interface RoomNotification {
 }
 
 export type RentRequestStatus = 'pending' | 'paid' | 'declined' | 'cancelled';
+export type PaymentRequestType = 'rent' | 'bank_payment';
 
 export interface RentRequest {
   id: string;
+  requestType?: PaymentRequestType;
   fromId: string;
   fromName: string;
   toId: string;
   toName: string;
-  spaceIndex: number;
+  spaceId?: string;
+  spaceIndex?: number;
   propertyName: string;
   colorHex?: string;
   amount: number;
   basisLabel?: string;
+  reason?: string;
   note?: string;
   status: RentRequestStatus;
   createdAt: number;

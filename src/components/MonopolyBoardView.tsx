@@ -1129,11 +1129,7 @@ export function MonopolyBoardView() {
                                   layout
                                   transition={{ type: 'spring', stiffness: 460, damping: 28 }}
                                   title={`${p.name}${isTurnOwner ? ' (Active Turn)' : ''}`}
-                                  className={`rounded-full ${
-                                    isTurnOwner
-                                      ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-white dark:ring-offset-slate-900 scale-110'
-                                      : 'ring-1 ring-white/90 dark:ring-slate-900/90'
-                                  }`}
+                                  className="rounded-full"
                                 >
                                   <BoardTokenIcon
                                     variant="board"

@@ -221,24 +221,28 @@
     },
     "RentRequest": {
       "title": "RentRequest",
-      "description": "Peer-to-peer rent payment request linked to an owned, unmortgaged Title Deed.",
+      "description": "Pending payment request: either a peer-to-peer Title Deed rent request or a Banker-issued Bank payment request.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestType": { "type": "string", "enum": ["rent", "bank_payment"] },
         "fromId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "fromName": { "type": "string", "minLength": 1, "maxLength": 40 },
         "toId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "toName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "spaceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "spaceIndex": { "type": "number" },
         "propertyName": { "type": "string", "minLength": 1, "maxLength": 48 },
         "colorHex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
         "amount": { "type": "number" },
+        "basisLabel": { "type": "string", "maxLength": 60 },
+        "reason": { "type": "string", "maxLength": 60 },
         "note": { "type": "string", "maxLength": 120 },
         "status": { "type": "string", "enum": ["pending", "paid", "declined", "cancelled"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "fromId", "fromName", "toId", "toName", "spaceIndex", "propertyName", "amount", "note", "status", "createdAt", "updatedAt"]
+      "required": ["id", "fromId", "fromName", "toId", "toName", "propertyName", "amount", "status", "createdAt", "updatedAt"]
     },
     "BoardSpaceOverride": {
       "title": "BoardSpaceOverride",
