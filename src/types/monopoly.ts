@@ -142,9 +142,30 @@ export interface RoomNotification {
   createdAt: number;
 }
 
+export type RentRequestStatus = 'pending' | 'paid' | 'declined' | 'cancelled';
+
+export interface RentRequest {
+  id: string;
+  fromId: string;
+  fromName: string;
+  toId: string;
+  toName: string;
+  spaceIndex: number;
+  propertyName: string;
+  colorHex?: string;
+  amount: number;
+  basisLabel?: string;
+  note?: string;
+  status: RentRequestStatus;
+  createdAt: number;
+  updatedAt?: number;
+}
+
 export interface RoomSettings {
   name: string;
   currencySymbol: string;
+  currencyCode?: string;
+  themeName?: string;
   startingCash: number;
   passGoAmount: number;
   jailBailFine?: number;
@@ -285,6 +306,7 @@ export interface PropertyDeedData {
   id: string;
   propertyName: string;
   colorGroup: PropertyColorGroup;
+  colorHex?: string;
   purchasePrice: number;
   mortgageValue: number;
   baseRent: number;
@@ -320,6 +342,8 @@ export interface BoardSpaceConfig {
 
 export interface BoardSpaceOverride {
   name?: string;
+  colorHex?: string;
+  taxAmount?: number;
   purchasePrice?: number;
   mortgageValue?: number;
   baseRent?: number;
@@ -454,14 +478,30 @@ export interface BoardActivityEntry {
   createdAt: number;
 }
 
+export interface PendingLandingAction {
+  actionId: string;
+  type: 'rent' | 'tax';
+  playerId: string;
+  spaceIndex: number;
+  propertyName: string;
+  amount: number;
+  ownerId?: string;
+  ownerName?: string;
+  resolved: boolean;
+}
+
 export interface BoardGameState {
   currentTurnPlayerId: string;
   turnOrder: string[];
   turnSeq: number;
   turnPhase: TurnPhase;
   consecutiveDoubles?: number;
+  doublesCount?: number;
+  lastRollWasDouble?: boolean;
   lastRoll: DiceRollRecord | null;
   activeCard: DrawnCardState | null;
+  pendingCard?: DrawnCardState | null;
+  pendingLandingAction?: PendingLandingAction | null;
   activeAuction: PropertyAuction | null;
   activityLog: BoardActivityEntry[];
   updatedAt: number;

@@ -1,10 +1,13 @@
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronUp,
   Clock,
   Dices,
+  Download,
   Edit3,
+  FileJson,
   GripVertical,
   HandCoins,
   Landmark,
@@ -12,28 +15,42 @@ import {
   LayoutGrid,
   MapPin,
   Moon,
+  Palette,
   RotateCcw,
   Search,
   Settings2,
   Sliders,
   Sun,
   Trash2,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   COLOR_GROUP_META,
   DEFAULT_CHANCE_CARDS,
   DEFAULT_COMMUNITY_CHEST_CARDS,
   MONOPOLY_GLOBAL_SPACES,
+  getDeedColorHex,
+  getGroupColorOverrides,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView, setTheme, toggleSoundEnabled } from '../store/slices/uiSlice';
 import type { Player, PropertyColorGroup } from '../types/monopoly';
+import {
+  DEFAULT_THEME_NAME,
+  buildTemplateBoardSetupJson,
+  downloadJsonFile,
+  exportBoardSetupJson,
+  slugifyThemeName,
+  validateBoardSetupJson,
+  type BoardSetupJson,
+  type BoardSetupSummary,
+} from '../utils/boardSetupSchema';
 import { formatMoney, getJailBailFine, getMortgageDefaultRounds } from '../utils/format';
 import { playSoundToggleConfirm } from '../utils/soundEffects';
 import { CardDeckManagerModal } from './BoardCardModal';
@@ -42,6 +59,7 @@ import { ColorSwatchFilter } from './ColorSwatchFilter';
 import { DeedCardModal } from './DeedCardModal';
 import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
+import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
 
 type SettingsSectionTab = 'modes' | 'table' | 'board' | 'device';
 
@@ -198,6 +216,21 @@ export function SettingsView() {
   );
   const [editingSpaceIndex, setEditingSpaceIndex] = useState<number | null>(null);
   const [cardManagerOpen, setCardManagerOpen] = useState(false);
+
+  // Import / Export Board Setup & Theme state (Banker only)
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingImport, setPendingImport] = useState<{
+    data: BoardSetupJson;
+    summary: BoardSetupSummary;
+    filename: string;
+  } | null>(null);
+  const [importErrors, setImportErrors] = useState<{
+    filename: string;
+    errors: string[];
+  } | null>(null);
+  const [importingBoard, setImportingBoard] = useState(false);
+  const [confirmResetBoardOpen, setConfirmResetBoardOpen] = useState(false);
+  const [resettingBoard, setResettingBoard] = useState(false);
 
   const playerIdsKey = room.players.map((p) => p.id).join(',');
   const savedOrderKey = room.diceTurnOrder.join(',');
@@ -397,6 +430,113 @@ export function SettingsView() {
   const customChestCount = customCards.filter((c) => c.deck === 'community_chest').length;
   const chanceCardCount = customChanceCount > 0 ? customChanceCount : DEFAULT_CHANCE_CARDS.length;
   const chestCardCount = customChestCount > 0 ? customChestCount : DEFAULT_COMMUNITY_CHEST_CARDS.length;
+
+  const activeThemeName = room.settings?.themeName?.trim() || DEFAULT_THEME_NAME;
+  const activeCurrencyCode = (room.settings?.currencyCode?.trim() || currency).toUpperCase();
+  const groupColorOverrides = useMemo(
+    () => getGroupColorOverrides(spaceOverrides),
+    [spaceOverrides]
+  );
+  const ownedPropertiesCount = useMemo(
+    () =>
+      Object.values(spaceOverrides).filter(
+        (ov) => ov.ownershipStatus === 'owned' || ov.ownershipStatus === 'mortgaged'
+      ).length,
+    [spaceOverrides]
+  );
+
+  const handleDownloadTemplate = () => {
+    const template = buildTemplateBoardSetupJson({
+      currencySymbol: currency,
+      currencyCode: activeCurrencyCode,
+    });
+    downloadJsonFile('monopoly-board-template.json', template);
+  };
+
+  const handleExportCurrentBoard = () => {
+    if (!room.settings) return;
+    const exported = exportBoardSetupJson({
+      settings: room.settings,
+      spaceOverrides,
+      customCards,
+    });
+    const slug = slugifyThemeName(exported.meta.themeName);
+    downloadJsonFile(`monopoly-board-${slug}.json`, exported);
+  };
+
+  const handleImportFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > 2 * 1024 * 1024) {
+      setImportErrors({
+        filename: file.name,
+        errors: ['File is too large. Please upload a valid board setup JSON file under 2 MB.'],
+      });
+      return;
+    }
+
+    try {
+      const text = await file.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        setImportErrors({
+          filename: file.name,
+          errors: ['Invalid JSON syntax. Please check commas, quotes, and brackets in your file.'],
+        });
+        return;
+      }
+
+      const result = validateBoardSetupJson(parsed);
+      if (!result.valid) {
+        setImportErrors({
+          filename: file.name,
+          errors: result.errors,
+        });
+        return;
+      }
+
+      setPendingImport({
+        data: result.data,
+        summary: result.summary,
+        filename: file.name,
+      });
+    } catch {
+      setImportErrors({
+        filename: file.name,
+        errors: ['Could not read the selected file. Please try again with a valid .json file.'],
+      });
+    }
+  };
+
+  const handleConfirmImportBoard = async () => {
+    if (!pendingImport || importingBoard) return;
+    setImportingBoard(true);
+    try {
+      const ok = await roomService.importBoardSetup(pendingImport.data);
+      if (ok) {
+        setPendingImport(null);
+      }
+    } finally {
+      setImportingBoard(false);
+    }
+  };
+
+  const handleConfirmResetBoard = async () => {
+    if (resettingBoard) return;
+    setResettingBoard(true);
+    try {
+      const ok = await roomService.resetBoardToDefault();
+      if (ok) {
+        setConfirmResetBoardOpen(false);
+      }
+    } finally {
+      setResettingBoard(false);
+    }
+  };
 
   const settingsTabs: Array<{ id: SettingsSectionTab; label: string; icon: typeof Sliders }> = [
     { id: 'modes', label: 'Modes & Dice', icon: Dices },
@@ -1287,6 +1427,108 @@ export function SettingsView() {
             transition={{ duration: 0.18 }}
             className="space-y-5"
           >
+            {/* Board Setup / Theme (Import & Export) — Banker Only */}
+            <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+                    <Palette size={19} />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                      Board Setup / Theme (Import &amp; Export)
+                    </h2>
+                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                      Download a JSON template, customize cities, colors, prices, rents, taxes, and card decks, or import a saved theme.
+                    </p>
+                  </div>
+                </div>
+
+                <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-900/70 text-xs font-semibold text-emerald-800 dark:text-emerald-300 self-start shrink-0">
+                  {activeThemeName}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Currency
+                  </p>
+                  <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
+                    {currency} ({activeCurrencyCode})
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Board Tiles
+                  </p>
+                  <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
+                    {MONOPOLY_GLOBAL_SPACES.length} Tiles
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Chance Deck
+                  </p>
+                  <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
+                    {chanceCardCount} Cards
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Chest Deck
+                  </p>
+                  <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
+                    {chestCardCount} Cards
+                  </p>
+                </div>
+              </div>
+
+              <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleImportFileChange(e)}
+                className="hidden"
+                aria-label="Import board setup JSON file"
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleDownloadTemplate}
+                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <FileJson size={16} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                  Download Template
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCurrentBoard}
+                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Download size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  Export Current Board
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importFileInputRef.current?.click()}
+                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Upload size={16} className="shrink-0" />
+                  Import Board Setup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetBoardOpen(true)}
+                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/35 hover:bg-amber-100/80 dark:hover:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <RotateCcw size={15} className="shrink-0" />
+                  Reset to Default
+                </button>
+              </div>
+            </section>
+
             <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3 min-w-0">
                 <span className="w-10 h-10 rounded-xl bg-amber-600 text-white inline-flex items-center justify-center shrink-0">
@@ -1353,6 +1595,7 @@ export function SettingsView() {
                   onChange={(val) =>
                     setSpaceFilter(val as 'all' | 'deeds' | 'special' | PropertyColorGroup)
                   }
+                  colorOverrides={groupColorOverrides}
                   extraOptions={[
                     { id: 'deeds', label: 'Deeds (28)' },
                     { id: 'special', label: 'Special (12)' },
@@ -1388,7 +1631,9 @@ export function SettingsView() {
                           </span>
                           {groupMeta && (
                             <span
-                              style={{ backgroundColor: groupMeta.hex }}
+                              style={{
+                                backgroundColor: deed ? getDeedColorHex(deed) : groupMeta.hex,
+                              }}
                               className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900"
                               title={groupMeta.label}
                             />
@@ -1524,6 +1769,154 @@ export function SettingsView() {
         onClose={() => setCardManagerOpen(false)}
         customCards={customCards}
         passGoAmount={room.settings?.passGoAmount ?? 2000}
+      />
+
+      {/* Import Board Setup Confirmation Modal */}
+      <PropertyActionConfirmModal
+        open={pendingImport !== null}
+        onClose={() => {
+          if (!importingBoard) setPendingImport(null);
+        }}
+        onConfirm={() => void handleConfirmImportBoard()}
+        title="Import Board Setup & Theme"
+        propertyName={pendingImport?.filename}
+        icon={ownedPropertiesCount > 0 ? <AlertTriangle size={18} /> : <Upload size={18} />}
+        tone={ownedPropertiesCount > 0 ? 'amber' : 'emerald'}
+        confirmLabel="Apply Theme"
+        busyLabel="Applying..."
+        busy={importingBoard}
+        description="This will update all 40 board tiles, currency symbol, Title Deeds, tax amounts, and both Chance & Community Chest decks for every connected player in real time."
+      >
+        {pendingImport && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 grid grid-cols-2 gap-2.5 text-xs">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Theme
+                </p>
+                <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {pendingImport.summary.themeName}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Currency
+                </p>
+                <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
+                  {pendingImport.summary.currencySymbol} ({pendingImport.summary.currencyCode})
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Tiles
+                </p>
+                <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
+                  {pendingImport.summary.tileCount} ({pendingImport.summary.propertyCount} deeds)
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Pass GO Salary
+                </p>
+                <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
+                  {formatMoney(
+                    pendingImport.summary.goSalary,
+                    pendingImport.summary.currencySymbol
+                  )}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Chance Cards
+                </p>
+                <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
+                  {pendingImport.summary.chanceCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Chest Cards
+                </p>
+                <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
+                  {pendingImport.summary.communityChestCount}
+                </p>
+              </div>
+            </div>
+
+            {pendingImport.summary.mortgageDefaultRounds !== undefined && (
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/60 rounded-lg px-3 py-2">
+                Rule override included: Mortgage Default Rounds set to{' '}
+                <strong className="font-num">
+                  {pendingImport.summary.mortgageDefaultRounds === 0
+                    ? 'Disabled (0)'
+                    : `${pendingImport.summary.mortgageDefaultRounds} rounds`}
+                </strong>
+                .
+              </p>
+            )}
+
+            {ownedPropertiesCount > 0 && (
+              <div className="rounded-xl border border-amber-300/80 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/50 px-3 py-2.5 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+                <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <p>
+                  A game is already in progress ({ownedPropertiesCount} owned{' '}
+                  {ownedPropertiesCount === 1 ? 'property' : 'properties'}). Active ownership,
+                  houses, hotels, and mortgage timers will be preserved while names, colors,
+                  prices, rents, and card decks update immediately.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </PropertyActionConfirmModal>
+
+      {/* Import Validation Error Modal */}
+      <PropertyActionConfirmModal
+        open={importErrors !== null}
+        onClose={() => setImportErrors(null)}
+        onConfirm={() => setImportErrors(null)}
+        title="Board Setup Validation Failed"
+        propertyName={importErrors?.filename}
+        icon={<AlertTriangle size={18} />}
+        tone="rose"
+        confirmLabel="Got It"
+        cancelLabel="Close"
+        description="No changes were applied to your game. Fix the issues below and try importing again:"
+      >
+        {importErrors && (
+          <ul className="space-y-1.5 max-h-56 overflow-y-auto pr-1 text-xs text-rose-800 dark:text-rose-200">
+            {importErrors.errors.map((err, i) => (
+              <li
+                key={i}
+                className="rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-900/70 px-3 py-2 leading-snug"
+              >
+                {err}
+              </li>
+            ))}
+          </ul>
+        )}
+      </PropertyActionConfirmModal>
+
+      {/* Reset to Default Board Confirmation Modal */}
+      <PropertyActionConfirmModal
+        open={confirmResetBoardOpen}
+        onClose={() => {
+          if (!resettingBoard) setConfirmResetBoardOpen(false);
+        }}
+        onConfirm={() => void handleConfirmResetBoard()}
+        title="Reset to Default Board"
+        icon={<RotateCcw size={18} />}
+        tone="amber"
+        confirmLabel="Reset Board"
+        busyLabel="Resetting..."
+        busy={resettingBoard}
+        description={`Restore all 40 tiles, default colors, prices, rents, and both Chance & Community Chest decks back to ${DEFAULT_THEME_NAME} for all players?${
+          ownedPropertiesCount > 0
+            ? ` Active ownership on ${ownedPropertiesCount} ${
+                ownedPropertiesCount === 1 ? 'property' : 'properties'
+              } and existing buildings will be preserved.`
+            : ''
+        }`}
       />
     </div>
   );

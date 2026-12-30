@@ -1275,6 +1275,65 @@ export const DEFAULT_COMMUNITY_CHEST_CARDS: BoardCard[] = [
   },
 ];
 
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+
+export function getContrastTextColor(hex: string): string {
+  if (!HEX_COLOR_RE.test(hex)) return '#FFFFFF';
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  // Relative perceptual luminance (YIQ)
+  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+  return yiq >= 158 ? '#0F172A' : '#FFFFFF';
+}
+
+export function getDeedColorHex(deed: Pick<PropertyDeedData, 'colorGroup' | 'colorHex'>): string {
+  if (deed.colorHex && HEX_COLOR_RE.test(deed.colorHex)) {
+    return deed.colorHex;
+  }
+  return COLOR_GROUP_META[deed.colorGroup].hex;
+}
+
+export function getDeedHeaderText(deed: Pick<PropertyDeedData, 'colorGroup' | 'colorHex'>): string {
+  if (deed.colorHex && HEX_COLOR_RE.test(deed.colorHex)) {
+    return getContrastTextColor(deed.colorHex);
+  }
+  return COLOR_GROUP_META[deed.colorGroup].headerText;
+}
+
+export function getGroupColorOverrides(
+  spaceOverrides?: Record<number, BoardSpaceOverride>
+): Partial<Record<PropertyColorGroup, string>> {
+  const result: Partial<Record<PropertyColorGroup, string>> = {};
+  if (!spaceOverrides) return result;
+  for (const space of MONOPOLY_GLOBAL_SPACES) {
+    if (!space.colorGroup || result[space.colorGroup]) continue;
+    const hex = spaceOverrides[space.index]?.colorHex;
+    if (hex && HEX_COLOR_RE.test(hex)) {
+      result[space.colorGroup] = hex;
+    }
+  }
+  return result;
+}
+
+export function getDefaultTaxAmount(spaceIndex: number): number {
+  return spaceIndex === 4 ? 2000 : spaceIndex === 38 ? 1000 : 0;
+}
+
+export function getSpaceTaxAmount(
+  space: BoardSpaceConfig,
+  override?: BoardSpaceOverride
+): number {
+  if (
+    typeof override?.taxAmount === 'number' &&
+    Number.isFinite(override.taxAmount) &&
+    override.taxAmount >= 0
+  ) {
+    return Math.round(override.taxAmount);
+  }
+  return getDefaultTaxAmount(space.index);
+}
+
 export function resolveSpaceDeed(
   space: BoardSpaceConfig,
   override?: BoardSpaceOverride
@@ -1282,10 +1341,15 @@ export function resolveSpaceDeed(
   if (!space.defaultDeed) return null;
   const d = space.defaultDeed;
   const hasConfiguredOverride = override?.configStatus === 'configured';
+  const colorHex =
+    override?.colorHex && HEX_COLOR_RE.test(override.colorHex)
+      ? override.colorHex
+      : undefined;
   return {
     id: d.id,
     propertyName: (hasConfiguredOverride && override?.name?.trim()) || space.name,
     colorGroup: d.colorGroup,
+    ...(colorHex ? { colorHex } : {}),
     purchasePrice: hasConfiguredOverride ? (override.purchasePrice ?? d.purchasePrice) : d.purchasePrice,
     mortgageValue: hasConfiguredOverride ? (override.mortgageValue ?? d.mortgageValue) : d.mortgageValue,
     baseRent: hasConfiguredOverride ? (override.baseRent ?? d.baseRent) : d.baseRent,

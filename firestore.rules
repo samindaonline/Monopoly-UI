@@ -53,9 +53,11 @@ service cloud.firestore {
     function isValidRoomSettings(s) {
       return s is map
         && s.keys().hasAll(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
-        && s.keys().hasOnly(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
+        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
         && s.name is string && s.name.size() >= 1 && s.name.size() <= 40
         && s.currencySymbol is string && s.currencySymbol.size() >= 1 && s.currencySymbol.size() <= 4
+        && (!('currencyCode' in s) || (s.currencyCode is string && s.currencyCode.size() >= 1 && s.currencyCode.size() <= 8))
+        && (!('themeName' in s) || (s.themeName is string && s.themeName.size() >= 1 && s.themeName.size() <= 48))
         && s.startingCash is number && s.startingCash >= 0 && s.startingCash <= 1000000
         && s.passGoAmount is number && s.passGoAmount >= 0 && s.passGoAmount <= 100000
         && (!('jailBailFine' in s) || (s.jailBailFine is number && s.jailBailFine >= 0 && s.jailBailFine <= 100000))
@@ -321,9 +323,45 @@ service cloud.firestore {
         && a.updatedAt is timestamp;
     }
 
+    function isValidPendingLandingAction(a) {
+      return a is map
+        && a.keys().hasAll(['actionId', 'type', 'playerId', 'spaceIndex', 'propertyName', 'amount', 'resolved'])
+        && a.keys().hasOnly(['actionId', 'type', 'playerId', 'spaceIndex', 'propertyName', 'amount', 'ownerId', 'ownerName', 'resolved'])
+        && isValidId(a.actionId) && a.actionId.size() <= 64
+        && a.type in ['rent', 'tax']
+        && isValidId(a.playerId)
+        && a.spaceIndex is number && a.spaceIndex >= 0 && a.spaceIndex <= 39
+        && a.propertyName is string && a.propertyName.size() >= 1 && a.propertyName.size() <= 48
+        && a.amount is number && a.amount >= 0 && a.amount <= 10000000
+        && (!('ownerId' in a) || a.ownerId == null || isValidId(a.ownerId))
+        && (!('ownerName' in a) || (a.ownerName is string && a.ownerName.size() <= 40))
+        && a.resolved is bool;
+    }
+
+    function isValidRentRequest(data, requestId) {
+      return data.keys().hasAll(['id', 'fromId', 'fromName', 'toId', 'toName', 'spaceIndex', 'propertyName', 'amount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'fromId', 'fromName', 'toId', 'toName', 'spaceIndex', 'propertyName', 'colorHex', 'amount', 'basisLabel', 'note', 'status', 'createdAt', 'updatedAt'])
+        && data.id == requestId
+        && isValidId(data.id) && data.id.size() <= 64
+        && isValidId(data.fromId)
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 40
+        && isValidId(data.toId)
+        && data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 40
+        && data.fromId != data.toId
+        && data.spaceIndex is number && data.spaceIndex >= 0 && data.spaceIndex <= 39
+        && data.propertyName is string && data.propertyName.size() >= 1 && data.propertyName.size() <= 48
+        && (!('colorHex' in data) || (data.colorHex is string && data.colorHex.size() == 7 && data.colorHex.matches('^#[0-9A-Fa-f]{6}$')))
+        && data.amount is number && data.amount >= 1 && data.amount <= 10000000
+        && (!('basisLabel' in data) || (data.basisLabel is string && data.basisLabel.size() <= 60))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 120))
+        && data.status in ['pending', 'paid', 'declined', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidBoardState(data, stateId) {
       return data.keys().hasAll(['id', 'currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'activityLog', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'consecutiveDoubles', 'lastRoll', 'activeCard', 'activeAuction', 'activityLog', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'consecutiveDoubles', 'doublesCount', 'lastRollWasDouble', 'lastRoll', 'activeCard', 'pendingCard', 'pendingLandingAction', 'activeAuction', 'activityLog', 'updatedAt'])
         && data.id == stateId
         && isValidId(data.id) && data.id.size() <= 32
         && isValidId(data.currentTurnPlayerId)
@@ -332,6 +370,8 @@ service cloud.firestore {
         && data.turnSeq is number && data.turnSeq >= 1 && data.turnSeq <= 1000000
         && data.turnPhase in ['awaiting_roll', 'awaiting_card', 'awaiting_purchase_decision', 'auction_active', 'ready_to_end']
         && (!('consecutiveDoubles' in data) || (data.consecutiveDoubles is number && data.consecutiveDoubles >= 0 && data.consecutiveDoubles <= 3))
+        && (!('doublesCount' in data) || (data.doublesCount is number && data.doublesCount >= 0 && data.doublesCount <= 3))
+        && (!('lastRollWasDouble' in data) || data.lastRollWasDouble is bool)
         && (!('lastRoll' in data) || (
           data.lastRoll is map
           && data.lastRoll.keys().hasAll(['rollId', 'die1', 'die2', 'total', 'rolledById'])
@@ -346,6 +386,13 @@ service cloud.firestore {
           && data.activeCard.deck in ['chance', 'community_chest']
           && isValidId(data.activeCard.drawnById)
         ))
+        && (!('pendingCard' in data) || (
+          data.pendingCard is map
+          && data.pendingCard.keys().hasAll(['drawId', 'deck', 'card', 'drawnById'])
+          && data.pendingCard.deck in ['chance', 'community_chest']
+          && isValidId(data.pendingCard.drawnById)
+        ))
+        && (!('pendingLandingAction' in data) || isValidPendingLandingAction(data.pendingLandingAction))
         && (!('activeAuction' in data) || isValidAuction(data.activeAuction))
         && data.activityLog is list && data.activityLog.size() <= 25
         && (data.activityLog.size() == 0 || (
@@ -358,11 +405,13 @@ service cloud.firestore {
 
     function isValidBoardSpaceOverride(data, spaceId) {
       return data.keys().hasAll(['id', 'index', 'name', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownershipStatus', 'configStatus', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'index', 'name', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownerId', 'ownerName', 'ownershipStatus', 'mortgageRoundsRemaining', 'mortgagedAtRound', 'houses', 'hasHotel', 'configStatus', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'index', 'name', 'colorHex', 'taxAmount', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownerId', 'ownerName', 'ownershipStatus', 'mortgageRoundsRemaining', 'mortgagedAtRound', 'houses', 'hasHotel', 'configStatus', 'updatedAt'])
         && data.id == spaceId
         && isValidId(data.id) && data.id.size() <= 64
         && data.index is number && data.index >= 0 && data.index <= 39
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && (!('colorHex' in data) || (data.colorHex is string && data.colorHex.size() == 7 && data.colorHex.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!('taxAmount' in data) || (data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 10000000))
         && data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 10000000
         && data.mortgageValue is number && data.mortgageValue >= 0 && data.mortgageValue <= 10000000
         && data.baseRent is number && data.baseRent >= 0 && data.baseRent <= 10000000
@@ -587,7 +636,10 @@ service cloud.firestore {
                   && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'updatedAt'])
                   && exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
                   && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.currentTurnPlayerId == request.auth.uid
-                  && ('activeCard' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
+                  && (
+                    ('activeCard' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
+                    || ('pendingCard' in get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data)
+                  )
                 )
                 || (
                   playerId == request.auth.uid
@@ -869,11 +921,11 @@ service cloud.firestore {
           && (
             (
               isRoomBankerOrOwner(roomCode)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'consecutiveDoubles', 'lastRoll', 'activeCard', 'activeAuction', 'activityLog', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'consecutiveDoubles', 'doublesCount', 'lastRollWasDouble', 'lastRoll', 'activeCard', 'pendingCard', 'pendingLandingAction', 'activeAuction', 'activityLog', 'updatedAt'])
             )
             || (
               existing().currentTurnPlayerId == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'consecutiveDoubles', 'lastRoll', 'activeCard', 'activeAuction', 'activityLog', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnPlayerId', 'turnOrder', 'turnSeq', 'turnPhase', 'consecutiveDoubles', 'doublesCount', 'lastRollWasDouble', 'lastRoll', 'activeCard', 'pendingCard', 'pendingLandingAction', 'activeAuction', 'activityLog', 'updatedAt'])
             )
             || (
               isRoomMember(roomCode)
@@ -1221,6 +1273,53 @@ service cloud.firestore {
 
         allow delete: if isVerified()
           && isValidId(cardId)
+          && isRoomBankerOrOwner(roomCode);
+      }
+
+      // Deed-based Rent Requests subcollection
+      match /rentRequests/{requestId} {
+        allow get, list: if isVerified() && isRoomMember(roomCode);
+
+        allow create: if isVerified()
+          && isValidId(requestId)
+          && isRoomMember(roomCode)
+          && isValidRentRequest(incoming(), requestId)
+          && incoming().fromId == request.auth.uid
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(requestId)
+          && isRoomMember(roomCode)
+          && isValidRentRequest(incoming(), requestId)
+          && incoming().id == existing().id
+          && incoming().fromId == existing().fromId
+          && incoming().toId == existing().toId
+          && incoming().spaceIndex == existing().spaceIndex
+          && incoming().amount == existing().amount
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status == 'pending'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && (
+            (
+              existing().toId == request.auth.uid
+              && incoming().status in ['paid', 'declined']
+              && (
+                incoming().status == 'declined'
+                || getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance
+                   <= get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.balance - existing().amount
+              )
+            )
+            || (
+              (existing().fromId == request.auth.uid || isRoomBankerOrOwner(roomCode))
+              && incoming().status == 'cancelled'
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(requestId)
           && isRoomBankerOrOwner(roomCode);
       }
 

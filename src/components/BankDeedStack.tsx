@@ -25,6 +25,8 @@ import {
   doesOwnerHoldFullColorGroup,
   getBankBuildingSupply,
   getCurrentDeedRent,
+  getDeedColorHex,
+  getDeedHeaderText,
   getUnmortgageCost,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
@@ -566,8 +568,8 @@ export function BankDeedStack() {
                   <div>
                     <div
                       style={{
-                        backgroundColor: groupMeta.hex,
-                        color: groupMeta.headerText,
+                        backgroundColor: getDeedColorHex(deed),
+                        color: getDeedHeaderText(deed),
                       }}
                       className="px-3 py-2 flex items-center justify-between gap-2"
                     >
@@ -780,8 +782,8 @@ export function BankDeedStack() {
               {/* Color Banner */}
               <div
                 style={{
-                  backgroundColor: COLOR_GROUP_META[sendEntry.deed.colorGroup].hex,
-                  color: COLOR_GROUP_META[sendEntry.deed.colorGroup].headerText,
+                  backgroundColor: getDeedColorHex(sendEntry.deed),
+                  color: getDeedHeaderText(sendEntry.deed),
                 }}
                 className="px-5 py-4 flex items-center justify-between gap-3"
               >
@@ -1009,8 +1011,8 @@ export function BankDeedStack() {
             >
               <div
                 style={{
-                  backgroundColor: COLOR_GROUP_META[activeManageEntry.deed.colorGroup].hex,
-                  color: COLOR_GROUP_META[activeManageEntry.deed.colorGroup].headerText,
+                  backgroundColor: getDeedColorHex(activeManageEntry.deed),
+                  color: getDeedHeaderText(activeManageEntry.deed),
                 }}
                 className="px-5 py-4 flex items-center justify-between gap-3"
               >
@@ -1328,8 +1330,8 @@ export function BankDeedStack() {
             >
               <div
                 style={{
-                  backgroundColor: COLOR_GROUP_META[auctionEntry.deed.colorGroup].hex,
-                  color: COLOR_GROUP_META[auctionEntry.deed.colorGroup].headerText,
+                  backgroundColor: getDeedColorHex(auctionEntry.deed),
+                  color: getDeedHeaderText(auctionEntry.deed),
                 }}
                 className="px-5 py-4 flex items-center justify-between gap-3"
               >

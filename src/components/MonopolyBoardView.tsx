@@ -10,9 +10,11 @@ import {
   KeyRound,
   Landmark,
   Lock,
+  ReceiptText,
   RotateCcw,
   Send,
   ShieldCheck,
+  Sparkles,
   X,
   ZoomIn,
   ZoomOut,
@@ -27,7 +29,10 @@ import {
   doesOwnerHoldFullColorGroup,
   getBankBuildingSupply,
   getCurrentDeedRent,
+  getDeedColorHex,
+  getDeedHeaderText,
   getGridPositionForSpace,
+  getSpaceTaxAmount,
   getUnmortgageCost,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
@@ -46,6 +51,7 @@ import {
   getJailBailFine,
   getMortgageDefaultRounds,
 } from '../utils/format';
+import { getSharedDoublesState } from '../utils/rentHelpers';
 import { playBoardStep, playCardDraw } from '../utils/soundEffects';
 import { DrawnCardModal } from './BoardCardModal';
 import {
@@ -58,8 +64,10 @@ import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { BoardTokenIcon } from './BoardTokens';
 import { DeedCardModal } from './DeedCardModal';
 import { DicePair } from './DicePair';
+import { LandingActionModal } from './LandingActionModal';
 import { ModernSelect } from './ModernSelect';
 import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
+import { ResolveFundsModal } from './ResolveFundsModal';
 
 export function MonopolyBoardView() {
   const dispatch = useAppDispatch();
@@ -84,6 +92,17 @@ export function MonopolyBoardView() {
   const [propTransferTargetId, setPropTransferTargetId] = useState<string>('');
   const [propActionBusy, setPropActionBusy] = useState(false);
   const [dismissingCard, setDismissingCard] = useState(false);
+  const [cardModalMinimized, setCardModalMinimized] = useState(false);
+  const [landingActionMinimized, setLandingActionMinimized] = useState(false);
+  const [payingLanding, setPayingLanding] = useState(false);
+  const [resolveFundsState, setResolveFundsState] = useState<{
+    open: boolean;
+    title: string;
+    subtitle?: string;
+    recipientLabel: string;
+    amountOwed: number;
+    kind: 'landing' | 'bail';
+  } | null>(null);
   const [endingTurn, setEndingTurn] = useState(false);
   const [auctionClockMs, setAuctionClockMs] = useState(() => roomService.getSyncedNowMs());
   const [jailBusy, setJailBusy] = useState(false);
@@ -443,19 +462,41 @@ export function MonopolyBoardView() {
           : null
       : null;
 
+  const activePendingCard = board?.pendingCard ?? board?.activeCard ?? null;
+  const myPendingLanding =
+    board?.pendingLandingAction &&
+    !board.pendingLandingAction.resolved &&
+    board.pendingLandingAction.playerId === currentPlayer?.id
+      ? board.pendingLandingAction
+      : null;
+
+  useEffect(() => {
+    setCardModalMinimized(false);
+  }, [activePendingCard?.drawId]);
+
+  useEffect(() => {
+    setLandingActionMinimized(false);
+  }, [myPendingLanding?.actionId]);
+
+  const doublesState = getSharedDoublesState(board);
+  const consecutiveDoubles = doublesState.doublesCount;
   const canRoll =
     isMyTurn &&
     !currentPlayer?.isBankrupt &&
     turnPhase === 'awaiting_roll' &&
-    !board?.activeCard;
+    !activePendingCard &&
+    !myPendingLanding;
   const canEndTurn =
-    isMyTurn && turnPhase === 'ready_to_end' && !board?.activeCard && !rolling;
-  const consecutiveDoubles = Math.max(0, Number(board?.consecutiveDoubles ?? 0));
+    isMyTurn &&
+    turnPhase === 'ready_to_end' &&
+    !activePendingCard &&
+    !myPendingLanding &&
+    !rolling;
   const hasDoublesBonus =
     isMyTurn &&
     !currentPlayer?.inJail &&
     turnPhase === 'awaiting_roll' &&
-    consecutiveDoubles >= 1;
+    doublesState.canRollAgain;
   const jailBailAmount = getJailBailFine(room.settings);
   const myJailFreeCards = Math.max(
     0,
@@ -609,11 +650,76 @@ export function MonopolyBoardView() {
 
   const handlePayJailBail = async () => {
     if (jailBusy) return;
+    if (Number(currentPlayer?.balance ?? 0) < jailBailAmount) {
+      setResolveFundsState({
+        open: true,
+        title: 'Insufficient Funds for Bail',
+        subtitle: 'Raise enough cash to pay your Jail bail fine.',
+        recipientLabel: 'Bank',
+        amountOwed: jailBailAmount,
+        kind: 'bail',
+      });
+      return;
+    }
     setJailBusy(true);
     try {
-      await roomService.payJailBail();
+      const ok = await roomService.payJailBail();
+      if (ok && resolveFundsState?.kind === 'bail') {
+        setResolveFundsState(null);
+      }
     } finally {
       setJailBusy(false);
+    }
+  };
+
+  const handlePayLandingAction = async () => {
+    if (!myPendingLanding || payingLanding) return;
+    const myBal = Number(currentPlayer?.balance ?? 0);
+    if (myBal < myPendingLanding.amount) {
+      setLandingActionMinimized(true);
+      setResolveFundsState({
+        open: true,
+        title:
+          myPendingLanding.type === 'tax'
+            ? 'Insufficient Funds for Tax'
+            : 'Insufficient Funds for Rent',
+        subtitle: `${myPendingLanding.propertyName}${
+          myPendingLanding.ownerName ? ` · Owned by ${myPendingLanding.ownerName}` : ''
+        }`,
+        recipientLabel:
+          myPendingLanding.type === 'tax'
+            ? 'Bank'
+            : myPendingLanding.ownerName || 'Owner',
+        amountOwed: myPendingLanding.amount,
+        kind: 'landing',
+      });
+      return;
+    }
+    setPayingLanding(true);
+    try {
+      const res = await roomService.payPendingLandingAction();
+      if (res.ok) {
+        setResolveFundsState(null);
+        setLandingActionMinimized(false);
+      } else if (typeof res.shortfall === 'number' && res.shortfall > 0 && res.amountOwed) {
+        setLandingActionMinimized(true);
+        setResolveFundsState({
+          open: true,
+          title:
+            myPendingLanding.type === 'tax'
+              ? 'Insufficient Funds for Tax'
+              : 'Insufficient Funds for Rent',
+          subtitle: myPendingLanding.propertyName,
+          recipientLabel:
+            myPendingLanding.type === 'tax'
+              ? 'Bank'
+              : myPendingLanding.ownerName || 'Owner',
+          amountOwed: res.amountOwed,
+          kind: 'landing',
+        });
+      }
+    } finally {
+      setPayingLanding(false);
     }
   };
 
@@ -676,7 +782,7 @@ export function MonopolyBoardView() {
     if (
       isMyTurn &&
       turnPhase === 'awaiting_card' &&
-      !board?.activeCard &&
+      !activePendingCard &&
       (space.type === 'chance' || space.type === 'community_chest') &&
       board?.lastRoll?.landedSpaceIndex === space.index
     ) {
@@ -690,8 +796,8 @@ export function MonopolyBoardView() {
   };
 
   const canDismissActiveCard = Boolean(
-    board?.activeCard &&
-      (board.activeCard.drawnById === currentPlayer?.id || isBanker)
+    activePendingCard &&
+      (activePendingCard.drawnById === currentPlayer?.id || isBanker)
   );
 
   const lastDie1 = board?.lastRoll?.die1 ?? 1;
@@ -884,7 +990,9 @@ export function MonopolyBoardView() {
                         {/* Clean Flat Color Header Strip oriented toward center */}
                         {hasColorBand && groupMeta && (
                           <div
-                            style={{ backgroundColor: groupMeta.hex }}
+                            style={{
+                              backgroundColor: deed ? getDeedColorHex(deed) : groupMeta.hex,
+                            }}
                             className={`z-[2] flex items-center justify-center gap-[2px] ${
                               isMortgaged ? 'opacity-50' : ''
                             } ${
@@ -989,7 +1097,7 @@ export function MonopolyBoardView() {
                               </div>
                             ) : space.type === 'tax' ? (
                               <span className="font-mono text-[6.5px] sm:text-[7.5px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                                {formatMoney(space.index === 4 ? 2000 : 1000, currency)}
+                                {formatMoney(getSpaceTaxAmount(space, override), currency)}
                               </span>
                             ) : (
                               <span className="font-mono text-[6px] tabular-nums text-slate-400 dark:text-slate-500">
@@ -1055,27 +1163,18 @@ export function MonopolyBoardView() {
                       className="pointer-events-none absolute inset-3 rounded-2xl border border-slate-200/75 dark:border-slate-800/80"
                     />
 
-                    {/* Top Row: Community Chest Deck + Quiet Board Meta */}
-                    <div className="relative z-10 w-full flex items-start justify-between gap-3 pt-1 sm:pt-2 px-1 sm:px-2">
-                      <CardDeckStack
-                        deck="community_chest"
-                        highlighted={awaitingCardDeck === 'community_chest' && isMyTurn}
-                        disabled={drawingCard}
-                        onDraw={() => void handleDrawCard('community_chest')}
-                      />
-
-                      <div className="text-right pt-1 hidden min-[480px]:block">
-                        <p className="font-display font-bold text-xs text-slate-700 dark:text-slate-200 tracking-tight">
-                          Global Edition
-                        </p>
-                        <p className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
-                          40 Spaces · Turn {board?.turnSeq ?? 1}
-                        </p>
-                      </div>
+                    {/* Top Row: Quiet Board Meta */}
+                    <div className="relative z-10 w-full flex items-center justify-between gap-2 pt-0.5 px-1 sm:px-2">
+                      <span className="font-display font-bold text-[11px] sm:text-xs text-slate-700 dark:text-slate-200 tracking-tight">
+                        Global Edition
+                      </span>
+                      <span className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
+                        40 Spaces · Turn {board?.turnSeq ?? 1}
+                      </span>
                     </div>
 
                     {/* Center Brand Mark + Clean Elevated Dice & Action Card */}
-                    <div className="relative z-10 w-full max-w-[310px] flex flex-col items-center gap-3 -mt-1">
+                    <div className="relative z-10 w-full max-w-[330px] flex flex-col items-center gap-2.5 sm:gap-3">
                       <div className="flex flex-col items-center gap-1">
                         <span className="font-display font-extrabold text-xl sm:text-2xl tracking-[0.18em] text-slate-900 dark:text-white leading-none">
                           MONOPOLY
@@ -1086,7 +1185,7 @@ export function MonopolyBoardView() {
                         />
                       </div>
 
-                      <div className="w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.16)] dark:shadow-[0_14px_32px_-12px_rgba(0,0,0,0.65)] flex flex-col items-center gap-2.5">
+                      <div className="w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.16)] dark:shadow-[0_14px_32px_-12px_rgba(0,0,0,0.65)] flex flex-col items-center gap-2.5">
                         <DicePair
                           die1={lastDie1}
                           die2={lastDie2}
@@ -1098,30 +1197,38 @@ export function MonopolyBoardView() {
                           helperText={
                             currentPlayer?.isBankrupt
                               ? 'Your account is bankrupt and cannot roll'
-                              : turnPhase === 'auction_active' && activeAuction
-                                ? `Live auction: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
-                                : turnPhase === 'awaiting_purchase_decision'
-                                  ? isMyTurn
-                                    ? `Buy ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'} or start auction`
-                                    : `${activeTurnPlayer?.name || 'Active player'} is deciding to buy or auction`
-                                  : !isMyTurn
-                                    ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
-                                    : currentPlayer?.inJail && turnPhase === 'awaiting_roll'
-                                      ? 'In Jail — roll doubles, pay bail, or use an escape card'
-                                      : turnPhase === 'awaiting_card'
-                                        ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
-                                        : turnPhase === 'ready_to_end'
-                                          ? 'Move complete — click End Turn when ready'
-                                          : hasDoublesBonus
-                                            ? consecutiveDoubles === 2
-                                              ? 'Doubles ×2! Roll again (3rd sends to Jail)'
-                                              : 'Doubles! Roll again'
-                                            : 'Your turn — roll both dice to move'
+                              : activePendingCard
+                                ? activePendingCard.drawnById === currentPlayer?.id
+                                  ? 'Pending action card — apply it to continue'
+                                  : `Waiting for ${activePendingCard.drawnByName} to apply card`
+                                : myPendingLanding
+                                  ? myPendingLanding.type === 'tax'
+                                    ? `Pay ${formatMoney(myPendingLanding.amount, currency)} tax to Bank`
+                                    : `Pay ${formatMoney(myPendingLanding.amount, currency)} rent to ${myPendingLanding.ownerName || 'owner'}`
+                                  : turnPhase === 'auction_active' && activeAuction
+                                    ? `Live auction: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
+                                    : turnPhase === 'awaiting_purchase_decision'
+                                      ? isMyTurn
+                                        ? `Buy ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'} or start auction`
+                                        : `${activeTurnPlayer?.name || 'Active player'} is deciding to buy or auction`
+                                      : !isMyTurn
+                                        ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
+                                        : currentPlayer?.inJail && turnPhase === 'awaiting_roll'
+                                          ? 'In Jail — roll doubles, pay bail, or use an escape card'
+                                          : turnPhase === 'awaiting_card'
+                                            ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                                            : turnPhase === 'ready_to_end'
+                                              ? 'Move complete — click End Turn when ready'
+                                              : hasDoublesBonus
+                                                ? consecutiveDoubles === 2
+                                                  ? 'Doubles ×2! Roll again (3rd sends to Jail)'
+                                                  : 'Doubles! Roll again'
+                                                : 'Your turn — roll both dice to move'
                           }
                         />
 
                         {currentPlayer?.inJail && (
-                          <div className="w-full max-w-[220px] flex flex-col gap-1.5">
+                          <div className="w-full max-w-[230px] flex flex-col gap-1.5">
                             {myJailFreeCards > 0 && (
                               <button
                                 type="button"
@@ -1135,23 +1242,51 @@ export function MonopolyBoardView() {
                             )}
                             <button
                               type="button"
-                              disabled={
-                                jailBusy || Number(currentPlayer.balance ?? 0) < jailBailAmount
-                              }
+                              disabled={jailBusy}
                               onClick={() => void handlePayJailBail()}
                               className="w-full min-h-[38px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/80 disabled:opacity-45 text-amber-900 dark:text-amber-200 font-num font-bold text-xs transition-colors"
                             >
-                              Bail {formatMoney(jailBailAmount, currency)}
+                              {Number(currentPlayer.balance ?? 0) < jailBailAmount
+                                ? `Raise Funds for Bail (${formatMoney(jailBailAmount, currency)})`
+                                : `Bail ${formatMoney(jailBailAmount, currency)}`}
                             </button>
                           </div>
                         )}
 
-                        {isMyTurn && awaitingCardDeck && !board?.activeCard && (
+                        {activePendingCard && cardModalMinimized && (
+                          <button
+                            type="button"
+                            onClick={() => setCardModalMinimized(false)}
+                            className={`w-full max-w-[230px] min-h-[42px] px-4 rounded-xl font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors ${
+                              activePendingCard.deck === 'chance'
+                                ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                                : 'bg-sky-600 hover:bg-sky-700 text-white'
+                            }`}
+                          >
+                            <Sparkles size={14} />
+                            View Pending Action Card
+                          </button>
+                        )}
+
+                        {myPendingLanding && landingActionMinimized && (
+                          <button
+                            type="button"
+                            onClick={() => setLandingActionMinimized(false)}
+                            className="w-full max-w-[230px] min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <ReceiptText size={14} />
+                            {myPendingLanding.type === 'tax'
+                              ? `Pay Tax (${formatMoney(myPendingLanding.amount, currency)})`
+                              : `Pay Rent (${formatMoney(myPendingLanding.amount, currency)})`}
+                          </button>
+                        )}
+
+                        {isMyTurn && awaitingCardDeck && !activePendingCard && (
                           <button
                             type="button"
                             disabled={drawingCard}
                             onClick={() => void handleDrawCard(awaitingCardDeck)}
-                            className={`w-full max-w-[220px] min-h-[42px] px-4 rounded-xl font-display font-bold text-xs tracking-wide transition-colors ${
+                            className={`w-full max-w-[230px] min-h-[42px] px-4 rounded-xl font-display font-bold text-xs tracking-wide transition-colors ${
                               awaitingCardDeck === 'chance'
                                 ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
                                 : 'bg-sky-600 hover:bg-sky-700 text-white'
@@ -1167,7 +1302,7 @@ export function MonopolyBoardView() {
                           <button
                             type="button"
                             onClick={() => dispatch(setDecisionModalMinimized(false))}
-                            className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors"
+                            className="w-full max-w-[230px] min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors"
                           >
                             <Gavel size={14} />
                             Buy or Auction
@@ -1178,7 +1313,7 @@ export function MonopolyBoardView() {
                           <button
                             type="button"
                             onClick={() => dispatch(setAuctionModalMinimized(false))}
-                            className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-1.5 font-num tabular-nums transition-colors"
+                            className="w-full max-w-[230px] min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-1.5 font-num tabular-nums transition-colors"
                           >
                             <Gavel size={14} />
                             Live Auction · {auctionSecondsLeft}s
@@ -1190,7 +1325,7 @@ export function MonopolyBoardView() {
                             type="button"
                             disabled={endingTurn}
                             onClick={() => void handleEndTurn(false)}
-                            className="w-full max-w-[220px] min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-xs tracking-wide transition-colors"
+                            className="w-full max-w-[230px] min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-xs tracking-wide transition-colors"
                           >
                             {endingTurn ? 'Ending Turn...' : 'End Turn'}
                           </button>
@@ -1198,18 +1333,25 @@ export function MonopolyBoardView() {
                       </div>
                     </div>
 
-                    {/* Bottom Row: Concise Helper Hint + Chance Deck */}
-                    <div className="relative z-10 w-full flex items-end justify-between gap-3 pb-1 sm:pb-2 px-1 sm:px-2">
-                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 max-w-[210px] leading-snug">
+                    {/* Symmetrically Aligned Decks Row (Equal size, balanced spacing, zero overlap) */}
+                    <div className="relative z-10 w-full flex flex-col items-center gap-2 pb-0.5 px-1 sm:px-2">
+                      <div className="grid grid-cols-2 gap-4 sm:gap-7 items-center justify-items-center w-full max-w-[330px]">
+                        <CardDeckStack
+                          deck="community_chest"
+                          highlighted={awaitingCardDeck === 'community_chest' && isMyTurn}
+                          disabled={drawingCard}
+                          onDraw={() => void handleDrawCard('community_chest')}
+                        />
+                        <CardDeckStack
+                          deck="chance"
+                          highlighted={awaitingCardDeck === 'chance' && isMyTurn}
+                          disabled={drawingCard}
+                          onDraw={() => void handleDrawCard('chance')}
+                        />
+                      </div>
+                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 text-center leading-snug">
                         Tap any tile for details · Double-tap or pinch to zoom
                       </p>
-
-                      <CardDeckStack
-                        deck="chance"
-                        highlighted={awaitingCardDeck === 'chance' && isMyTurn}
-                        disabled={drawingCard}
-                        onDraw={() => void handleDrawCard('chance')}
-                      />
                     </div>
                   </div>
                 </div>
@@ -1341,7 +1483,33 @@ export function MonopolyBoardView() {
                 </button>
               )}
 
-              {isMyTurn && awaitingCardDeck && !board?.activeCard && (
+              {activePendingCard && cardModalMinimized && (
+                <button
+                  type="button"
+                  onClick={() => setCardModalMinimized(false)}
+                  className={`min-h-[44px] px-3.5 rounded-xl font-display font-bold text-xs whitespace-nowrap inline-flex items-center gap-1.5 transition-colors ${
+                    activePendingCard.deck === 'chance'
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white'
+                  }`}
+                >
+                  <Sparkles size={14} />
+                  Action Card
+                </button>
+              )}
+
+              {myPendingLanding && landingActionMinimized && (
+                <button
+                  type="button"
+                  onClick={() => setLandingActionMinimized(false)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-display font-bold text-xs whitespace-nowrap inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <ReceiptText size={14} />
+                  {myPendingLanding.type === 'tax' ? 'Pay Tax' : 'Pay Rent'}
+                </button>
+              )}
+
+              {isMyTurn && awaitingCardDeck && !activePendingCard && (
                 <button
                   type="button"
                   disabled={drawingCard}
@@ -1472,6 +1640,34 @@ export function MonopolyBoardView() {
             )}
 
             <div className="flex flex-col gap-2">
+              {activePendingCard && (
+                <button
+                  type="button"
+                  onClick={() => setCardModalMinimized(false)}
+                  className={`w-full min-h-[44px] px-4 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
+                    activePendingCard.deck === 'chance'
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white'
+                  }`}
+                >
+                  <Sparkles size={15} />
+                  View Pending Action Card
+                </button>
+              )}
+
+              {myPendingLanding && (
+                <button
+                  type="button"
+                  onClick={() => setLandingActionMinimized(false)}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <ReceiptText size={15} />
+                  {myPendingLanding.type === 'tax'
+                    ? `Pay Tax (${formatMoney(myPendingLanding.amount, currency)})`
+                    : `Pay Rent (${formatMoney(myPendingLanding.amount, currency)})`}
+                </button>
+              )}
+
               {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
                 <button
                   type="button"
@@ -1799,11 +1995,37 @@ export function MonopolyBoardView() {
       />
 
       <DrawnCardModal
-        drawnCard={board?.activeCard || null}
+        drawnCard={!cardModalMinimized ? activePendingCard : null}
         canDismiss={canDismissActiveCard}
         onDismiss={handleDismissCard}
+        onMinimize={() => setCardModalMinimized(true)}
         dismissing={dismissingCard}
         passGoAmount={room.settings?.passGoAmount ?? 2000}
+      />
+
+      <LandingActionModal
+        action={myPendingLanding}
+        open={Boolean(myPendingLanding && !landingActionMinimized)}
+        onMinimize={() => setLandingActionMinimized(true)}
+        onPay={handlePayLandingAction}
+        paying={payingLanding}
+      />
+
+      <ResolveFundsModal
+        open={Boolean(resolveFundsState?.open)}
+        onClose={() => setResolveFundsState(null)}
+        title={resolveFundsState?.title || 'Insufficient Funds'}
+        subtitle={resolveFundsState?.subtitle}
+        recipientLabel={resolveFundsState?.recipientLabel || 'Bank'}
+        amountOwed={resolveFundsState?.amountOwed ?? 0}
+        paying={payingLanding || jailBusy}
+        onPayNow={async () => {
+          if (resolveFundsState?.kind === 'bail') {
+            await handlePayJailBail();
+          } else {
+            await handlePayLandingAction();
+          }
+        }}
       />
 
       {/* Player Properties Modal (from clicking a player in the Board Players list) */}
@@ -1881,8 +2103,8 @@ export function MonopolyBoardView() {
                       >
                         <div
                           style={{
-                            backgroundColor: groupMeta.hex,
-                            color: groupMeta.headerText,
+                            backgroundColor: getDeedColorHex(deed),
+                            color: getDeedHeaderText(deed),
                           }}
                           className="px-4 py-2.5 flex items-center justify-between gap-2"
                         >
@@ -2071,7 +2293,7 @@ export function MonopolyBoardView() {
               onConfirm={() => void handleConfirmPlayerPropertyAction()}
               title={isMortgaged ? 'Unmortgage Property' : 'Mortgage Property'}
               propertyName={deed.propertyName}
-              propertyColorHex={groupMeta.hex}
+              propertyColorHex={getDeedColorHex(deed)}
               icon={<ShieldCheck size={18} />}
               tone={isMortgaged ? 'emerald' : 'amber'}
               amountSummary={
@@ -2112,7 +2334,7 @@ export function MonopolyBoardView() {
               onConfirm={() => void handleConfirmPlayerPropertyAction()}
               title="Sell Property to Bank"
               propertyName={deed.propertyName}
-              propertyColorHex={groupMeta.hex}
+              propertyColorHex={getDeedColorHex(deed)}
               icon={<Landmark size={18} />}
               tone="rose"
               amountSummary={{
@@ -2140,7 +2362,7 @@ export function MonopolyBoardView() {
             onConfirm={() => void handleConfirmPlayerPropertyAction()}
             title="Transfer Title Deed"
             propertyName={deed.propertyName}
-            propertyColorHex={groupMeta.hex}
+            propertyColorHex={getDeedColorHex(deed)}
             icon={<ArrowRightLeft size={18} />}
             tone="blue"
             description="Collect any agreed cash payment separately, then choose the player to receive this Title Deed."

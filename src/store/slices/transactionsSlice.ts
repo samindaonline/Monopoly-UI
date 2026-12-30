@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import type { Transaction } from '../../types/monopoly';
+import type { RentRequest, Transaction } from '../../types/monopoly';
 import { applyRoomEvent, clearRoomState, hydrateRoomState } from '../actions';
 
 export type TransactionFilter =
@@ -12,12 +12,14 @@ export type TransactionFilter =
 
 export interface TransactionsSliceState {
   items: Transaction[];
+  rentRequests: RentRequest[];
   filterType: TransactionFilter;
   searchQuery: string;
 }
 
 const initialState: TransactionsSliceState = {
   items: [],
+  rentRequests: [],
   filterType: 'all',
   searchQuery: '',
 };
@@ -28,6 +30,9 @@ const transactionsSlice = createSlice({
   reducers: {
     setTransactionsList(state, action: PayloadAction<Transaction[]>) {
       state.items = action.payload;
+    },
+    setRentRequestsList(state, action: PayloadAction<RentRequest[]>) {
+      state.rentRequests = action.payload;
     },
     setTransactionFilter(state, action: PayloadAction<TransactionFilter>) {
       state.filterType = action.payload;
@@ -51,6 +56,10 @@ const transactionsSlice = createSlice({
   },
 });
 
-export const { setTransactionsList, setTransactionFilter, setTransactionSearch } =
-  transactionsSlice.actions;
+export const {
+  setTransactionsList,
+  setRentRequestsList,
+  setTransactionFilter,
+  setTransactionSearch,
+} = transactionsSlice.actions;
 export default transactionsSlice.reducer;

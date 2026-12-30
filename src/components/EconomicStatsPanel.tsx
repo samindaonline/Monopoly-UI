@@ -18,6 +18,8 @@ import {
   MONOPOLY_GLOBAL_SPACES,
   doesOwnerHoldFullColorGroup,
   getCurrentDeedRent,
+  getDeedColorHex,
+  getDeedHeaderText,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { useAppSelector } from '../store';
@@ -428,7 +430,7 @@ export function EconomicStatsView() {
                         {owned.slice(0, 5).map(({ space, deed }) => (
                           <span
                             key={space.id}
-                            style={{ backgroundColor: COLOR_GROUP_META[deed.colorGroup].hex }}
+                            style={{ backgroundColor: getDeedColorHex(deed) }}
                             className="w-3 h-4 rounded-[3px] border border-black/15"
                             title={deed.propertyName}
                           />
@@ -716,8 +718,8 @@ export function EconomicStatsView() {
                             {/* Property Banner */}
                             <div
                               style={{
-                                backgroundColor: groupMeta.hex,
-                                color: groupMeta.headerText,
+                                backgroundColor: getDeedColorHex(deed),
+                                color: getDeedHeaderText(deed),
                               }}
                               className="px-4 py-2.5 flex items-center justify-between gap-2"
                             >

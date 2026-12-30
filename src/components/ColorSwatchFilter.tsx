@@ -1,5 +1,9 @@
 import { Check } from 'lucide-react';
-import { COLOR_GROUP_META, COLOR_GROUP_SORT_ORDER } from '../config/monopolyBoardConfig';
+import {
+  COLOR_GROUP_META,
+  COLOR_GROUP_SORT_ORDER,
+  getContrastTextColor,
+} from '../config/monopolyBoardConfig';
 import type { PropertyColorGroup } from '../types/monopoly';
 
 interface ColorSwatchFilterProps {
@@ -7,6 +11,7 @@ interface ColorSwatchFilterProps {
   onChange: (value: string) => void;
   includeGroups?: PropertyColorGroup[];
   extraOptions?: Array<{ id: string; label: string }>;
+  colorOverrides?: Partial<Record<PropertyColorGroup, string>>;
   className?: string;
 }
 
@@ -20,6 +25,7 @@ export function ColorSwatchFilter({
   onChange,
   includeGroups = COLOR_GROUP_SORT_ORDER,
   extraOptions = [],
+  colorOverrides,
   className = '',
 }: ColorSwatchFilterProps) {
   const getGroupTitle = (g: PropertyColorGroup) =>
@@ -59,9 +65,10 @@ export function ColorSwatchFilter({
 
       {includeGroups.map((group) => {
         const meta = COLOR_GROUP_META[group];
+        const hex = colorOverrides?.[group] || meta.hex;
         const title = getGroupTitle(group);
         const active = value === group;
-        const isLight = group === 'yellow' || group === 'light_blue';
+        const isLight = getContrastTextColor(hex) === '#0F172A';
         return (
           <button
             key={group}
@@ -70,7 +77,7 @@ export function ColorSwatchFilter({
             aria-label={title}
             aria-pressed={active}
             title={title}
-            style={{ backgroundColor: meta.hex }}
+            style={{ backgroundColor: hex }}
             className={`relative w-8 h-8 min-w-[32px] min-h-[32px] rounded-full inline-flex items-center justify-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
               active
                 ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900 scale-110 shadow-sm'

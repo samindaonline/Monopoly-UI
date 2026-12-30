@@ -28,6 +28,7 @@ import {
   MONOPOLY_GLOBAL_SPACES,
   getColorGroupSpaces,
   getCurrentDeedRent,
+  getSpaceTaxAmount,
   getUnmortgageCost,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
@@ -56,7 +57,7 @@ import {
   setSessionCredentials,
   setStandaloneDice,
 } from '../store/slices/roomSlice';
-import { setTransactionsList } from '../store/slices/transactionsSlice';
+import { setRentRequestsList, setTransactionsList } from '../store/slices/transactionsSlice';
 import { setActionBannerError } from '../store/slices/uiSlice';
 import {
   PLAYER_AVATAR_COLORS,
@@ -72,8 +73,11 @@ import {
   type DrawnCardState,
   type Loan,
   type NotificationCategory,
+  type PendingLandingAction,
   type Player,
   type PropertyAuction,
+  type RentRequest,
+  type RentRequestStatus,
   type RoomNotification,
   type RoomSettings,
   type RoomSummary,
@@ -84,6 +88,11 @@ import {
   type TransactionType,
   type TurnPhase,
 } from '../types/monopoly';
+import {
+  DEFAULT_THEME_NAME,
+  buildFirestoreBoardCardDoc,
+  type BoardSetupJson,
+} from '../utils/boardSetupSchema';
 import {
   DEFAULT_LOAN_TERM_ROUNDS,
   MAX_LOAN_TERM_ROUNDS,
@@ -103,6 +112,7 @@ import {
 } from '../utils/cardActionEngine';
 import { calculateTableGdp, evaluateGdpNewsAlert } from '../utils/gdpCalculator';
 import { clampJailAttempts, getJailBailFine, getMortgageDefaultRounds } from '../utils/format';
+import { calculatePropertyRentForOwner, getSharedDoublesState } from '../utils/rentHelpers';
 import { playNotificationTone } from '../utils/soundEffects';
 import { auth, db, handleFirestoreError, logFirestoreError, OperationType } from './client';
 
@@ -665,17 +675,49 @@ class FirebaseRoomService {
                 createdAt: Number(item.createdAt ?? Date.now()),
               }))
           : [];
+        const rawDoubles =
+          typeof data.doublesCount === 'number' && Number.isFinite(data.doublesCount)
+            ? data.doublesCount
+            : Number(data.consecutiveDoubles ?? 0);
+        const safeDoubles = Math.max(0, Math.min(3, Math.round(Number.isFinite(rawDoubles) ? rawDoubles : 0)));
+        const rawPendingCard =
+          (data.pendingCard as DrawnCardState | undefined) ??
+          (data.activeCard as DrawnCardState | undefined) ??
+          null;
+        const rawLanding = data.pendingLandingAction as Record<string, unknown> | undefined;
+        const parsedLanding: PendingLandingAction | null =
+          rawLanding && typeof rawLanding === 'object' && typeof rawLanding.actionId === 'string'
+            ? {
+                actionId: String(rawLanding.actionId),
+                type: rawLanding.type === 'tax' ? 'tax' : 'rent',
+                playerId: String(rawLanding.playerId || ''),
+                spaceIndex: Math.max(0, Math.min(39, Math.round(Number(rawLanding.spaceIndex ?? 0)))),
+                propertyName: String(rawLanding.propertyName || ''),
+                amount: Math.max(0, Math.round(Number(rawLanding.amount ?? 0))),
+                ...(typeof rawLanding.ownerId === 'string' && rawLanding.ownerId
+                  ? { ownerId: rawLanding.ownerId }
+                  : {}),
+                ...(typeof rawLanding.ownerName === 'string' && rawLanding.ownerName
+                  ? { ownerName: rawLanding.ownerName }
+                  : {}),
+                resolved: Boolean(rawLanding.resolved),
+              }
+            : null;
         const boardState: BoardGameState = {
           currentTurnPlayerId: String(data.currentTurnPlayerId || ''),
           turnOrder,
           turnSeq: Number(data.turnSeq ?? 1),
           turnPhase: (data.turnPhase as TurnPhase) || 'awaiting_roll',
-          consecutiveDoubles: Math.max(
-            0,
-            Math.min(3, Math.round(Number(data.consecutiveDoubles ?? 0)))
-          ),
+          consecutiveDoubles: safeDoubles,
+          doublesCount: safeDoubles,
+          lastRollWasDouble:
+            typeof data.lastRollWasDouble === 'boolean'
+              ? data.lastRollWasDouble
+              : Boolean(safeDoubles >= 1),
           lastRoll: (data.lastRoll as DiceRollRecord | undefined) ?? null,
           activeCard: (data.activeCard as DrawnCardState | undefined) ?? null,
+          pendingCard: rawPendingCard,
+          pendingLandingAction: parsedLanding,
           activeAuction: (data.activeAuction as PropertyAuction | undefined) ?? null,
           activityLog,
           updatedAt: tsToMillis(data.updatedAt),
@@ -1136,6 +1178,14 @@ class FirebaseRoomService {
           const rawHouses = Math.round(Number(data.houses ?? 0));
           overrides[idx] = {
             name: typeof data.name === 'string' ? data.name : undefined,
+            colorHex:
+              typeof data.colorHex === 'string' && /^#[0-9A-Fa-f]{6}$/.test(data.colorHex)
+                ? data.colorHex
+                : undefined,
+            taxAmount:
+              typeof data.taxAmount === 'number' && Number.isFinite(data.taxAmount) && data.taxAmount >= 0
+                ? Math.round(data.taxAmount)
+                : undefined,
             purchasePrice: Number(data.purchasePrice ?? 0),
             mortgageValue: Number(data.mortgageValue ?? 0),
             baseRent: Number(data.baseRent ?? 0),
@@ -1174,6 +1224,45 @@ class FirebaseRoomService {
       }
     );
 
+    // 8. Deed-based rent requests listener
+    const rentReqPath = `rooms/${cleanedCode}/rentRequests`;
+    const rentReqQ = query(collection(db, rentReqPath), orderBy('createdAt', 'desc'), limit(30));
+    const unsubRentRequests = onSnapshot(
+      rentReqQ,
+      (snap) => {
+        if (this.activeRoomCode !== cleanedCode) return;
+        const list: RentRequest[] = snap.docs.map((d) => {
+          const data = d.data();
+          const st = data.status;
+          const status: RentRequestStatus =
+            st === 'paid' || st === 'declined' || st === 'cancelled' ? st : 'pending';
+          return {
+            id: String(data.id || d.id),
+            fromId: String(data.fromId || ''),
+            fromName: String(data.fromName || ''),
+            toId: String(data.toId || ''),
+            toName: String(data.toName || ''),
+            spaceIndex: Math.max(0, Math.min(39, Math.round(Number(data.spaceIndex ?? 0)))),
+            propertyName: String(data.propertyName || ''),
+            colorHex:
+              typeof data.colorHex === 'string' && /^#[0-9A-Fa-f]{6}$/.test(data.colorHex)
+                ? data.colorHex
+                : undefined,
+            amount: Math.max(0, Math.round(Number(data.amount ?? 0))),
+            basisLabel: typeof data.basisLabel === 'string' ? data.basisLabel : undefined,
+            note: typeof data.note === 'string' ? data.note : undefined,
+            status,
+            createdAt: tsToMillis(data.createdAt),
+            updatedAt: data.updatedAt ? tsToMillis(data.updatedAt) : undefined,
+          };
+        });
+        store.dispatch(setRentRequestsList(list));
+      },
+      (err) => {
+        void handleSubError(err, rentReqPath, OperationType.LIST);
+      }
+    );
+
     this.unsubscribers = [
       unsubRoom,
       unsubPlayers,
@@ -1185,6 +1274,7 @@ class FirebaseRoomService {
       unsubBoardState,
       unsubDiceState,
       unsubAuctionState,
+      unsubRentRequests,
       detachBoardCardsListener,
     ];
   }
@@ -2638,9 +2728,18 @@ class FirebaseRoomService {
         }
 
         const prev = roomData.settings as RoomSettings;
+        const resolvedCurrencyCode = (updates.currencyCode?.trim() || prev.currencyCode?.trim() || '')
+          .toUpperCase()
+          .slice(0, 8);
+        const resolvedThemeName = (updates.themeName?.trim() || prev.themeName?.trim() || '').slice(
+          0,
+          48
+        );
         const nextSettings: RoomSettings = {
           name: (updates.name?.trim() || prev.name).slice(0, 40),
           currencySymbol: (updates.currencySymbol || prev.currencySymbol).slice(0, 4),
+          ...(resolvedCurrencyCode ? { currencyCode: resolvedCurrencyCode } : {}),
+          ...(resolvedThemeName ? { themeName: resolvedThemeName } : {}),
           startingCash:
             updates.startingCash !== undefined
               ? Math.max(0, Math.min(1000000, Math.round(updates.startingCash)))
@@ -5163,16 +5262,16 @@ class FirebaseRoomService {
       let nextPhase: TurnPhase;
       let serverConsecutiveDoubles: number | null = null;
       let serverTripleDoubles = false;
-      const prevClientDoubles = Math.max(
-        0,
-        Math.min(2, Math.round(Number(board.consecutiveDoubles ?? 0)))
-      );
+      const prevDoublesState = getSharedDoublesState(board);
+      const prevClientDoubles = Math.max(0, Math.min(2, prevDoublesState.doublesCount));
 
       try {
         const apiRes = await this.callBoardApi<{
           ok: boolean;
           nextPhase: TurnPhase;
           consecutiveDoubles?: number;
+          doublesCount?: number;
+          lastRollWasDouble?: boolean;
           tripleDoublesJail?: boolean;
           roll: DiceRollRecord;
         }>('/api/board/roll-dice', {
@@ -5187,11 +5286,19 @@ class FirebaseRoomService {
           boardEnabled: room.boardEnabled,
           playerName: player.name,
           consecutiveDoubles: prevClientDoubles,
+          doublesCount: prevClientDoubles,
+          lastRollWasDouble: prevDoublesState.lastRollWasDouble,
         });
         roll = apiRes.roll;
         nextPhase = apiRes.nextPhase;
-        if (typeof apiRes.consecutiveDoubles === 'number') {
-          serverConsecutiveDoubles = Math.max(0, Math.min(3, Math.round(apiRes.consecutiveDoubles)));
+        const apiDoubles =
+          typeof apiRes.doublesCount === 'number'
+            ? apiRes.doublesCount
+            : typeof apiRes.consecutiveDoubles === 'number'
+              ? apiRes.consecutiveDoubles
+              : null;
+        if (apiDoubles !== null) {
+          serverConsecutiveDoubles = Math.max(0, Math.min(3, Math.round(apiDoubles)));
         }
         serverTripleDoubles = Boolean(apiRes.tripleDoublesJail);
         apiRollSucceeded = true;
@@ -5319,20 +5426,22 @@ class FirebaseRoomService {
         }
 
         const wasInJailTx = Boolean(playerData.inJail);
-        const prevTxDoubles = Math.max(
-          0,
-          Math.min(2, Math.round(Number(bsData.consecutiveDoubles ?? 0)))
-        );
+        const prevTxDoublesState = getSharedDoublesState(bsData as Partial<BoardGameState>);
+        const prevTxDoubles = Math.max(0, Math.min(2, prevTxDoublesState.doublesCount));
         let finalConsecutiveDoubles = 0;
+        let finalLastRollWasDouble = false;
         let finalTripleDoublesJail = serverTripleDoubles;
         if (!wasInJailTx && roll.isDoubles) {
           if (serverConsecutiveDoubles !== null) {
             finalConsecutiveDoubles = serverConsecutiveDoubles;
+            finalLastRollWasDouble = !serverTripleDoubles && finalConsecutiveDoubles >= 1 && finalConsecutiveDoubles < 3;
           } else if (prevTxDoubles + 1 >= 3) {
             finalTripleDoublesJail = true;
             finalConsecutiveDoubles = 0;
+            finalLastRollWasDouble = false;
           } else {
             finalConsecutiveDoubles = prevTxDoubles + 1;
+            finalLastRollWasDouble = true;
           }
         }
         const effectiveSentToJail = Boolean(roll.sentToJail || finalTripleDoublesJail);
@@ -5346,17 +5455,96 @@ class FirebaseRoomService {
           passedGo: effectivePassedGo,
         };
 
+        let pendingLandingAction: PendingLandingAction | null = null;
         let resolvedPhase: TurnPhase = nextPhase;
         if (effectiveSentToJail) {
           resolvedPhase = 'ready_to_end';
           finalConsecutiveDoubles = 0;
+          finalLastRollWasDouble = false;
         } else if (landedSpaceRef && landedSpaceConfig?.defaultDeed && !roll.stayedInJail) {
           const spaceData = landedSpaceSnap && landedSpaceSnap.exists() ? landedSpaceSnap.data() : null;
           const isUnowned =
             !spaceData || spaceData.ownershipStatus === 'unowned' || !spaceData.ownerId;
           if (isUnowned) {
             resolvedPhase = 'awaiting_purchase_decision';
-          } else if (!wasInJailTx && finalConsecutiveDoubles >= 1) {
+          } else if (
+            spaceData.ownershipStatus === 'owned' &&
+            typeof spaceData.ownerId === 'string' &&
+            spaceData.ownerId &&
+            spaceData.ownerId !== uid
+          ) {
+            // Merge live space snapshot into current overrides for accurate rent calculation
+            const overridesCopy: Record<number, BoardSpaceOverride> = {
+              ...store.getState().board.spaceOverrides,
+              [landedSpaceConfig.index]: {
+                ...(store.getState().board.spaceOverrides[landedSpaceConfig.index] ?? {}),
+                name: typeof spaceData.name === 'string' ? spaceData.name : landedSpaceConfig.name,
+                colorHex:
+                  typeof spaceData.colorHex === 'string' && /^#[0-9A-Fa-f]{6}$/.test(spaceData.colorHex)
+                    ? spaceData.colorHex
+                    : undefined,
+                purchasePrice: Number(spaceData.purchasePrice ?? 0),
+                mortgageValue: Number(spaceData.mortgageValue ?? 0),
+                baseRent: Number(spaceData.baseRent ?? 0),
+                rent1House: Number(spaceData.rent1House ?? 0),
+                rent2Houses: Number(spaceData.rent2Houses ?? 0),
+                rent3Houses: Number(spaceData.rent3Houses ?? 0),
+                rent4Houses: Number(spaceData.rent4Houses ?? 0),
+                rentHotel: Number(spaceData.rentHotel ?? 0),
+                houseCost: Number(spaceData.houseCost ?? 0),
+                hotelCost: Number(spaceData.hotelCost ?? 0),
+                ownerId: spaceData.ownerId,
+                ownerName: typeof spaceData.ownerName === 'string' ? spaceData.ownerName : 'Owner',
+                ownershipStatus: 'owned',
+                houses: Boolean(spaceData.hasHotel) ? 0 : Math.max(0, Math.min(4, Math.round(Number(spaceData.houses ?? 0)))),
+                hasHotel: Boolean(spaceData.hasHotel),
+                configStatus: spaceData.configStatus === 'configured' ? 'configured' : 'placeholder',
+              },
+            };
+            const rentCalc = calculatePropertyRentForOwner(
+              landedSpaceConfig.index,
+              spaceData.ownerId,
+              overridesCopy,
+              roll.total
+            );
+            if (rentCalc && rentCalc.amount > 0) {
+              pendingLandingAction = {
+                actionId: createSafeId('land'),
+                type: 'rent',
+                playerId: uid,
+                spaceIndex: landedSpaceConfig.index,
+                propertyName: rentCalc.deed.propertyName.slice(0, 48),
+                amount: rentCalc.amount,
+                ownerId: spaceData.ownerId,
+                ownerName: String(spaceData.ownerName || 'Owner').slice(0, 40),
+                resolved: false,
+              };
+              resolvedPhase = 'ready_to_end';
+            } else if (!wasInJailTx && finalLastRollWasDouble && finalConsecutiveDoubles >= 1) {
+              resolvedPhase = 'awaiting_roll';
+            } else {
+              resolvedPhase = 'ready_to_end';
+            }
+          } else if (!wasInJailTx && finalLastRollWasDouble && finalConsecutiveDoubles >= 1) {
+            resolvedPhase = 'awaiting_roll';
+          } else {
+            resolvedPhase = 'ready_to_end';
+          }
+        } else if (!roll.stayedInJail && landedSpaceConfig?.type === 'tax') {
+          const taxOverride = store.getState().board.spaceOverrides[landedSpaceConfig.index];
+          const taxAmt = Math.max(0, Math.round(getSpaceTaxAmount(landedSpaceConfig, taxOverride)));
+          if (taxAmt > 0) {
+            pendingLandingAction = {
+              actionId: createSafeId('land'),
+              type: 'tax',
+              playerId: uid,
+              spaceIndex: landedSpaceConfig.index,
+              propertyName: (taxOverride?.name || landedSpaceConfig.name).slice(0, 48),
+              amount: taxAmt,
+              resolved: false,
+            };
+            resolvedPhase = 'ready_to_end';
+          } else if (!wasInJailTx && finalLastRollWasDouble && finalConsecutiveDoubles >= 1) {
             resolvedPhase = 'awaiting_roll';
           } else {
             resolvedPhase = 'ready_to_end';
@@ -5364,6 +5552,7 @@ class FirebaseRoomService {
         } else if (
           !roll.stayedInJail &&
           !wasInJailTx &&
+          finalLastRollWasDouble &&
           finalConsecutiveDoubles >= 1 &&
           resolvedPhase !== 'awaiting_card'
         ) {
@@ -5410,6 +5599,9 @@ class FirebaseRoomService {
           lastRoll: effectiveRoll,
           turnPhase: resolvedPhase,
           consecutiveDoubles: finalConsecutiveDoubles,
+          doublesCount: finalConsecutiveDoubles,
+          lastRollWasDouble: finalLastRollWasDouble,
+          pendingLandingAction: pendingLandingAction ?? deleteField(),
           activeAuction: deleteField(),
           activityLog: [entry, ...prevLog].slice(0, 25),
           updatedAt: serverTimestamp(),
@@ -5601,11 +5793,15 @@ class FirebaseRoomService {
           createdAt: Date.now(),
         };
 
-        const prevDoubles = Math.max(0, Math.min(2, Math.round(Number(bsData.consecutiveDoubles ?? 0))));
+        const prevDoublesState = getSharedDoublesState(bsData as Partial<BoardGameState>);
+        const prevDoubles = Math.max(0, Math.min(2, prevDoublesState.doublesCount));
         tx.update(boardStateRef, {
           activeCard: drawn,
+          pendingCard: drawn,
           turnPhase: nextPhase,
           consecutiveDoubles: prevDoubles,
+          doublesCount: prevDoubles,
+          lastRollWasDouble: prevDoublesState.lastRollWasDouble,
           activityLog: [entry, ...prevLog].slice(0, 25),
           updatedAt: serverTimestamp(),
         });
@@ -5641,7 +5837,8 @@ class FirebaseRoomService {
       const roomRef = doc(db, 'rooms', code);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
       const stateSnapshot = store.getState();
-      const activeCard = stateSnapshot.board.gameState?.activeCard;
+      const activeCard =
+        stateSnapshot.board.gameState?.pendingCard ?? stateSnapshot.board.gameState?.activeCard;
 
       // Pre-fetch boardSpaces & players list for any automated card effects (repairs, peer payments, move-to-property)
       const [spacesSnap, playersSnap] = await Promise.all([
@@ -5693,7 +5890,7 @@ class FirebaseRoomService {
         if (!roomSnap.exists() || !bsSnap.exists()) return;
         const roomData = roomSnap.data();
         const bsData = bsSnap.data();
-        const currentCard = bsData.activeCard as DrawnCardState | undefined;
+        const currentCard = (bsData.pendingCard ?? bsData.activeCard) as DrawnCardState | undefined;
         if (!currentCard) return;
 
         const isBanker = roomData.ownerUid ? roomData.ownerUid === uid : roomData.bankerId === uid;
@@ -5718,6 +5915,7 @@ class FirebaseRoomService {
         if (!actorData) {
           tx.update(boardStateRef, {
             activeCard: deleteField(),
+            pendingCard: deleteField(),
             turnPhase: 'ready_to_end',
             updatedAt: serverTimestamp(),
           });
@@ -5771,7 +5969,10 @@ class FirebaseRoomService {
             otherPlayers,
             spaceOverrides: spaceOverridesByIdx,
             ownedBuildings: { houses: ownedHouses, hotels: ownedHotels },
-            consecutiveDoubles: Math.max(0, Math.min(2, Math.round(Number(bsData.consecutiveDoubles ?? 0)))),
+            consecutiveDoubles: Math.max(
+              0,
+              Math.min(2, getSharedDoublesState(bsData as Partial<BoardGameState>).doublesCount)
+            ),
             lastRoll: (bsData.lastRoll as DiceRollRecord | undefined) ?? null,
           }
         );
@@ -5861,10 +6062,40 @@ class FirebaseRoomService {
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
+        const cardRentShortfall =
+          execution.rentTriggered && execution.rentTriggered.paid < execution.rentTriggered.owed
+            ? execution.rentTriggered.owed - execution.rentTriggered.paid
+            : 0;
+        const cardPendingLanding: PendingLandingAction | null =
+          cardRentShortfall > 0 && execution.rentTriggered
+            ? {
+                actionId: createSafeId('land'),
+                type: 'rent',
+                playerId: actorId,
+                spaceIndex: execution.rentTriggered.spaceIndex,
+                propertyName: execution.rentTriggered.propertyName.slice(0, 48),
+                amount: Math.round(cardRentShortfall),
+                ownerId: execution.rentTriggered.ownerId,
+                ownerName: execution.rentTriggered.ownerName.slice(0, 40),
+                resolved: false,
+              }
+            : null;
+        const nextDoublesCount = execution.nextInJail ? 0 : execution.nextConsecutiveDoubles;
+        const nextLastWasDouble = !execution.nextInJail && nextDoublesCount >= 1 && nextDoublesCount < 3;
         const boardUpdate: Record<string, unknown> = {
           activeCard: deleteField(),
-          turnPhase: execution.nextTurnPhase,
-          consecutiveDoubles: execution.nextConsecutiveDoubles,
+          pendingCard: deleteField(),
+          pendingLandingAction: cardPendingLanding ?? deleteField(),
+          turnPhase: cardPendingLanding
+            ? 'ready_to_end'
+            : execution.nextInJail
+              ? 'ready_to_end'
+              : nextLastWasDouble
+                ? 'awaiting_roll'
+                : execution.nextTurnPhase,
+          consecutiveDoubles: nextDoublesCount,
+          doublesCount: nextDoublesCount,
+          lastRollWasDouble: nextLastWasDouble,
           updatedAt: serverTimestamp(),
         };
         if (execution.nextLastRoll && execution.positionChanged) {
@@ -5897,7 +6128,24 @@ class FirebaseRoomService {
       const room = state.room;
       if (!board) throw new GameRuleError('Board state not initialized.');
 
+      const hasPendingCard = Boolean(board.pendingCard || board.activeCard);
+      const hasUnresolvedLanding = Boolean(
+        board.pendingLandingAction &&
+          !board.pendingLandingAction.resolved &&
+          board.pendingLandingAction.playerId === board.currentTurnPlayerId
+      );
+
       if (!isBankerOverride) {
+        if (hasPendingCard) {
+          throw new GameRuleError('Apply your pending Action Card before ending your turn.');
+        }
+        if (hasUnresolvedLanding) {
+          throw new GameRuleError(
+            board.pendingLandingAction?.type === 'tax'
+              ? 'Pay your tax to the Bank before ending your turn.'
+              : 'Pay the rent owed before ending your turn.'
+          );
+        }
         if (board.turnPhase === 'awaiting_purchase_decision') {
           throw new GameRuleError('Buy the landed property or decline it to start the auction first.');
         }
@@ -5911,6 +6159,15 @@ class FirebaseRoomService {
       );
       const effectiveOrder =
         validOrder.length > 0 ? validOrder : room.players.map((p) => p.id);
+
+      const doublesInfo = getSharedDoublesState(board);
+      const currentPlayerObj = room.players.find((p) => p.id === board.currentTurnPlayerId);
+      const keepSamePlayerForDoubles =
+        !isBankerOverride &&
+        doublesInfo.canRollAgain &&
+        !Boolean(currentPlayerObj?.inJail) &&
+        !hasPendingCard &&
+        !hasUnresolvedLanding;
 
       let nextTurnPlayerId: string;
       let nextTurnSeq: number;
@@ -5931,6 +6188,8 @@ class FirebaseRoomService {
           bankerId: room.bankerId,
           ownerUid: room.ownerUid,
           isBankerOverride,
+          doublesCount: keepSamePlayerForDoubles ? doublesInfo.doublesCount : 0,
+          lastRollWasDouble: keepSamePlayerForDoubles,
         });
         nextTurnPlayerId = apiRes.nextTurnPlayerId;
         nextTurnSeq = apiRes.nextTurnSeq;
@@ -5949,11 +6208,17 @@ class FirebaseRoomService {
         if (effectiveOrder.length === 0) {
           throw new GameRuleError('Turn order cannot be empty.');
         }
-        const currentIdx = effectiveOrder.indexOf(board.currentTurnPlayerId);
-        const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % effectiveOrder.length : 0;
-        nextTurnPlayerId = effectiveOrder[nextIdx];
-        nextTurnSeq = board.turnSeq + 1;
-        nextPhase = 'awaiting_roll';
+        if (keepSamePlayerForDoubles) {
+          nextTurnPlayerId = board.currentTurnPlayerId;
+          nextTurnSeq = board.turnSeq;
+          nextPhase = 'awaiting_roll';
+        } else {
+          const currentIdx = effectiveOrder.indexOf(board.currentTurnPlayerId);
+          const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % effectiveOrder.length : 0;
+          nextTurnPlayerId = effectiveOrder[nextIdx];
+          nextTurnSeq = board.turnSeq + 1;
+          nextPhase = 'awaiting_roll';
+        }
       }
 
       const nextPlayer = room.players.find((p) => p.id === nextTurnPlayerId);
@@ -6073,6 +6338,33 @@ class FirebaseRoomService {
             }
           }
 
+          const txDoubles = getSharedDoublesState(bsData as Partial<BoardGameState>);
+          const stayForDoublesTx =
+            !isBankerOverride &&
+            nextTurnPlayerId === outgoingPlayerId &&
+            txDoubles.canRollAgain &&
+            !Boolean(currentPlayerObj?.inJail);
+
+          if (stayForDoublesTx) {
+            const stayEntry: BoardActivityEntry = {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: actor?.name || 'Player',
+              summary: `${actor?.name || 'Player'} rolled doubles — roll again!`.slice(0, 160),
+              kind: 'turn',
+              createdAt: nowMs,
+            };
+            tx.update(boardStateRef, {
+              turnPhase: 'awaiting_roll',
+              consecutiveDoubles: txDoubles.doublesCount,
+              doublesCount: txDoubles.doublesCount,
+              lastRollWasDouble: true,
+              activityLog: [stayEntry, ...prevLog].slice(0, 25),
+              updatedAt: serverTimestamp(),
+            });
+            return;
+          }
+
           const entry: BoardActivityEntry = {
             id: createSafeId('act'),
             actorId: uid,
@@ -6087,7 +6379,11 @@ class FirebaseRoomService {
             turnSeq: nextTurnSeq,
             turnPhase: nextPhase,
             consecutiveDoubles: 0,
+            doublesCount: 0,
+            lastRollWasDouble: false,
             activeCard: deleteField(),
+            pendingCard: deleteField(),
+            pendingLandingAction: deleteField(),
             activeAuction: deleteField(),
             activityLog: [...foreclosureEntries, entry, ...prevLog].slice(0, 25),
             updatedAt: serverTimestamp(),
@@ -6273,7 +6569,7 @@ class FirebaseRoomService {
 
         const canRollAgain =
           !Boolean(playerData.inJail) &&
-          Math.max(0, Math.round(Number(bsData.consecutiveDoubles ?? 0))) >= 1;
+          getSharedDoublesState(bsData as Partial<BoardGameState>).canRollAgain;
         tx.update(boardStateRef, {
           turnPhase: canRollAgain ? 'awaiting_roll' : 'ready_to_end',
           activityLog: [entry, ...prevLog].slice(0, 25),
@@ -6371,7 +6667,7 @@ class FirebaseRoomService {
             lastBidAt: nowMs,
             returnPhase:
               !Boolean(playerData.inJail) &&
-              Math.max(0, Math.round(Number(bsData.consecutiveDoubles ?? 0))) >= 1
+              getSharedDoublesState(bsData as Partial<BoardGameState>).canRollAgain
                 ? 'awaiting_roll'
                 : 'ready_to_end',
             updatedAt: serverTimestamp(),
@@ -7298,6 +7594,16 @@ class FirebaseRoomService {
         configStatus: params.configStatus,
         updatedAt: serverTimestamp(),
       };
+      if (existingOverride?.colorHex && /^#[0-9A-Fa-f]{6}$/.test(existingOverride.colorHex)) {
+        payload.colorHex = existingOverride.colorHex;
+      }
+      if (
+        typeof existingOverride?.taxAmount === 'number' &&
+        Number.isFinite(existingOverride.taxAmount) &&
+        existingOverride.taxAmount >= 0
+      ) {
+        payload.taxAmount = Math.round(existingOverride.taxAmount);
+      }
       if (!isUnowned && params.ownerId) {
         payload.ownerId = params.ownerId;
         payload.ownerName = (params.ownerName || 'Player').slice(0, 40);
@@ -9072,6 +9378,341 @@ class FirebaseRoomService {
     }, 'resetBoardDeckDefaults');
   }
 
+  public async importBoardSetup(setup: BoardSetupJson): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const roomRef = doc(db, 'rooms', code);
+      const roomSnap = await getDoc(roomRef);
+      if (!roomSnap.exists()) throw new GameRuleError('Room not found.');
+      const roomData = roomSnap.data();
+      const isCreatorBanker = roomData.ownerUid
+        ? roomData.ownerUid === uid
+        : roomData.bankerId === uid;
+      if (!isCreatorBanker) {
+        throw new GameRuleError('Only the Banker can import a board setup or theme.');
+      }
+
+      const prevSettings = roomData.settings as RoomSettings;
+      const clampMoney = (n: number | undefined, fallback: number) =>
+        Math.max(0, Math.min(10000000, Math.round(Number.isFinite(n) ? Number(n) : fallback)));
+
+      const nextPassGo = Math.max(
+        0,
+        Math.min(
+          100000,
+          Math.round(setup.settings?.passGoAmount ?? setup.meta.goSalary ?? prevSettings.passGoAmount)
+        )
+      );
+      const nextSettings: RoomSettings = {
+        name: (prevSettings.name || DEFAULT_THEME_NAME).slice(0, 40),
+        currencySymbol: (setup.meta.currencySymbol?.trim() || prevSettings.currencySymbol || '$').slice(
+          0,
+          4
+        ),
+        currencyCode: (
+          setup.meta.currencyCode?.trim() ||
+          prevSettings.currencyCode ||
+          setup.meta.currencySymbol ||
+          'USD'
+        )
+          .toUpperCase()
+          .slice(0, 8),
+        themeName: (setup.meta.themeName?.trim() || 'Custom Board').slice(0, 48),
+        startingCash:
+          setup.settings?.startingCash !== undefined
+            ? Math.max(0, Math.min(1000000, Math.round(setup.settings.startingCash)))
+            : prevSettings.startingCash,
+        passGoAmount: nextPassGo,
+        jailBailFine:
+          setup.settings?.jailBailFine !== undefined
+            ? Math.max(0, Math.min(100000, Math.round(setup.settings.jailBailFine)))
+            : getJailBailFine(prevSettings),
+        mortgageDefaultRounds:
+          setup.settings?.mortgageDefaultRounds !== undefined
+            ? Math.max(0, Math.min(50, Math.round(setup.settings.mortgageDefaultRounds)))
+            : getMortgageDefaultRounds(prevSettings),
+        unlimitedBank: Boolean(prevSettings.unlimitedBank),
+      };
+
+      // Fetch current Firestore snapshots to safely preserve live ownership & clear obsolete cards
+      const [spacesSnap, cardsSnap] = await Promise.all([
+        getDocs(collection(db, 'rooms', code, 'boardSpaces')),
+        getDocs(collection(db, 'rooms', code, 'boardCards')),
+      ]);
+
+      const existingSpacesById = new Map<string, Record<string, unknown>>();
+      for (const d of spacesSnap.docs) {
+        existingSpacesById.set(d.id, d.data());
+      }
+
+      const batch = writeBatch(db);
+
+      // Update room settings (themeName, currencySymbol, currencyCode, goSalary, optional rules)
+      batch.update(roomRef, {
+        settings: nextSettings,
+        updatedAt: serverTimestamp(),
+      });
+
+      // Write all 40 board tiles while safely preserving active ownership/buildings on deed spaces
+      for (const tile of setup.tiles) {
+        const baseSpace = MONOPOLY_GLOBAL_SPACES[tile.index];
+        if (!baseSpace) continue;
+        const existing = existingSpacesById.get(baseSpace.id);
+        const d = baseSpace.defaultDeed;
+        const rentArr = tile.rent ?? [];
+
+        const payload: Record<string, unknown> = {
+          id: baseSpace.id,
+          index: baseSpace.index,
+          name: (tile.name.trim() || baseSpace.name).slice(0, 48),
+          purchasePrice: d ? clampMoney(tile.price, d.purchasePrice) : 0,
+          mortgageValue: d
+            ? clampMoney(
+                tile.mortgageValue,
+                tile.price !== undefined ? Math.round(tile.price / 2) : d.mortgageValue
+              )
+            : 0,
+          baseRent: d ? clampMoney(rentArr[0], d.baseRent) : 0,
+          rent1House: d ? clampMoney(rentArr[1], d.rent1House) : 0,
+          rent2Houses: d ? clampMoney(rentArr[2], d.rent2Houses) : 0,
+          rent3Houses: d ? clampMoney(rentArr[3], d.rent3Houses) : 0,
+          rent4Houses: d ? clampMoney(rentArr[4], d.rent4Houses) : 0,
+          rentHotel: d ? clampMoney(rentArr[5], d.rentHotel) : 0,
+          houseCost: d ? clampMoney(tile.houseCost, d.houseCost) : 0,
+          hotelCost: d ? clampMoney(tile.houseCost, d.hotelCost) : 0,
+          ownershipStatus: 'unowned',
+          houses: 0,
+          hasHotel: false,
+          configStatus: 'configured',
+          updatedAt: serverTimestamp(),
+        };
+
+        if (tile.colorGroup && /^#[0-9A-Fa-f]{6}$/.test(tile.colorGroup)) {
+          payload.colorHex = tile.colorGroup.toUpperCase();
+        }
+        if (tile.type === 'tax' && typeof tile.taxAmount === 'number' && Number.isFinite(tile.taxAmount)) {
+          payload.taxAmount = clampMoney(tile.taxAmount, baseSpace.index === 4 ? 2000 : 1000);
+        }
+
+        // Preserve live ownership, buildings, and mortgage countdown on deed tiles
+        if (d && existing) {
+          const prevStatus = existing.ownershipStatus;
+          if (
+            (prevStatus === 'owned' || prevStatus === 'mortgaged') &&
+            typeof existing.ownerId === 'string' &&
+            existing.ownerId
+          ) {
+            payload.ownershipStatus = prevStatus;
+            payload.ownerId = existing.ownerId;
+            if (typeof existing.ownerName === 'string' && existing.ownerName) {
+              payload.ownerName = existing.ownerName.slice(0, 40);
+            }
+            const hasHotel = Boolean(existing.hasHotel);
+            payload.hasHotel = hasHotel;
+            payload.houses = hasHotel
+              ? 0
+              : Math.max(0, Math.min(4, Math.round(Number(existing.houses ?? 0) || 0)));
+            if (
+              prevStatus === 'mortgaged' &&
+              typeof existing.mortgageRoundsRemaining === 'number' &&
+              Number.isFinite(existing.mortgageRoundsRemaining)
+            ) {
+              payload.mortgageRoundsRemaining = Math.max(
+                0,
+                Math.min(50, Math.round(existing.mortgageRoundsRemaining))
+              );
+            }
+            if (
+              prevStatus === 'mortgaged' &&
+              typeof existing.mortgagedAtRound === 'number' &&
+              Number.isFinite(existing.mortgagedAtRound)
+            ) {
+              payload.mortgagedAtRound = Math.max(
+                0,
+                Math.min(1000000, Math.round(existing.mortgagedAtRound))
+              );
+            }
+          }
+        }
+
+        batch.set(doc(db, 'rooms', code, 'boardSpaces', baseSpace.id), payload);
+      }
+
+      // Replace Chance & Community Chest card decks cleanly
+      const allIncomingCards = [...setup.chanceCards, ...setup.communityChestCards];
+      const incomingIds = new Set(allIncomingCards.map((c) => c.id));
+      for (const existingCard of cardsSnap.docs) {
+        if (!incomingIds.has(existingCard.id)) {
+          batch.delete(doc(db, 'rooms', code, 'boardCards', existingCard.id));
+        }
+      }
+      for (const card of allIncomingCards) {
+        const cardDoc = buildFirestoreBoardCardDoc(card, nextPassGo);
+        batch.set(doc(db, 'rooms', code, 'boardCards', card.id), {
+          ...cardDoc,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      // Broadcast notification to all players
+      const ntfId = createSafeId('ntf');
+      batch.set(
+        doc(db, 'rooms', code, 'notifications', ntfId),
+        buildNotificationDoc({
+          id: ntfId,
+          category: 'room',
+          title: 'Board Theme Imported',
+          message: `Banker applied "${nextSettings.themeName}" (${nextSettings.currencySymbol}, ${setup.chanceCards.length} Chance / ${setup.communityChestCards.length} Chest cards).`.slice(
+            0,
+            200
+          ),
+          highlight: true,
+          createdBy: uid,
+        })
+      );
+
+      await batch.commit();
+    }, 'importBoardSetup');
+  }
+
+  public async resetBoardToDefault(): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const roomRef = doc(db, 'rooms', code);
+      const roomSnap = await getDoc(roomRef);
+      if (!roomSnap.exists()) throw new GameRuleError('Room not found.');
+      const roomData = roomSnap.data();
+      const isCreatorBanker = roomData.ownerUid
+        ? roomData.ownerUid === uid
+        : roomData.bankerId === uid;
+      if (!isCreatorBanker) {
+        throw new GameRuleError('Only the Banker can reset the board to default.');
+      }
+
+      const prevSettings = roomData.settings as RoomSettings;
+      const nextSettings: RoomSettings = {
+        name: (prevSettings.name || DEFAULT_THEME_NAME).slice(0, 40),
+        currencySymbol: (prevSettings.currencySymbol || 'LKR').slice(0, 4),
+        themeName: DEFAULT_THEME_NAME,
+        startingCash: prevSettings.startingCash,
+        passGoAmount: prevSettings.passGoAmount,
+        jailBailFine: getJailBailFine(prevSettings),
+        mortgageDefaultRounds: getMortgageDefaultRounds(prevSettings),
+        unlimitedBank: Boolean(prevSettings.unlimitedBank),
+      };
+
+      const [spacesSnap, cardsSnap] = await Promise.all([
+        getDocs(collection(db, 'rooms', code, 'boardSpaces')),
+        getDocs(collection(db, 'rooms', code, 'boardCards')),
+      ]);
+
+      const existingSpacesById = new Map<string, Record<string, unknown>>();
+      for (const d of spacesSnap.docs) {
+        existingSpacesById.set(d.id, d.data());
+      }
+
+      const batch = writeBatch(db);
+      batch.update(roomRef, {
+        settings: nextSettings,
+        updatedAt: serverTimestamp(),
+      });
+
+      for (const baseSpace of MONOPOLY_GLOBAL_SPACES) {
+        const existing = existingSpacesById.get(baseSpace.id);
+        const d = baseSpace.defaultDeed;
+        const payload: Record<string, unknown> = {
+          id: baseSpace.id,
+          index: baseSpace.index,
+          name: baseSpace.name,
+          purchasePrice: d?.purchasePrice ?? 0,
+          mortgageValue: d?.mortgageValue ?? 0,
+          baseRent: d?.baseRent ?? 0,
+          rent1House: d?.rent1House ?? 0,
+          rent2Houses: d?.rent2Houses ?? 0,
+          rent3Houses: d?.rent3Houses ?? 0,
+          rent4Houses: d?.rent4Houses ?? 0,
+          rentHotel: d?.rentHotel ?? 0,
+          houseCost: d?.houseCost ?? 0,
+          hotelCost: d?.hotelCost ?? 0,
+          ownershipStatus: 'unowned',
+          houses: 0,
+          hasHotel: false,
+          configStatus: 'configured',
+          updatedAt: serverTimestamp(),
+        };
+
+        if (d && existing) {
+          const prevStatus = existing.ownershipStatus;
+          if (
+            (prevStatus === 'owned' || prevStatus === 'mortgaged') &&
+            typeof existing.ownerId === 'string' &&
+            existing.ownerId
+          ) {
+            payload.ownershipStatus = prevStatus;
+            payload.ownerId = existing.ownerId;
+            if (typeof existing.ownerName === 'string' && existing.ownerName) {
+              payload.ownerName = existing.ownerName.slice(0, 40);
+            }
+            const hasHotel = Boolean(existing.hasHotel);
+            payload.hasHotel = hasHotel;
+            payload.houses = hasHotel
+              ? 0
+              : Math.max(0, Math.min(4, Math.round(Number(existing.houses ?? 0) || 0)));
+            if (
+              prevStatus === 'mortgaged' &&
+              typeof existing.mortgageRoundsRemaining === 'number' &&
+              Number.isFinite(existing.mortgageRoundsRemaining)
+            ) {
+              payload.mortgageRoundsRemaining = Math.max(
+                0,
+                Math.min(50, Math.round(existing.mortgageRoundsRemaining))
+              );
+            }
+            if (
+              prevStatus === 'mortgaged' &&
+              typeof existing.mortgagedAtRound === 'number' &&
+              Number.isFinite(existing.mortgagedAtRound)
+            ) {
+              payload.mortgagedAtRound = Math.max(
+                0,
+                Math.min(1000000, Math.round(existing.mortgagedAtRound))
+              );
+            }
+          }
+        }
+
+        batch.set(doc(db, 'rooms', code, 'boardSpaces', baseSpace.id), payload);
+      }
+
+      const defaultCards = [...DEFAULT_CHANCE_CARDS, ...DEFAULT_COMMUNITY_CHEST_CARDS];
+      const defaultIds = new Set(defaultCards.map((c) => c.id));
+      for (const existingCard of cardsSnap.docs) {
+        if (!defaultIds.has(existingCard.id)) {
+          batch.delete(doc(db, 'rooms', code, 'boardCards', existingCard.id));
+        }
+      }
+      for (const card of defaultCards) {
+        batch.set(doc(db, 'rooms', code, 'boardCards', card.id), {
+          ...card,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const ntfId = createSafeId('ntf');
+      batch.set(
+        doc(db, 'rooms', code, 'notifications', ntfId),
+        buildNotificationDoc({
+          id: ntfId,
+          category: 'room',
+          title: 'Board Reset to Default',
+          message: `Banker restored the default ${DEFAULT_THEME_NAME} board layout and card decks.`,
+          highlight: true,
+          createdBy: uid,
+        })
+      );
+
+      await batch.commit();
+    }, 'resetBoardToDefault');
+  }
+
   public async leaveRoom(): Promise<void> {
     const code = this.activeRoomCode;
     const uid = auth.currentUser?.uid;
@@ -9201,6 +9842,7 @@ class FirebaseRoomService {
         'boardCards',
         'diceState',
         'auctionState',
+        'rentRequests',
       ];
       for (const sub of subcollections) {
         const snap = await getDocs(collection(db, 'rooms', code, sub));
@@ -9230,6 +9872,399 @@ class FirebaseRoomService {
       this.subscribeToRoom(code);
       handleFirestoreError(error, OperationType.DELETE, `rooms/${code}`);
     }
+  }
+
+  public async payPendingLandingAction(): Promise<{
+    ok: boolean;
+    shortfall?: number;
+    amountOwed?: number;
+  }> {
+    const code = this.activeRoomCode;
+    const uid = auth.currentUser?.uid;
+    if (!code || !uid) {
+      store.dispatch(setActionBannerError('No active room session.'));
+      return { ok: false };
+    }
+    const board = store.getState().board.gameState;
+    const action = board?.pendingLandingAction;
+    if (!action || action.resolved || action.playerId !== uid) {
+      store.dispatch(setActionBannerError('No pending rent or tax action for you.'));
+      return { ok: false };
+    }
+    const me = store.getState().room.players.find((p) => p.id === uid);
+    const myBal = Number(me?.balance ?? 0);
+    if (myBal < action.amount) {
+      return {
+        ok: false,
+        shortfall: Math.max(0, Math.round(action.amount - myBal)),
+        amountOwed: action.amount,
+      };
+    }
+
+    let shortfallInfo: { shortfall: number; amountOwed: number } | null = null;
+    const ok = await this.runRoomAction(async (rCode, rUid) => {
+      const roomRef = doc(db, 'rooms', rCode);
+      const boardStateRef = doc(db, 'rooms', rCode, 'boardState', 'current');
+      const payerRef = doc(db, 'rooms', rCode, 'players', rUid);
+      const ownerRef =
+        action.type === 'rent' && action.ownerId
+          ? doc(db, 'rooms', rCode, 'players', action.ownerId)
+          : null;
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, bsSnap, payerSnap, ownerSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(boardStateRef),
+          tx.get(payerRef),
+          ownerRef ? tx.get(ownerRef) : Promise.resolve(null),
+        ]);
+        if (!roomSnap.exists() || !bsSnap.exists() || !payerSnap.exists()) {
+          throw new GameRuleError('Board state not found.');
+        }
+        const bsData = bsSnap.data();
+        const liveAction = bsData.pendingLandingAction as PendingLandingAction | undefined;
+        if (!liveAction || liveAction.resolved || liveAction.actionId !== action.actionId) {
+          return;
+        }
+        if (liveAction.playerId !== rUid) {
+          throw new GameRuleError('Only the landed player can complete this payment.');
+        }
+
+        const roomData = roomSnap.data();
+        const payerData = payerSnap.data();
+        const settings = roomData.settings as RoomSettings;
+        const curr = settings.currencySymbol || '$';
+        const amount = Math.max(0, Math.round(Number(liveAction.amount ?? 0)));
+        const payerBal = Number(payerData.balance ?? 0);
+        if (payerBal < amount) {
+          shortfallInfo = { shortfall: Math.round(amount - payerBal), amountOwed: amount };
+          return;
+        }
+
+        const payerName = String(payerData.name || 'Player').slice(0, 40);
+        const propName = String(liveAction.propertyName || 'Property').slice(0, 48);
+
+        if (amount > 0) {
+          tx.update(payerRef, {
+            balance: payerBal - amount,
+            updatedAt: serverTimestamp(),
+          });
+
+          if (liveAction.type === 'rent' && ownerRef && ownerSnap?.exists()) {
+            const ownerData = ownerSnap.data();
+            const ownerName = String(ownerData.name || liveAction.ownerName || 'Owner').slice(0, 40);
+            tx.update(ownerRef, {
+              balance: Number(ownerData.balance ?? 0) + amount,
+              updatedAt: serverTimestamp(),
+            });
+            const txId = createSafeId('tx');
+            tx.set(doc(db, 'rooms', rCode, 'transactions', txId), {
+              id: txId,
+              type: 'peer_transfer',
+              fromId: rUid,
+              fromName: payerName,
+              toId: liveAction.ownerId,
+              toName: ownerName,
+              amount,
+              note: `Rent: ${propName}`.slice(0, 100),
+              createdBy: rUid,
+              createdAt: serverTimestamp(),
+            });
+            const ntfId = createSafeId('ntf');
+            tx.set(
+              doc(db, 'rooms', rCode, 'notifications', ntfId),
+              buildNotificationDoc({
+                id: ntfId,
+                category: 'transfer',
+                title: 'Rent Paid',
+                message: `${payerName} paid ${formatMoneySimple(curr, amount)} rent to ${ownerName} for ${propName}.`,
+                amount,
+                highlight: true,
+                createdBy: rUid,
+              })
+            );
+          } else {
+            if (!settings.unlimitedBank) {
+              tx.update(roomRef, {
+                bankBalance: Number(roomData.bankBalance ?? 0) + amount,
+                updatedAt: serverTimestamp(),
+              });
+            }
+            const txId = createSafeId('tx');
+            tx.set(doc(db, 'rooms', rCode, 'transactions', txId), {
+              id: txId,
+              type: 'bank_collect',
+              fromId: rUid,
+              fromName: payerName,
+              toId: 'BANK',
+              toName: 'Bank',
+              amount,
+              note: `Tax: ${propName}`.slice(0, 100),
+              createdBy: rUid,
+              createdAt: serverTimestamp(),
+            });
+            const ntfId = createSafeId('ntf');
+            tx.set(
+              doc(db, 'rooms', rCode, 'notifications', ntfId),
+              buildNotificationDoc({
+                id: ntfId,
+                category: 'bank_collect',
+                title: 'Tax Paid',
+                message: `${payerName} paid ${formatMoneySimple(curr, amount)} (${propName}) to the Bank.`,
+                amount,
+                highlight: true,
+                createdBy: rUid,
+              })
+            );
+          }
+        }
+
+        const doublesInfo = getSharedDoublesState(bsData as Partial<BoardGameState>);
+        const canRollAgain = !Boolean(payerData.inJail) && doublesInfo.canRollAgain;
+        const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
+          ? bsData.activityLog
+          : [];
+        const entry: BoardActivityEntry = {
+          id: createSafeId('act'),
+          actorId: rUid,
+          actorName: payerName,
+          summary:
+            liveAction.type === 'rent'
+              ? `${payerName} paid ${formatMoneySimple(curr, amount)} rent for ${propName}${canRollAgain ? ' · Doubles! Roll again' : ''}.`.slice(0, 160)
+              : `${payerName} paid ${formatMoneySimple(curr, amount)} tax (${propName})${canRollAgain ? ' · Doubles! Roll again' : ''}.`.slice(0, 160),
+          kind: 'config',
+          createdAt: Date.now(),
+        };
+
+        tx.update(boardStateRef, {
+          pendingLandingAction: deleteField(),
+          turnPhase: canRollAgain ? 'awaiting_roll' : 'ready_to_end',
+          doublesCount: doublesInfo.doublesCount,
+          lastRollWasDouble: canRollAgain,
+          activityLog: [entry, ...prevLog].slice(0, 25),
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }, 'payPendingLandingAction');
+
+    if (shortfallInfo) {
+      return { ok: false, ...(shortfallInfo as { shortfall: number; amountOwed: number }) };
+    }
+    return { ok };
+  }
+
+  public async sendRentRequest(params: {
+    toId: string;
+    spaceIndex: number;
+    note?: string;
+  }): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      if (!params.toId || params.toId === uid) {
+        throw new GameRuleError('Select another player to request rent from.');
+      }
+      const state = store.getState();
+      const target = state.room.players.find((p) => p.id === params.toId && !p.isBankrupt);
+      const sender = state.room.players.find((p) => p.id === uid);
+      if (!target || !sender) {
+        throw new GameRuleError('Selected player is not available.');
+      }
+      const calc = calculatePropertyRentForOwner(
+        params.spaceIndex,
+        uid,
+        state.board.spaceOverrides,
+        state.board.gameState?.lastRoll?.total ?? state.room.standaloneDice?.total ?? 7
+      );
+      if (!calc) {
+        throw new GameRuleError(
+          'Select one of your owned, unmortgaged properties to request rent.'
+        );
+      }
+      if (calc.amount <= 0) {
+        throw new GameRuleError('Calculated rent amount must be greater than zero.');
+      }
+
+      const curr = state.room.settings?.currencySymbol || '$';
+      const reqId = createSafeId('rreq');
+      const note = (params.note || '').trim().slice(0, 120);
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'rooms', code, 'rentRequests', reqId), {
+        id: reqId,
+        fromId: uid,
+        fromName: sender.name.slice(0, 40),
+        toId: target.id,
+        toName: target.name.slice(0, 40),
+        spaceIndex: params.spaceIndex,
+        propertyName: calc.deed.propertyName.slice(0, 48),
+        colorHex: calc.colorHex,
+        amount: calc.amount,
+        basisLabel: calc.basisLabel.slice(0, 60),
+        ...(note ? { note } : {}),
+        status: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      const ntfId = createSafeId('ntf');
+      batch.set(
+        doc(db, 'rooms', code, 'notifications', ntfId),
+        buildNotificationDoc({
+          id: ntfId,
+          category: 'transfer',
+          title: 'Rent Requested',
+          message: `${sender.name} requested ${formatMoneySimple(curr, calc.amount)} rent from ${target.name} for ${calc.deed.propertyName}.`,
+          amount: calc.amount,
+          highlight: true,
+          createdBy: uid,
+        })
+      );
+      await batch.commit();
+    }, 'sendRentRequest');
+  }
+
+  public async payRentRequest(requestId: string): Promise<{
+    ok: boolean;
+    shortfall?: number;
+    amountOwed?: number;
+  }> {
+    const code = this.activeRoomCode;
+    const uid = auth.currentUser?.uid;
+    if (!code || !uid) {
+      store.dispatch(setActionBannerError('No active room session.'));
+      return { ok: false };
+    }
+    const reqItem = store.getState().transactions.rentRequests.find((r) => r.id === requestId);
+    if (!reqItem || reqItem.status !== 'pending' || reqItem.toId !== uid) {
+      store.dispatch(setActionBannerError('This rent request is no longer pending for you.'));
+      return { ok: false };
+    }
+    const me = store.getState().room.players.find((p) => p.id === uid);
+    const myBal = Number(me?.balance ?? 0);
+    if (myBal < reqItem.amount) {
+      return {
+        ok: false,
+        shortfall: Math.max(0, Math.round(reqItem.amount - myBal)),
+        amountOwed: reqItem.amount,
+      };
+    }
+
+    let shortfallInfo: { shortfall: number; amountOwed: number } | null = null;
+    const ok = await this.runRoomAction(async (rCode, rUid) => {
+      const reqRef = doc(db, 'rooms', rCode, 'rentRequests', requestId);
+      const payerRef = doc(db, 'rooms', rCode, 'players', rUid);
+      const ownerRef = doc(db, 'rooms', rCode, 'players', reqItem.fromId);
+      const roomRef = doc(db, 'rooms', rCode);
+
+      await runTransaction(db, async (tx) => {
+        const [roomSnap, reqSnap, payerSnap, ownerSnap] = await Promise.all([
+          tx.get(roomRef),
+          tx.get(reqRef),
+          tx.get(payerRef),
+          tx.get(ownerRef),
+        ]);
+        if (!roomSnap.exists() || !reqSnap.exists() || !payerSnap.exists() || !ownerSnap.exists()) {
+          throw new GameRuleError('Rent request or player account not found.');
+        }
+        const liveReq = reqSnap.data();
+        if (liveReq.status !== 'pending') {
+          return;
+        }
+        if (liveReq.toId !== rUid) {
+          throw new GameRuleError('Only the requested payer can pay this rent.');
+        }
+        const payerData = payerSnap.data();
+        const ownerData = ownerSnap.data();
+        const amount = Math.max(0, Math.round(Number(liveReq.amount ?? 0)));
+        const payerBal = Number(payerData.balance ?? 0);
+        if (payerBal < amount) {
+          shortfallInfo = { shortfall: Math.round(amount - payerBal), amountOwed: amount };
+          return;
+        }
+        const curr = (roomSnap.data().settings as RoomSettings).currencySymbol || '$';
+        const payerName = String(payerData.name || 'Player').slice(0, 40);
+        const ownerName = String(ownerData.name || liveReq.fromName || 'Owner').slice(0, 40);
+        const propName = String(liveReq.propertyName || 'Property').slice(0, 48);
+
+        tx.update(payerRef, {
+          balance: payerBal - amount,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(ownerRef, {
+          balance: Number(ownerData.balance ?? 0) + amount,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(reqRef, {
+          status: 'paid',
+          updatedAt: serverTimestamp(),
+        });
+
+        const txId = createSafeId('tx');
+        tx.set(doc(db, 'rooms', rCode, 'transactions', txId), {
+          id: txId,
+          type: 'peer_transfer',
+          fromId: rUid,
+          fromName: payerName,
+          toId: liveReq.fromId,
+          toName: ownerName,
+          amount,
+          note: `Rent: ${propName}`.slice(0, 100),
+          createdBy: rUid,
+          createdAt: serverTimestamp(),
+        });
+        const ntfId = createSafeId('ntf');
+        tx.set(
+          doc(db, 'rooms', rCode, 'notifications', ntfId),
+          buildNotificationDoc({
+            id: ntfId,
+            category: 'transfer',
+            title: 'Rent Paid',
+            message: `${payerName} paid ${formatMoneySimple(curr, amount)} rent to ${ownerName} for ${propName}.`,
+            amount,
+            highlight: true,
+            createdBy: rUid,
+          })
+        );
+      });
+    }, 'payRentRequest');
+
+    if (shortfallInfo) {
+      return { ok: false, ...(shortfallInfo as { shortfall: number; amountOwed: number }) };
+    }
+    return { ok };
+  }
+
+  public async declineRentRequest(requestId: string): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const reqRef = doc(db, 'rooms', code, 'rentRequests', requestId);
+      const snap = await getDoc(reqRef);
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (data.status !== 'pending') return;
+      if (data.toId !== uid) {
+        throw new GameRuleError('Only the requested payer can decline this rent request.');
+      }
+      await updateDoc(reqRef, {
+        status: 'declined',
+        updatedAt: serverTimestamp(),
+      });
+    }, 'declineRentRequest');
+  }
+
+  public async cancelRentRequest(requestId: string): Promise<boolean> {
+    return this.runRoomAction(async (code, uid) => {
+      const reqRef = doc(db, 'rooms', code, 'rentRequests', requestId);
+      const snap = await getDoc(reqRef);
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (data.status !== 'pending') return;
+      const roomState = store.getState().room;
+      const isBanker = roomState.ownerUid ? roomState.ownerUid === uid : roomState.bankerId === uid;
+      if (data.fromId !== uid && !isBanker) {
+        throw new GameRuleError('Only the sender or Banker can cancel this rent request.');
+      }
+      await updateDoc(reqRef, {
+        status: 'cancelled',
+        updatedAt: serverTimestamp(),
+      });
+    }, 'cancelRentRequest');
   }
 }
 

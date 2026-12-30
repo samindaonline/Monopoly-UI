@@ -7,6 +7,8 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 40 },
         "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "currencyCode": { "type": "string", "minLength": 1, "maxLength": 8, "description": "Optional ISO or custom currency code (e.g., USD, GBP, LKR)." },
+        "themeName": { "type": "string", "minLength": 1, "maxLength": 48, "description": "Active imported or default board theme name." },
         "startingCash": { "type": "number" },
         "passGoAmount": { "type": "number" },
         "jailBailFine": { "type": "number" },
@@ -205,13 +207,38 @@
         "turnSeq": { "type": "number" },
         "turnPhase": { "type": "string", "enum": ["awaiting_roll", "awaiting_card", "awaiting_purchase_decision", "auction_active", "ready_to_end"] },
         "consecutiveDoubles": { "type": "number", "description": "Count of consecutive doubles rolled during the current player turn (0-3)." },
+        "doublesCount": { "type": "number", "description": "Synchronized count of consecutive doubles rolled in the current turn (0-3)." },
+        "lastRollWasDouble": { "type": "boolean", "description": "Whether the current player's latest roll was doubles (controls extra roll after actions)." },
         "lastRoll": { "type": "object" },
         "activeCard": { "type": "object" },
+        "pendingCard": { "type": "object", "description": "Persistent drawn action card retained until executed and cleared." },
+        "pendingLandingAction": { "type": "object", "description": "Pending rent or Bank tax action triggered by landing on a space." },
         "activeAuction": { "type": "object" },
         "activityLog": { "type": "array", "description": "Recent board activity entries (max 25)." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "currentTurnPlayerId", "turnOrder", "turnSeq", "turnPhase", "activityLog", "updatedAt"]
+    },
+    "RentRequest": {
+      "title": "RentRequest",
+      "description": "Peer-to-peer rent payment request linked to an owned, unmortgaged Title Deed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "toId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "spaceIndex": { "type": "number" },
+        "propertyName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "colorHex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "paid", "declined", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromId", "fromName", "toId", "toName", "spaceIndex", "propertyName", "amount", "note", "status", "createdAt", "updatedAt"]
     },
     "BoardSpaceOverride": {
       "title": "BoardSpaceOverride",
@@ -221,6 +248,8 @@
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "index": { "type": "number" },
         "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "colorHex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Optional custom hex color override for imported board themes." },
+        "taxAmount": { "type": "number", "description": "Optional custom tax amount for tax tiles (0-10000000)." },
         "purchasePrice": { "type": "number" },
         "mortgageValue": { "type": "number" },
         "baseRent": { "type": "number" },

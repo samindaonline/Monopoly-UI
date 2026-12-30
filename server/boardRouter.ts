@@ -50,6 +50,7 @@ interface ServerRoomTurnTracker {
   turnSeq: number;
   turnPhase: TurnPhase;
   consecutiveDoubles: number;
+  lastRollWasDouble: boolean;
   updatedAt: number;
 }
 
@@ -186,6 +187,7 @@ export function createBoardRouter() {
         turnSeq: seq,
         turnPhase: safePhase,
         consecutiveDoubles: 0,
+        lastRollWasDouble: false,
         updatedAt: Date.now(),
       });
     } else if (isBanker || validOrder.includes(uid)) {
@@ -266,6 +268,8 @@ export function createBoardRouter() {
       boardEnabled,
       playerName,
       consecutiveDoubles,
+      doublesCount,
+      lastRollWasDouble,
     } = req.body ?? {};
 
     if (!isValidRoomCode(roomCode)) {
@@ -293,6 +297,13 @@ export function createBoardRouter() {
       return;
     }
 
+    const incomingDoublesRaw =
+      typeof doublesCount === 'number' && Number.isFinite(doublesCount)
+        ? doublesCount
+        : Number(consecutiveDoubles ?? 0);
+    const incomingDoubles = Math.max(0, Math.min(2, Math.round(Number.isFinite(incomingDoublesRaw) ? incomingDoublesRaw : 0)));
+    const incomingLastWasDouble = Boolean(lastRollWasDouble);
+
     let tracker = roomTrackers.get(roomCode);
     if (!tracker) {
       if (!isValidUid(currentTurnPlayerId) || currentTurnPlayerId !== uid) {
@@ -306,7 +317,8 @@ export function createBoardRouter() {
         turnOrder: validOrder,
         turnSeq: seq,
         turnPhase: normalizeTurnPhase(turnPhase),
-        consecutiveDoubles: Math.max(0, Math.min(2, Math.round(Number(consecutiveDoubles) || 0))),
+        consecutiveDoubles: incomingDoubles,
+        lastRollWasDouble: incomingLastWasDouble || incomingDoubles >= 1,
         updatedAt: Date.now(),
       };
       roomTrackers.set(roomCode, tracker);
@@ -318,7 +330,20 @@ export function createBoardRouter() {
       tracker.currentTurnPlayerId = currentTurnPlayerId;
       tracker.turnPhase = normalizeTurnPhase(turnPhase);
       tracker.turnOrder = validOrder;
-      tracker.consecutiveDoubles = Math.max(0, Math.min(2, Math.round(Number(consecutiveDoubles) || 0)));
+      tracker.consecutiveDoubles = incomingDoubles;
+      tracker.lastRollWasDouble = incomingLastWasDouble || incomingDoubles >= 1;
+    }
+
+    // Reconcile doubles extra-roll phase when a card/purchase/rent/tax action returned Firestore to awaiting_roll
+    if (
+      seq === tracker.turnSeq &&
+      tracker.currentTurnPlayerId === uid &&
+      normalizeTurnPhase(turnPhase) === 'awaiting_roll' &&
+      (incomingLastWasDouble || incomingDoubles >= 1)
+    ) {
+      tracker.turnPhase = 'awaiting_roll';
+      tracker.consecutiveDoubles = Math.max(1, incomingDoubles);
+      tracker.lastRollWasDouble = true;
     }
 
     if (tracker.currentTurnPlayerId !== uid) {
@@ -378,11 +403,14 @@ export function createBoardRouter() {
       }
     }
 
-    const prevDoubles = Number.isFinite(Number(consecutiveDoubles))
-      ? Math.max(0, Math.min(2, Math.round(Number(consecutiveDoubles))))
-      : tracker.consecutiveDoubles;
+    const prevDoubles = Number.isFinite(Number(doublesCount))
+      ? Math.max(0, Math.min(2, Math.round(Number(doublesCount))))
+      : Number.isFinite(Number(consecutiveDoubles))
+        ? Math.max(0, Math.min(2, Math.round(Number(consecutiveDoubles))))
+        : tracker.consecutiveDoubles;
 
     let nextConsecutiveDoubles = 0;
+    let nextLastRollWasDouble = false;
     let tripleDoublesJail = false;
     if (!wasInJail && isDoubles) {
       const candidate = prevDoubles + 1;
@@ -392,20 +420,23 @@ export function createBoardRouter() {
         passedGo = false;
         toPosition = 10;
         nextConsecutiveDoubles = 0;
+        nextLastRollWasDouble = false;
       } else {
         nextConsecutiveDoubles = candidate;
+        nextLastRollWasDouble = true;
       }
     }
 
     let nextPhase: TurnPhase = 'ready_to_end';
     if (!stayedInJail && !sentToJail && (landedSpace.type === 'chance' || landedSpace.type === 'community_chest')) {
       nextPhase = 'awaiting_card';
-    } else if (!wasInJail && !sentToJail && nextConsecutiveDoubles >= 1) {
+    } else if (!wasInJail && !sentToJail && nextLastRollWasDouble && nextConsecutiveDoubles >= 1 && nextConsecutiveDoubles < 3) {
       nextPhase = 'awaiting_roll';
     }
 
     tracker.turnPhase = nextPhase;
     tracker.consecutiveDoubles = nextConsecutiveDoubles;
+    tracker.lastRollWasDouble = !sentToJail && nextLastRollWasDouble;
     tracker.boardEnabled = true;
     tracker.turnOrder = validOrder;
     tracker.updatedAt = Date.now();
@@ -426,6 +457,8 @@ export function createBoardRouter() {
       serverNowMs: Date.now(),
       nextPhase,
       consecutiveDoubles: nextConsecutiveDoubles,
+      doublesCount: nextConsecutiveDoubles,
+      lastRollWasDouble: !sentToJail && nextLastRollWasDouble,
       tripleDoublesJail,
       roll: {
         rollId,
@@ -496,6 +529,7 @@ export function createBoardRouter() {
         turnSeq: seq,
         turnPhase: 'awaiting_card',
         consecutiveDoubles: 0,
+        lastRollWasDouble: false,
         updatedAt: Date.now(),
       };
       roomTrackers.set(roomCode, tracker);
@@ -565,6 +599,8 @@ export function createBoardRouter() {
       bankerId,
       ownerUid,
       isBankerOverride,
+      doublesCount,
+      lastRollWasDouble,
     } = req.body ?? {};
 
     if (!isValidRoomCode(roomCode)) {
@@ -599,6 +635,7 @@ export function createBoardRouter() {
         turnSeq: seq,
         turnPhase: 'ready_to_end',
         consecutiveDoubles: 0,
+        lastRollWasDouble: false,
         updatedAt: Date.now(),
       };
       roomTrackers.set(roomCode, tracker);
@@ -622,6 +659,32 @@ export function createBoardRouter() {
       return;
     }
 
+    const effDoublesCount =
+      typeof doublesCount === 'number' && Number.isFinite(doublesCount)
+        ? Math.max(0, Math.min(3, Math.round(doublesCount)))
+        : tracker.consecutiveDoubles;
+    const effLastWasDouble =
+      typeof lastRollWasDouble === 'boolean'
+        ? lastRollWasDouble
+        : tracker.lastRollWasDouble;
+
+    if (!isBankerOverride && effLastWasDouble && effDoublesCount >= 1 && effDoublesCount < 3) {
+      tracker.turnPhase = 'awaiting_roll';
+      tracker.consecutiveDoubles = effDoublesCount;
+      tracker.lastRollWasDouble = true;
+      tracker.updatedAt = Date.now();
+      res.json({
+        ok: true,
+        nextTurnPlayerId: tracker.currentTurnPlayerId,
+        nextTurnSeq: seq,
+        nextPhase: 'awaiting_roll',
+        doublesCount: effDoublesCount,
+        lastRollWasDouble: true,
+        serverNowMs: Date.now(),
+      });
+      return;
+    }
+
     const currentIdx = validOrder.indexOf(tracker.currentTurnPlayerId);
     const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % validOrder.length : 0;
     const nextTurnPlayerId = validOrder[nextIdx];
@@ -632,6 +695,7 @@ export function createBoardRouter() {
     tracker.turnSeq = nextTurnSeq;
     tracker.turnPhase = 'awaiting_roll';
     tracker.consecutiveDoubles = 0;
+    tracker.lastRollWasDouble = false;
     tracker.updatedAt = Date.now();
 
     res.json({
@@ -639,6 +703,8 @@ export function createBoardRouter() {
       nextTurnPlayerId,
       nextTurnSeq,
       nextPhase: 'awaiting_roll',
+      doublesCount: 0,
+      lastRollWasDouble: false,
       serverNowMs: Date.now(),
     });
   });

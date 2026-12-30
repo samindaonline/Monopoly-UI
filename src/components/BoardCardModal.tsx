@@ -115,6 +115,7 @@ interface DrawnCardModalProps {
   drawnCard: DrawnCardState | null;
   canDismiss: boolean;
   onDismiss: () => Promise<void>;
+  onMinimize?: () => void;
   dismissing?: boolean;
   passGoAmount?: number;
 }
@@ -123,6 +124,7 @@ export function DrawnCardModal({
   drawnCard,
   canDismiss,
   onDismiss,
+  onMinimize,
   dismissing = false,
   passGoAmount = 2000,
 }: DrawnCardModalProps) {
@@ -183,9 +185,26 @@ export function DrawnCardModal({
                   </p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-black/15 text-[11px] font-bold uppercase tracking-wide">
-                {meta.shortLabel}
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 rounded-lg bg-black/15 text-[11px] font-bold uppercase tracking-wide">
+                  {meta.shortLabel}
+                </span>
+                {onMinimize && (
+                  <button
+                    type="button"
+                    onClick={onMinimize}
+                    className={`min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg transition-colors ${
+                      isChance
+                        ? 'hover:bg-black/10 text-slate-950'
+                        : 'hover:bg-white/15 text-white'
+                    }`}
+                    aria-label="Minimize card (keep pending)"
+                    title="Minimize — reopen from the Board anytime"
+                  >
+                    <X size={18} />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="p-5 sm:p-6 space-y-4 text-center overflow-y-auto">

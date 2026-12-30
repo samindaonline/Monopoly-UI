@@ -29,6 +29,8 @@ import {
   getBankBuildingSupply,
   getColorGroupSpaces,
   getCurrentDeedRent,
+  getDeedColorHex,
+  getDeedHeaderText,
   getUnmortgageCost,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
@@ -415,8 +417,8 @@ export function DeedCardModal({
     }
   };
 
-  const headerAccentHex = groupMeta ? groupMeta.hex : '#1e293b';
-  const headerAccentText = groupMeta ? groupMeta.headerText : '#ffffff';
+  const headerAccentHex = deed ? getDeedColorHex(deed) : groupMeta ? groupMeta.hex : '#1e293b';
+  const headerAccentText = deed ? getDeedHeaderText(deed) : groupMeta ? groupMeta.headerText : '#ffffff';
 
   const sellBuildingBankPayout = deed
     ? !deed.hasHotel
@@ -1616,7 +1618,7 @@ export function DeedCardModal({
                             <span
                               className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
                               style={{
-                                backgroundColor: COLOR_GROUP_META[item.deed.colorGroup].hex,
+                                backgroundColor: getDeedColorHex(item.deed),
                               }}
                             />
                           ),

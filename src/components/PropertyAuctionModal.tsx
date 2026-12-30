@@ -12,6 +12,8 @@ import {
   COLOR_GROUP_META,
   MONOPOLY_GLOBAL_SPACES,
   getColorGroupSpaces,
+  getDeedColorHex,
+  getDeedHeaderText,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
@@ -405,8 +407,8 @@ export function PropertyAuctionModal() {
               {/* Property Group Header */}
               <div
                 style={{
-                  backgroundColor: COLOR_GROUP_META[landedDeed.colorGroup].hex,
-                  color: COLOR_GROUP_META[landedDeed.colorGroup].headerText,
+                  backgroundColor: getDeedColorHex(landedDeed),
+                  color: getDeedHeaderText(landedDeed),
                 }}
                 className="px-5 py-4 flex items-center justify-between gap-3 shrink-0"
               >
@@ -584,10 +586,10 @@ export function PropertyAuctionModal() {
               <div
                 style={{
                   backgroundColor: auctionDeed
-                    ? COLOR_GROUP_META[auctionDeed.colorGroup].hex
+                    ? getDeedColorHex(auctionDeed)
                     : '#0F766E',
                   color: auctionDeed
-                    ? COLOR_GROUP_META[auctionDeed.colorGroup].headerText
+                    ? getDeedHeaderText(auctionDeed)
                     : '#FFFFFF',
                 }}
                 className="px-5 py-4 flex items-center justify-between gap-3 shrink-0"

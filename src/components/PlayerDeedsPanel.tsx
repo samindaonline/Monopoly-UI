@@ -23,6 +23,8 @@ import {
   doesOwnerHoldFullColorGroup,
   getColorGroupSpaces,
   getCurrentDeedRent,
+  getDeedColorHex,
+  getDeedHeaderText,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
@@ -855,8 +857,8 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                           type="button"
                           onClick={() => setInspectSpaceIndex(space.index)}
                           style={{
-                            backgroundColor: groupMeta.hex,
-                            color: groupMeta.headerText,
+                            backgroundColor: getDeedColorHex(deed),
+                            color: getDeedHeaderText(deed),
                           }}
                           className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80 cursor-pointer ${
                             isMortgaged ? 'opacity-75' : ''
@@ -893,7 +895,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                                 return (
                                   <span
                                     key={idx}
-                                    style={filled ? { backgroundColor: groupMeta.hex } : undefined}
+                                    style={filled ? { backgroundColor: getDeedColorHex(deed) } : undefined}
                                     className={`w-2 h-2 rounded-full ${
                                       filled
                                         ? 'ring-1 ring-black/10 dark:ring-white/20'
