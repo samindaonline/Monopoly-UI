@@ -172,6 +172,7 @@ export interface RoomSettings {
   themeName?: string;
   boardName?: string;
   edition?: string;
+  newspaperName?: string;
   boardAccentColor?: string;
   boardSurfaceColor?: string;
   startingCash: number;
@@ -315,6 +316,8 @@ export interface PropertyDeedData {
   propertyName: string;
   colorGroup: PropertyColorGroup;
   colorHex?: string;
+  groupName?: string;
+  icon?: string;
   purchasePrice: number;
   mortgageValue: number;
   baseRent: number;
@@ -350,6 +353,8 @@ export interface BoardSpaceConfig {
 
 export interface BoardSpaceOverride {
   name?: string;
+  groupName?: string;
+  icon?: string;
   colorHex?: string;
   taxAmount?: number;
   purchasePrice?: number;

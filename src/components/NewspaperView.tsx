@@ -333,14 +333,17 @@ export function NewspaperView() {
 
   const renderRankingsSection = () => (
     <section aria-label="Market wealth rankings">
-      <div className="border-b-2 border-[#1C1917] dark:border-stone-300 pb-1.5 mb-3 flex items-baseline justify-between gap-2">
+      <div className="border-b-2 border-[#1C1917] dark:border-stone-300 pb-1.5 mb-2 flex items-baseline justify-between gap-2">
         <h3 className="font-editorial-display text-lg font-bold tracking-tight">
           Market Wealth Rankings
         </h3>
         <span className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-          Net Worth
+          Total Wealth
         </span>
       </div>
+      <p className="text-[10.5px] leading-snug text-[#57534E] dark:text-stone-400 mb-3 font-editorial-serif italic">
+        Total Wealth = Cash + Property Equity + Building Value − Active Debt
+      </p>
 
       {edition.wealthRankings.length === 0 ? (
         <p className="text-sm font-editorial-serif italic text-[#57534E] dark:text-stone-400">
@@ -386,8 +389,6 @@ export function NewspaperView() {
               </div>
 
               <div className="mt-1 pl-6 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#57534E] dark:text-stone-400 font-mono tabular-nums">
-                <span>Cash {formatMoney(standing.cash, edition.currency)}</span>
-                <span aria-hidden="true">·</span>
                 <span>
                   {standing.deedsCount} {standing.deedsCount === 1 ? 'deed' : 'deeds'}
                 </span>
@@ -397,6 +398,18 @@ export function NewspaperView() {
                     <span>
                       {standing.housesCount}H / {standing.hotelsCount} HTL
                     </span>
+                  </>
+                )}
+                {standing.propertyEquity > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Eq {formatMoney(standing.propertyEquity, edition.currency)}</span>
+                  </>
+                )}
+                {standing.buildingValue > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Bldg {formatMoney(standing.buildingValue, edition.currency)}</span>
                   </>
                 )}
                 {standing.activeDebt > 0 && (
@@ -581,7 +594,7 @@ export function NewspaperView() {
               decoding="async"
             />
             <h2 className="font-editorial-display text-2xl sm:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight leading-none text-[#1C1917] dark:text-[#F5F2EB] text-left sm:text-center">
-              The Mono Chronicle
+              {edition.newspaperName}
             </h2>
           </div>
           <p className="font-editorial-serif italic text-xs sm:text-sm text-[#57534E] dark:text-stone-400 mt-2.5">
@@ -982,7 +995,7 @@ export function NewspaperView() {
       {/* Quiet Editorial Colophon Footer */}
       <footer className="px-4 sm:px-7 lg:px-9 py-3 border-t border-[#D6CEBE] dark:border-stone-800 bg-[#F7F4EE] dark:bg-[#1C1A17] flex flex-wrap items-center justify-between gap-2 text-xs text-[#57534E] dark:text-stone-400">
         <span>
-          The Mono Chronicle · Monivo{' '}
+          {edition.newspaperName} · Monivo{' '}
           <span className="font-semibold text-[#009E60]">by Lazarus</span>
         </span>
         <span className="font-mono tabular-nums">

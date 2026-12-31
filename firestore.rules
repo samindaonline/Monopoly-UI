@@ -53,13 +53,14 @@ service cloud.firestore {
     function isValidRoomSettings(s) {
       return s is map
         && s.keys().hasAll(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
-        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'boardName', 'edition', 'boardAccentColor', 'boardSurfaceColor', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
+        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'boardName', 'edition', 'newspaperName', 'boardAccentColor', 'boardSurfaceColor', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
         && s.name is string && s.name.size() >= 1 && s.name.size() <= 40
         && s.currencySymbol is string && s.currencySymbol.size() >= 1 && s.currencySymbol.size() <= 4
         && (!('currencyCode' in s) || (s.currencyCode is string && s.currencyCode.size() >= 1 && s.currencyCode.size() <= 8))
         && (!('themeName' in s) || (s.themeName is string && s.themeName.size() >= 1 && s.themeName.size() <= 48))
         && (!('boardName' in s) || (s.boardName is string && s.boardName.size() >= 1 && s.boardName.size() <= 32))
         && (!('edition' in s) || (s.edition is string && s.edition.size() >= 1 && s.edition.size() <= 36))
+        && (!('newspaperName' in s) || (s.newspaperName is string && s.newspaperName.size() >= 1 && s.newspaperName.size() <= 48))
         && (!('boardAccentColor' in s) || (s.boardAccentColor is string && s.boardAccentColor.size() == 7 && s.boardAccentColor.matches('^#[0-9A-Fa-f]{6}$')))
         && (!('boardSurfaceColor' in s) || (s.boardSurfaceColor is string && s.boardSurfaceColor.size() == 7 && s.boardSurfaceColor.matches('^#[0-9A-Fa-f]{6}$')))
         && s.startingCash is number && s.startingCash >= 0 && s.startingCash <= 1000000
@@ -412,11 +413,13 @@ service cloud.firestore {
 
     function isValidBoardSpaceOverride(data, spaceId) {
       return data.keys().hasAll(['id', 'index', 'name', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownershipStatus', 'configStatus', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'index', 'name', 'colorHex', 'taxAmount', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownerId', 'ownerName', 'ownershipStatus', 'mortgageRoundsRemaining', 'mortgagedAtRound', 'houses', 'hasHotel', 'configStatus', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'index', 'name', 'groupName', 'icon', 'colorHex', 'taxAmount', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownerId', 'ownerName', 'ownershipStatus', 'mortgageRoundsRemaining', 'mortgagedAtRound', 'houses', 'hasHotel', 'configStatus', 'updatedAt'])
         && data.id == spaceId
         && isValidId(data.id) && data.id.size() <= 64
         && data.index is number && data.index >= 0 && data.index <= 39
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 40))
+        && (!('icon' in data) || (data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 32 && data.icon.matches('^[a-z0-9_]+$')))
         && (!('colorHex' in data) || (data.colorHex is string && data.colorHex.size() == 7 && data.colorHex.matches('^#[0-9A-Fa-f]{6}$')))
         && (!('taxAmount' in data) || (data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 10000000))
         && data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 10000000

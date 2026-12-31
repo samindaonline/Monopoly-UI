@@ -5,6 +5,7 @@ import { ActionErrorToast } from './components/ActionErrorToast';
 import { AppShell } from './components/AppShell';
 import { LobbyView } from './components/LobbyView';
 import { MonivoLogoMark, MonivoWordmark } from './components/MonivoBrand';
+import { MonivoLoadingScreen } from './components/MonivoLoadingScreen';
 import { MoneyTabView } from './components/MoneyTabView';
 import {
   NotificationSidebar,
@@ -59,11 +60,13 @@ export default function App() {
   const dispatch = useAppDispatch();
   const roomCode = useAppSelector((s) => s.room.code);
   const ownerUid = useAppSelector((s) => s.room.ownerUid);
+  const newspaperName = useAppSelector((s) => s.room.settings?.newspaperName);
   const boardEnabled = useAppSelector((s) => s.room.boardEnabled);
   const diceEnabled = useAppSelector((s) => s.room.diceEnabled);
   const loansEnabled = useAppSelector((s) => s.room.loansEnabled);
   const players = useAppSelector((s) => s.room.players);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
+  const connectionStatus = useAppSelector((s) => s.room.connectionStatus);
   const playersCount = players.length;
   const activeView = useAppSelector((s) => s.ui.activeView);
   const actionBannerError = useAppSelector((s) => s.ui.actionBannerError);
@@ -183,25 +186,10 @@ export default function App() {
   if (!authReady || restoring) {
     return (
       <MotionConfig reducedMotion="user">
-        <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.92 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-col items-center"
-          >
-            <MonivoLogoMark size="lg" className="mb-3 shadow-sm" />
-            <p className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-              {restoring ? (
-                'Connecting to your table...'
-              ) : (
-                <>
-                  Loading Monivo <span className="text-[#009E60]">by Lazarus</span>...
-                </>
-              )}
-            </p>
-          </motion.div>
-        </div>
+        <MonivoLoadingScreen
+          variant="fullscreen"
+          statusText={restoring ? 'Connecting to your table...' : 'Connecting to Monivo...'}
+        />
       </MotionConfig>
     );
   }
@@ -307,19 +295,54 @@ export default function App() {
     }
   };
 
+  const getViewLoadingText = () => {
+    switch (activeView) {
+      case 'board':
+        return 'Preparing the board...';
+      case 'bank':
+        return 'Opening Bank desk...';
+      case 'newspaper':
+        return `Preparing ${newspaperName?.trim() || 'The Mono Chronicle'}...`;
+      case 'loans':
+        return 'Loading credit desk...';
+      case 'agreements':
+        return 'Loading player agreements...';
+      case 'economy':
+        return 'Calculating market pulse...';
+      case 'history':
+        return 'Loading ledger history...';
+      case 'settings':
+        return 'Loading table settings...';
+      default:
+        return 'Connecting to Monivo...';
+    }
+  };
+
   return (
     <MotionConfig reducedMotion="user">
       <AnimatePresence mode="wait">
         {!roomCode || playersCount === 0 ? (
-          <motion.div
-            key="lobby"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-          >
-            <LobbyView user={user} />
-          </motion.div>
+          connectionStatus === 'connecting' ? (
+            <motion.div
+              key="room-connecting"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+            >
+              <MonivoLoadingScreen variant="fullscreen" statusText="Loading room..." />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="lobby"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+            >
+              <LobbyView user={user} />
+            </motion.div>
+          )
         ) : (
           <motion.div
             key="table"
@@ -339,9 +362,10 @@ export default function App() {
                 >
                   <Suspense
                     fallback={
-                      <div className="min-h-[40vh] flex items-center justify-center p-6">
-                        <div className="w-6 h-6 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-[#009E60] animate-spin" />
-                      </div>
+                      <MonivoLoadingScreen
+                        variant="contained"
+                        statusText={getViewLoadingText()}
+                      />
                     }
                   >
                     {renderView()}

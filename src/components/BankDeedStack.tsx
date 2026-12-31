@@ -184,6 +184,7 @@ export function BankDeedStack() {
         COLOR_GROUP_META[deed.colorGroup].label.toLowerCase().includes(q) ||
         groupHeading.includes(q) ||
         deed.colorGroup.toLowerCase().includes(q) ||
+        (deed.groupName || '').toLowerCase().includes(q) ||
         (space.subtitle || '').toLowerCase().includes(q) ||
         (deed.ownerName || '').toLowerCase().includes(q)
       );
@@ -574,7 +575,7 @@ export function BankDeedStack() {
                       className="px-3 py-2 flex items-center justify-between gap-2"
                     >
                       <span className="text-[10px] font-bold uppercase tracking-wider truncate">
-                        {groupMeta.label}
+                        {deed.groupName || groupMeta.label}
                       </span>
                       <span className="font-mono text-[10px] font-bold opacity-85 shrink-0">
                         #{space.index}
@@ -584,14 +585,14 @@ export function BankDeedStack() {
                     <div className="p-3.5 space-y-2.5">
                       <div className="flex items-start gap-2.5">
                         <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 inline-flex items-center justify-center shrink-0">
-                          <BoardSpaceIllustration space={space} size={26} />
+                          <BoardSpaceIllustration space={space} size={26} iconOverride={deed.icon} />
                         </span>
                         <div className="min-w-0 flex-1">
                           <h3 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
                             {deed.propertyName}
                           </h3>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {space.subtitle || space.type}
+                            {deed.groupName || groupMeta.label}
                           </p>
                         </div>
                       </div>
@@ -789,7 +790,7 @@ export function BankDeedStack() {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-11 h-11 rounded-xl bg-white/95 inline-flex items-center justify-center shrink-0">
-                    <BoardSpaceIllustration space={sendEntry.space} size={30} />
+                    <BoardSpaceIllustration space={sendEntry.space} size={30} iconOverride={sendEntry.deed.icon} />
                   </span>
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider opacity-85">
@@ -1018,7 +1019,7 @@ export function BankDeedStack() {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-11 h-11 rounded-xl bg-white/95 inline-flex items-center justify-center shrink-0">
-                    <BoardSpaceIllustration space={activeManageEntry.space} size={30} />
+                    <BoardSpaceIllustration space={activeManageEntry.space} size={30} iconOverride={activeManageEntry.deed.icon} />
                   </span>
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider opacity-85 truncate">
@@ -1337,7 +1338,7 @@ export function BankDeedStack() {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-11 h-11 rounded-xl bg-white/95 inline-flex items-center justify-center shrink-0">
-                    <BoardSpaceIllustration space={auctionEntry.space} size={30} />
+                    <BoardSpaceIllustration space={auctionEntry.space} size={30} iconOverride={auctionEntry.deed.icon} />
                   </span>
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider opacity-85">

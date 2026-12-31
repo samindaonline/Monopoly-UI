@@ -1057,7 +1057,7 @@ export function MonopolyBoardView() {
 
                         {/* Corner Content */}
                         {isCorner ? (
-                          <BoardCornerArtwork space={space} />
+                          <BoardCornerArtwork space={space} iconOverride={override?.icon} />
                         ) : (
                           /* Standard Perimeter Tile Content: Color strip -> Name -> Icon -> Price/Owner */
                           <div
@@ -1082,6 +1082,7 @@ export function MonopolyBoardView() {
                             <BoardSpaceIllustration
                               space={space}
                               size={pos.side === 'left' || pos.side === 'right' ? 16 : 19}
+                              iconOverride={override?.icon}
                               darkAdaptive
                               className="shrink-0"
                             />
@@ -2245,14 +2246,14 @@ export function MonopolyBoardView() {
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="w-8 h-8 rounded-lg bg-white/95 inline-flex items-center justify-center shrink-0">
-                              <BoardSpaceIllustration space={space} size={22} />
+                              <BoardSpaceIllustration space={space} size={22} iconOverride={deed.icon} />
                             </span>
                             <div className="min-w-0">
                               <p className="font-display font-bold text-sm truncate">
                                 {deed.propertyName}
                               </p>
                               <p className="text-[10px] opacity-85">
-                                {groupMeta.label} · #{space.index}
+                                {deed.groupName || groupMeta.label} · #{space.index}
                               </p>
                             </div>
                           </div>

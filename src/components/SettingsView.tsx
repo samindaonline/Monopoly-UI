@@ -47,6 +47,7 @@ import {
   DEFAULT_BOARD_EDITION,
   DEFAULT_BOARD_NAME,
   DEFAULT_BOARD_SURFACE_COLOR,
+  DEFAULT_NEWSPAPER_NAME,
   DEFAULT_THEME_NAME,
   buildTemplateBoardSetupJson,
   downloadJsonFile,
@@ -240,6 +241,7 @@ export function SettingsView() {
   // Board Branding & Color Theme draft state (Banker only)
   const [draftBoardName, setDraftBoardName] = useState(DEFAULT_BOARD_NAME);
   const [draftEdition, setDraftEdition] = useState(DEFAULT_BOARD_EDITION);
+  const [draftNewspaperName, setDraftNewspaperName] = useState(DEFAULT_NEWSPAPER_NAME);
   const [draftAccentColor, setDraftAccentColor] = useState(DEFAULT_BOARD_ACCENT_COLOR);
   const [draftSurfaceColor, setDraftSurfaceColor] = useState(DEFAULT_BOARD_SURFACE_COLOR);
   const [savingBranding, setSavingBranding] = useState(false);
@@ -282,6 +284,9 @@ export function SettingsView() {
         room.settings?.themeName?.trim() ||
         DEFAULT_BOARD_EDITION
     );
+    setDraftNewspaperName(
+      room.settings?.newspaperName?.trim() || DEFAULT_NEWSPAPER_NAME
+    );
     setDraftAccentColor(
       room.settings?.boardAccentColor && /^#[0-9A-Fa-f]{6}$/.test(room.settings.boardAccentColor)
         ? room.settings.boardAccentColor.toUpperCase()
@@ -302,6 +307,7 @@ export function SettingsView() {
     room.settings?.unlimitedBank,
     room.settings?.boardName,
     room.settings?.edition,
+    room.settings?.newspaperName,
     room.settings?.themeName,
     room.settings?.boardAccentColor,
     room.settings?.boardSurfaceColor,
@@ -443,7 +449,9 @@ export function SettingsView() {
         return false;
       }
       if (!query) return true;
-      const groupLabel = deed ? COLOR_GROUP_META[deed.colorGroup].label.toLowerCase() : '';
+      const groupLabel = deed
+        ? `${deed.groupName || ''} ${COLOR_GROUP_META[deed.colorGroup].label}`.toLowerCase()
+        : '';
       return (
         displayName.toLowerCase().includes(query) ||
         (space.subtitle || '').toLowerCase().includes(query) ||
@@ -480,6 +488,7 @@ export function SettingsView() {
     if (savingBranding) return;
     const cleanName = draftBoardName.trim().slice(0, 32) || DEFAULT_BOARD_NAME;
     const cleanEdition = draftEdition.trim().slice(0, 36) || DEFAULT_BOARD_EDITION;
+    const cleanNewspaper = draftNewspaperName.trim().slice(0, 48) || DEFAULT_NEWSPAPER_NAME;
     const cleanAccent = /^#[0-9A-Fa-f]{6}$/.test(draftAccentColor)
       ? draftAccentColor.toUpperCase()
       : DEFAULT_BOARD_ACCENT_COLOR;
@@ -492,6 +501,7 @@ export function SettingsView() {
       const ok = await roomService.updateSettings({
         boardName: cleanName,
         edition: cleanEdition,
+        newspaperName: cleanNewspaper,
         themeName: cleanEdition,
         boardAccentColor: cleanAccent,
         boardSurfaceColor: cleanSurface,
@@ -1576,6 +1586,24 @@ export function SettingsView() {
                   </div>
                 </div>
 
+                <div>
+                  <label
+                    htmlFor="settings-newspaper-name"
+                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
+                  >
+                    Newspaper Masthead Name
+                  </label>
+                  <input
+                    id="settings-newspaper-name"
+                    type="text"
+                    maxLength={48}
+                    value={draftNewspaperName}
+                    onChange={(e) => setDraftNewspaperName(e.target.value)}
+                    placeholder={DEFAULT_NEWSPAPER_NAME}
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
                 {/* Preset Color Themes */}
                 <div className="space-y-2">
                   <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -1882,7 +1910,7 @@ export function SettingsView() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto scrollbar-thin-clean pr-1">
-                  {filteredConfigSpaces.map(({ space, deed, displayName, configStatus }) => {
+                  {filteredConfigSpaces.map(({ space, override, deed, displayName, configStatus }) => {
                     const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
                     const isConfigured = configStatus === 'configured';
                     const priceLabel = deed
@@ -1900,7 +1928,7 @@ export function SettingsView() {
                       >
                         <div className="relative shrink-0">
                           <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 inline-flex items-center justify-center">
-                            <BoardSpaceIllustration space={space} size={26} />
+                            <BoardSpaceIllustration space={space} size={26} iconOverride={override?.icon} />
                           </span>
                           {groupMeta && (
                             <span
@@ -1908,7 +1936,7 @@ export function SettingsView() {
                                 backgroundColor: deed ? getDeedColorHex(deed) : groupMeta.hex,
                               }}
                               className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900"
-                              title={groupMeta.label}
+                              title={deed?.groupName || groupMeta.label}
                             />
                           )}
                         </div>
@@ -1924,7 +1952,7 @@ export function SettingsView() {
                           </div>
                           <div className="flex items-center gap-2 mt-0.5">
                             <span className="text-[11px] font-num font-semibold text-slate-500 dark:text-slate-400 capitalize truncate">
-                              {deed ? `${groupMeta?.label} · ${priceLabel}` : priceLabel}
+                              {deed ? `${deed.groupName || groupMeta?.label} · ${priceLabel}` : priceLabel}
                             </span>
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
@@ -2083,6 +2111,14 @@ export function SettingsView() {
                     />
                   )}
                   <span className="truncate">{pendingImport.summary.edition}</span>
+                </p>
+              </div>
+              <div className="col-span-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Newspaper Name
+                </p>
+                <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {pendingImport.summary.newspaperName}
                 </p>
               </div>
               <div>

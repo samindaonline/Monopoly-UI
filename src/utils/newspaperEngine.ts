@@ -88,6 +88,7 @@ export interface NewspaperEdition {
   publishedAt: number;
   roomCode: string;
   roomName: string;
+  newspaperName: string;
   bankerName: string;
   currency: string;
   bankBalance: number;
@@ -1349,6 +1350,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
     publishedAt,
     roomCode,
     roomName: settings?.name || `Table ${roomCode}`,
+    newspaperName: settings?.newspaperName?.trim() || 'The Mono Chronicle',
     bankerName,
     currency,
     bankBalance,

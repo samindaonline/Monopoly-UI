@@ -419,7 +419,7 @@ export function PropertyAuctionModal() {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-11 h-11 rounded-xl bg-white/95 shadow-xs flex items-center justify-center shrink-0">
-                    <BoardSpaceIllustration space={landedSpace} size={30} />
+                    <BoardSpaceIllustration space={landedSpace} size={30} iconOverride={landedDeed.icon} />
                   </div>
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold uppercase tracking-widest opacity-85">
@@ -601,7 +601,7 @@ export function PropertyAuctionModal() {
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-11 h-11 rounded-xl bg-white/95 shadow-xs flex items-center justify-center shrink-0">
-                    <BoardSpaceIllustration space={auctionSpace} size={30} />
+                    <BoardSpaceIllustration space={auctionSpace} size={30} iconOverride={auctionDeed?.icon} />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest opacity-85">

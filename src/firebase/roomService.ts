@@ -1179,6 +1179,14 @@ class FirebaseRoomService {
           const rawHouses = Math.round(Number(data.houses ?? 0));
           overrides[idx] = {
             name: typeof data.name === 'string' ? data.name : undefined,
+            groupName:
+              typeof data.groupName === 'string' && data.groupName.trim()
+                ? data.groupName.trim().slice(0, 40)
+                : undefined,
+            icon:
+              typeof data.icon === 'string' && /^[a-z0-9_]{1,32}$/.test(data.icon.trim().toLowerCase())
+                ? data.icon.trim().toLowerCase()
+                : undefined,
             colorHex:
               typeof data.colorHex === 'string' && /^#[0-9A-Fa-f]{6}$/.test(data.colorHex)
                 ? data.colorHex
@@ -2797,6 +2805,11 @@ class FirebaseRoomService {
           0,
           36
         );
+        const resolvedNewspaperName = (
+          updates.newspaperName?.trim() ||
+          prev.newspaperName?.trim() ||
+          ''
+        ).slice(0, 48);
         const rawAccent = (updates.boardAccentColor ?? prev.boardAccentColor ?? '').trim();
         const resolvedAccentColor = /^#[0-9A-Fa-f]{6}$/.test(rawAccent)
           ? rawAccent.toUpperCase()
@@ -2812,6 +2825,7 @@ class FirebaseRoomService {
           ...(resolvedThemeName ? { themeName: resolvedThemeName } : {}),
           ...(resolvedBoardName ? { boardName: resolvedBoardName } : {}),
           ...(resolvedEdition ? { edition: resolvedEdition } : {}),
+          ...(resolvedNewspaperName ? { newspaperName: resolvedNewspaperName } : {}),
           ...(resolvedAccentColor ? { boardAccentColor: resolvedAccentColor } : {}),
           ...(resolvedSurfaceColor ? { boardSurfaceColor: resolvedSurfaceColor } : {}),
           startingCash:
@@ -7672,6 +7686,12 @@ class FirebaseRoomService {
         configStatus: params.configStatus,
         updatedAt: serverTimestamp(),
       };
+      if (existingOverride?.groupName && existingOverride.groupName.trim()) {
+        payload.groupName = existingOverride.groupName.trim().slice(0, 40);
+      }
+      if (existingOverride?.icon && /^[a-z0-9_]{1,32}$/.test(existingOverride.icon.trim().toLowerCase())) {
+        payload.icon = existingOverride.icon.trim().toLowerCase();
+      }
       if (existingOverride?.colorHex && /^#[0-9A-Fa-f]{6}$/.test(existingOverride.colorHex)) {
         payload.colorHex = existingOverride.colorHex;
       }
@@ -7894,6 +7914,11 @@ class FirebaseRoomService {
         id: baseSpace.id,
         index: baseSpace.index,
         name: resolved.propertyName.slice(0, 48),
+        ...(resolved.groupName ? { groupName: resolved.groupName.slice(0, 40) } : {}),
+        ...(resolved.icon ? { icon: resolved.icon.slice(0, 32) } : {}),
+        ...(resolved.colorHex && /^#[0-9A-Fa-f]{6}$/.test(resolved.colorHex)
+          ? { colorHex: resolved.colorHex }
+          : {}),
         purchasePrice: resolved.purchasePrice,
         mortgageValue: resolved.mortgageValue,
         baseRent: resolved.baseRent,
@@ -9497,6 +9522,7 @@ class FirebaseRoomService {
         themeName: (setup.meta.themeName?.trim() || setup.meta.edition?.trim() || 'Custom Board').slice(0, 48),
         boardName: (setup.meta.boardName?.trim() || 'MONOPOLY').slice(0, 32),
         edition: (setup.meta.edition?.trim() || setup.meta.themeName?.trim() || DEFAULT_THEME_NAME).slice(0, 36),
+        newspaperName: (setup.meta.newspaperName?.trim() || prevSettings.newspaperName?.trim() || 'The Mono Chronicle').slice(0, 48),
         ...(setup.meta.accentColor && /^#[0-9A-Fa-f]{6}$/.test(setup.meta.accentColor)
           ? { boardAccentColor: setup.meta.accentColor.toUpperCase() }
           : prevSettings.boardAccentColor
@@ -9576,6 +9602,12 @@ class FirebaseRoomService {
           updatedAt: serverTimestamp(),
         };
 
+        if (tile.groupName && tile.groupName.trim()) {
+          payload.groupName = tile.groupName.trim().slice(0, 40);
+        }
+        if (tile.icon && /^[a-z0-9_]{1,32}$/.test(tile.icon.trim().toLowerCase())) {
+          payload.icon = tile.icon.trim().toLowerCase();
+        }
         if (tile.colorGroup && /^#[0-9A-Fa-f]{6}$/.test(tile.colorGroup)) {
           payload.colorHex = tile.colorGroup.toUpperCase();
         }
@@ -9684,6 +9716,7 @@ class FirebaseRoomService {
         themeName: DEFAULT_THEME_NAME,
         boardName: 'MONOPOLY',
         edition: DEFAULT_THEME_NAME,
+        newspaperName: 'The Mono Chronicle',
         startingCash: prevSettings.startingCash,
         passGoAmount: prevSettings.passGoAmount,
         jailBailFine: getJailBailFine(prevSettings),

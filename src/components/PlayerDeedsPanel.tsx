@@ -266,6 +266,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
         COLOR_GROUP_META[deed.colorGroup].label.toLowerCase().includes(q) ||
         groupHeading.includes(q) ||
         deed.colorGroup.toLowerCase().includes(q) ||
+        (deed.groupName || '').toLowerCase().includes(q) ||
         (space.subtitle || '').toLowerCase().includes(q) ||
         (deed.ownerName || '').toLowerCase().includes(q)
       );
@@ -867,14 +868,14 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="w-8 h-8 rounded-lg bg-white/95 shadow-xs inline-flex items-center justify-center shrink-0">
-                              <BoardSpaceIllustration space={space} size={22} />
+                              <BoardSpaceIllustration space={space} size={22} iconOverride={deed.icon} />
                             </span>
                             <div className="min-w-0">
                               <p className="font-display font-bold text-sm truncate">
                                 {deed.propertyName}
                               </p>
                               <p className="text-[11px] opacity-85 truncate">
-                                {groupMeta.label} · Space #{space.index}
+                                {deed.groupName || groupMeta.label} · Space #{space.index}
                               </p>
                             </div>
                           </div>

@@ -13,6 +13,8 @@ import {
   LogOut,
   Menu,
   Newspaper,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings2,
   Share2,
   TrendingUp,
@@ -27,6 +29,7 @@ import {
   setActiveView,
   setAuctionModalMinimized,
   setDecisionModalMinimized,
+  toggleDesktopSidebar,
   toggleMobileSidebar,
   toggleNotificationSidebar,
 } from '../store/slices/uiSlice';
@@ -79,6 +82,58 @@ export function AppShell({ children }: AppShellProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [auctionClockMs, setAuctionClockMs] = useState(() => roomService.getSyncedNowMs());
+  const [isLgScreen, setIsLgScreen] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+  const [railTooltip, setRailTooltip] = useState<{
+    label: string;
+    detail?: string;
+    top: number;
+  } | null>(null);
+
+  // Track lg breakpoint so tablet (md) stays expanded while lg+ can collapse to icon rail
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      setIsLgScreen(e.matches);
+      if (!e.matches) setRailTooltip(null);
+    };
+    setIsLgScreen(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
+    if (!ui.desktopSidebarCollapsed) setRailTooltip(null);
+  }, [ui.desktopSidebarCollapsed]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        e.shiftKey ||
+        e.altKey ||
+        e.key.toLowerCase() !== 'b'
+      ) {
+        return;
+      }
+      if (!window.matchMedia('(min-width: 1024px)').matches) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      dispatch(toggleDesktopSidebar());
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [dispatch]);
 
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
   const isBanker = Boolean(currentPlayer?.isBanker);
@@ -269,162 +324,357 @@ export function AppShell({ children }: AppShellProps) {
     void roomService.leaveRoom();
   };
 
-  const renderSidebarContent = (isMobile = false) => (
-    <div className="flex flex-col h-full min-h-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800">
-      {/* Brand Header */}
-      <div className="h-13 px-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <MonivoLogoMark size="sm" />
-          <MonivoWordmark size="sm" layout="stacked" />
-        </div>
-        <button
-          type="button"
-          onClick={() => dispatch(toggleMobileSidebar(false))}
-          className="md:hidden min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          aria-label="Close navigation menu"
+  const showRailTooltip = (el: HTMLElement, label: string, detail?: string) => {
+    const rect = el.getBoundingClientRect();
+    setRailTooltip({ label, detail, top: rect.top + rect.height / 2 });
+  };
+
+  const renderSidebarContent = (isMobile = false) => {
+    const collapsed = !isMobile && isLgScreen && ui.desktopSidebarCollapsed;
+
+    return (
+      <div className="flex flex-col h-full min-h-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800">
+        {/* Brand Header */}
+        <div
+          className={`h-13 border-b border-slate-100 dark:border-slate-800 flex items-center shrink-0 ${
+            collapsed ? 'px-2 justify-center' : 'px-3.5 justify-between gap-2'
+          }`}
         >
-          <X size={18} />
-        </button>
-      </div>
-
-      {/* Minimal Room Code Strip */}
-      <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 truncate">
-            {room.settings?.name || 'Table'}
-          </span>
-          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-            {room.connectionStatus === 'connected' ? 'Live' : 'Syncing'}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-2 mt-0.5">
-          <span className="font-mono text-base lg:text-lg font-bold tracking-widest text-slate-900 dark:text-slate-100 tabular-nums">
-            {room.code}
-          </span>
-          <div className="flex items-center gap-1">
-            <motion.button
-              whileTap={{ scale: 0.94 }}
-              type="button"
-              onClick={handleCopyCode}
-              className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-              title="Copy room code"
-              aria-label="Copy room code"
-            >
-              {copiedCode ? (
-                <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
-              ) : (
-                <Copy size={14} />
-              )}
-            </motion.button>
-            <motion.button
-              whileTap={{ scale: 0.94 }}
-              type="button"
-              onClick={handleCopyInviteLink}
-              className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-              title="Copy invite link"
-              aria-label="Copy invite link"
-            >
-              {copiedLink ? (
-                <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
-              ) : (
-                <Share2 size={14} />
-              )}
-            </motion.button>
-          </div>
-        </div>
-      </div>
-
-      {/* Full-Height Scrollable Sidebar Menu Items */}
-      <nav
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 flex flex-col gap-1"
-        aria-label="Main navigation"
-      >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = ui.activeView === item.id;
-          return (
+          {collapsed ? (
             <button
-              key={item.id}
               type="button"
-              onClick={() => dispatch(setActiveView(item.id))}
-              className={`relative w-full shrink-0 min-h-[42px] px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 text-[13px] lg:text-sm font-semibold transition-colors whitespace-nowrap z-10 ${
-                active
-                  ? 'text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              onClick={() => {
+                setRailTooltip(null);
+                dispatch(toggleDesktopSidebar(false));
+              }}
+              onMouseEnter={(e) => showRailTooltip(e.currentTarget, 'Expand sidebar', 'Ctrl+B / ⌘B')}
+              onMouseLeave={() => setRailTooltip(null)}
+              onFocus={(e) => showRailTooltip(e.currentTarget, 'Expand sidebar', 'Ctrl+B / ⌘B')}
+              onBlur={() => setRailTooltip(null)}
+              className="group w-10 h-10 rounded-xl inline-flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Expand sidebar"
+              aria-keyshortcuts="Control+B Meta+B"
             >
-              {active && (
-                <motion.span
-                  layoutId={isMobile ? 'mobile-sidebar-pill' : 'desktop-sidebar-pill'}
-                  transition={{ type: 'spring', stiffness: 440, damping: 36 }}
-                  className={`absolute inset-0 rounded-xl -z-10 ${NAV_ACCENTS[item.id]}`}
-                />
-              )}
-              <span className="flex items-center gap-2.5 min-w-0">
-                <Icon size={17} className="shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </span>
-              {item.badgeCount ? (
-                <span
-                  className={`font-num text-xs font-bold ${
-                    active ? 'text-white/90' : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                >
-                  {item.badgeCount}
-                </span>
-              ) : null}
+              <MonivoLogoMark size="sm" />
             </button>
-          );
-        })}
-      </nav>
+          ) : (
+            <div className="flex items-center gap-2.5 min-w-0">
+              <MonivoLogoMark size="sm" />
+              <MonivoWordmark size="sm" layout="stacked" />
+            </div>
+          )}
+          {!isMobile && !collapsed && (
+            <button
+              type="button"
+              onClick={() => dispatch(toggleDesktopSidebar(true))}
+              className="hidden lg:inline-flex min-w-[34px] min-h-[34px] items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
+              title="Collapse sidebar to icons (Ctrl+B / ⌘B)"
+              aria-label="Collapse sidebar to icons"
+              aria-keyshortcuts="Control+B Meta+B"
+            >
+              <PanelLeftClose size={17} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => dispatch(toggleMobileSidebar(false))}
+            className="md:hidden min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close navigation menu"
+          >
+            <X size={18} />
+          </button>
+        </div>
 
-      {/* Current Seat & Leave Room Actions */}
-      <div className="px-2.5 py-2 border-t border-slate-100 dark:border-slate-800 space-y-1 shrink-0 pb-safe">
-        {currentPlayer && (
-          <div className="px-2 py-1 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <PlayerAvatar
-                name={currentPlayer.name}
-                color={currentPlayer.color}
-                photoUrl={currentPlayer.photoUrl}
-                size="sm"
-                isBanker={currentPlayer.isBanker}
-              />
-              <div className="min-w-0 leading-tight">
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
-                  {currentPlayer.isBanker ? 'Banker' : 'Player'}
-                </p>
-                <p className="text-xs lg:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {currentPlayer.name}
-                </p>
+        {/* Room Code Strip (expanded) or Expand Toggle (collapsed rail) */}
+        {collapsed ? (
+          <div className="px-2 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-center shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setRailTooltip(null);
+                dispatch(toggleDesktopSidebar(false));
+              }}
+              onMouseEnter={(e) =>
+                showRailTooltip(e.currentTarget, 'Expand sidebar', `${room.code || ''} · Ctrl+B`)
+              }
+              onMouseLeave={() => setRailTooltip(null)}
+              onFocus={(e) =>
+                showRailTooltip(e.currentTarget, 'Expand sidebar', `${room.code || ''} · Ctrl+B`)
+              }
+              onBlur={() => setRailTooltip(null)}
+              className="w-11 h-9 rounded-xl inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Expand sidebar"
+              aria-keyshortcuts="Control+B Meta+B"
+            >
+              <PanelLeftOpen size={18} />
+            </button>
+          </div>
+        ) : (
+          <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 truncate">
+                {room.settings?.name || 'Table'}
+              </span>
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                {room.connectionStatus === 'connected' ? 'Live' : 'Syncing'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 mt-0.5">
+              <span className="font-mono text-base lg:text-lg font-bold tracking-widest text-slate-900 dark:text-slate-100 tabular-nums">
+                {room.code}
+              </span>
+              <div className="flex items-center gap-1">
+                <motion.button
+                  whileTap={{ scale: 0.94 }}
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                  title="Copy room code"
+                  aria-label="Copy room code"
+                >
+                  {copiedCode ? (
+                    <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy size={14} />
+                  )}
+                </motion.button>
+                <motion.button
+                  whileTap={{ scale: 0.94 }}
+                  type="button"
+                  onClick={handleCopyInviteLink}
+                  className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                  title="Copy invite link"
+                  aria-label="Copy invite link"
+                >
+                  {copiedLink ? (
+                    <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Share2 size={14} />
+                  )}
+                </motion.button>
               </div>
             </div>
-            <span className="font-num text-xs lg:text-sm font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-              {formatMoney(currentPlayer.balance ?? 0, currency)}
-            </span>
           </div>
         )}
-        <button
-          type="button"
-          onClick={handleLeaveRoom}
-          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 text-xs lg:text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+
+        {/* Full-Height Scrollable Sidebar Menu Items */}
+        <nav
+          onScroll={() => {
+            if (collapsed) setRailTooltip(null);
+          }}
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain py-2.5 flex flex-col gap-1 ${
+            collapsed ? 'px-2 items-center' : 'px-2.5'
+          }`}
+          aria-label="Main navigation"
         >
-          <LogOut size={15} />
-          Leave Room
-        </button>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = ui.activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setRailTooltip(null);
+                  dispatch(setActiveView(item.id));
+                }}
+                onMouseEnter={
+                  collapsed
+                    ? (e) =>
+                        showRailTooltip(
+                          e.currentTarget,
+                          item.label,
+                          item.badgeCount ? `${item.badgeCount} pending` : undefined
+                        )
+                    : undefined
+                }
+                onMouseLeave={collapsed ? () => setRailTooltip(null) : undefined}
+                onFocus={
+                  collapsed
+                    ? (e) =>
+                        showRailTooltip(
+                          e.currentTarget,
+                          item.label,
+                          item.badgeCount ? `${item.badgeCount} pending` : undefined
+                        )
+                    : undefined
+                }
+                onBlur={collapsed ? () => setRailTooltip(null) : undefined}
+                aria-label={
+                  collapsed
+                    ? item.badgeCount
+                      ? `${item.label} (${item.badgeCount} pending)`
+                      : item.label
+                    : undefined
+                }
+                aria-current={active ? 'page' : undefined}
+                className={`relative shrink-0 rounded-xl flex items-center text-[13px] lg:text-sm font-semibold transition-colors whitespace-nowrap z-10 cursor-pointer ${
+                  collapsed
+                    ? 'w-11 h-11 justify-center'
+                    : 'w-full min-h-[42px] px-3 py-2 justify-between gap-2.5'
+                } ${
+                  active
+                    ? 'text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={isMobile ? 'mobile-sidebar-pill' : 'desktop-sidebar-pill'}
+                    transition={{ type: 'spring', stiffness: 440, damping: 36 }}
+                    className={`absolute inset-0 rounded-xl -z-10 ${NAV_ACCENTS[item.id]}`}
+                  />
+                )}
+                {collapsed ? (
+                  <>
+                    <Icon size={19} className="shrink-0" />
+                    {item.badgeCount ? (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-amber-500 text-white font-num text-[10px] font-bold inline-flex items-center justify-center ring-2 ring-white dark:ring-slate-900">
+                        {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                      </span>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon size={17} className="shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badgeCount ? (
+                      <span
+                        className={`font-num text-xs font-bold ${
+                          active ? 'text-white/90' : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {item.badgeCount}
+                      </span>
+                    ) : null}
+                  </>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Current Seat & Leave Room Actions */}
+        <div
+          className={`py-2 border-t border-slate-100 dark:border-slate-800 shrink-0 pb-safe ${
+            collapsed ? 'px-2 flex flex-col items-center gap-1.5' : 'px-2.5 space-y-1'
+          }`}
+        >
+          {currentPlayer &&
+            (collapsed ? (
+              <div
+                onMouseEnter={(e) =>
+                  showRailTooltip(
+                    e.currentTarget,
+                    currentPlayer.name,
+                    `${currentPlayer.isBanker ? 'Banker' : 'Player'} · ${formatMoney(
+                      currentPlayer.balance ?? 0,
+                      currency
+                    )}`
+                  )
+                }
+                onMouseLeave={() => setRailTooltip(null)}
+                className="p-1 rounded-xl flex items-center justify-center"
+                aria-label={`${currentPlayer.name}, ${currentPlayer.isBanker ? 'Banker' : 'Player'}, ${formatMoney(
+                  currentPlayer.balance ?? 0,
+                  currency
+                )}`}
+              >
+                <PlayerAvatar
+                  name={currentPlayer.name}
+                  color={currentPlayer.color}
+                  photoUrl={currentPlayer.photoUrl}
+                  size="sm"
+                  isBanker={currentPlayer.isBanker}
+                />
+              </div>
+            ) : (
+              <div className="px-2 py-1 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <PlayerAvatar
+                    name={currentPlayer.name}
+                    color={currentPlayer.color}
+                    photoUrl={currentPlayer.photoUrl}
+                    size="sm"
+                    isBanker={currentPlayer.isBanker}
+                  />
+                  <div className="min-w-0 leading-tight">
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
+                      {currentPlayer.isBanker ? 'Banker' : 'Player'}
+                    </p>
+                    <p className="text-xs lg:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {currentPlayer.name}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-num text-xs lg:text-sm font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                  {formatMoney(currentPlayer.balance ?? 0, currency)}
+                </span>
+              </div>
+            ))}
+          <button
+            type="button"
+            onClick={() => {
+              setRailTooltip(null);
+              handleLeaveRoom();
+            }}
+            onMouseEnter={
+              collapsed ? (e) => showRailTooltip(e.currentTarget, 'Leave Room') : undefined
+            }
+            onMouseLeave={collapsed ? () => setRailTooltip(null) : undefined}
+            onFocus={
+              collapsed ? (e) => showRailTooltip(e.currentTarget, 'Leave Room') : undefined
+            }
+            onBlur={collapsed ? () => setRailTooltip(null) : undefined}
+            aria-label="Leave Room"
+            className={`rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 text-xs lg:text-sm font-medium inline-flex items-center justify-center transition-colors cursor-pointer ${
+              collapsed ? 'w-11 h-10' : 'w-full min-h-[38px] px-3 py-1.5 gap-2'
+            }`}
+          >
+            <LogOut size={collapsed ? 17 : 15} />
+            {!collapsed && 'Leave Room'}
+          </button>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const activeTitle =
     navItems.find((item) => item.id === ui.activeView)?.label || 'Workspace';
 
   return (
-    <div className="min-h-dvh bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
-      {/* Tablet & Desktop Full-Height Fixed Sidebar (never scrolls with page) */}
-      <aside className="hidden md:flex md:flex-col md:fixed md:inset-y-0 md:left-0 md:w-56 lg:w-64 md:z-30 h-dvh max-h-dvh">
+    <div className="min-h-dvh bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex overflow-x-clip">
+      {/* Tablet & Desktop Full-Height Fixed Sidebar (collapses to icon rail on lg+) */}
+      <aside
+        className={`hidden md:flex md:flex-col md:fixed md:inset-y-0 md:left-0 md:w-56 md:z-30 h-dvh max-h-dvh overflow-hidden transition-[width] duration-[240ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+          ui.desktopSidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-64'
+        }`}
+      >
         {renderSidebarContent(false)}
       </aside>
+
+      {/* Floating tooltip for collapsed desktop icon rail (avoids overflow clipping) */}
+      <AnimatePresence>
+        {isLgScreen && ui.desktopSidebarCollapsed && railTooltip && (
+          <motion.div
+            initial={{ opacity: 0, x: -4 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -4 }}
+            transition={{ duration: 0.12 }}
+            style={{ top: railTooltip.top }}
+            className="hidden lg:flex fixed left-[80px] -translate-y-1/2 z-50 pointer-events-none flex-col rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-2.5 py-1.5 shadow-lg border border-slate-700/60 dark:border-slate-300/60 whitespace-nowrap"
+          >
+            <span className="text-xs font-semibold leading-tight">{railTooltip.label}</span>
+            {railTooltip.detail && (
+              <span className="text-[10px] font-medium text-slate-300 dark:text-slate-600 leading-tight mt-0.5">
+                {railTooltip.detail}
+              </span>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Mobile Animated Slide-Out Left Drawer */}
       <AnimatePresence>
@@ -453,7 +703,11 @@ export function AppShell({ children }: AppShellProps) {
       </AnimatePresence>
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-dvh md:pl-56 lg:pl-64">
+      <div
+        className={`flex-1 min-w-0 flex flex-col min-h-dvh md:pl-56 transition-[padding-left] duration-[240ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+          ui.desktopSidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'
+        }`}
+      >
         {/* Top Navigation Bar */}
         <header className="sticky top-0 z-30 h-12 md:h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">

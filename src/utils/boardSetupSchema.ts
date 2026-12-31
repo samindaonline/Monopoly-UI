@@ -26,10 +26,40 @@ import { getJailBailFine, getMortgageDefaultRounds } from './format';
 export const BOARD_SETUP_SCHEMA_VERSION = '1.0.0';
 export const DEFAULT_BOARD_NAME = 'MONOPOLY';
 export const DEFAULT_BOARD_EDITION = 'Global Edition';
+export const DEFAULT_NEWSPAPER_NAME = 'The Mono Chronicle';
 export const DEFAULT_THEME_NAME = 'Global Edition';
 export const DEFAULT_CURRENCY_CODE = 'LKR';
 export const DEFAULT_BOARD_ACCENT_COLOR = '#E11D48';
 export const DEFAULT_BOARD_SURFACE_COLOR = '#F8FAFC';
+
+export const VALID_TILE_ICONS = [
+  'city',
+  'building',
+  'landmark',
+  'beach',
+  'park',
+  'mountain',
+  'island',
+  'airport',
+  'railway',
+  'train',
+  'port',
+  'ship',
+  'electric',
+  'zap',
+  'water',
+  'droplet',
+  'utility',
+  'tax',
+  'chance',
+  'chest',
+  'go',
+  'jail',
+  'go_to_jail',
+  'free_parking',
+] as const;
+
+export type TileIconName = (typeof VALID_TILE_ICONS)[number];
 
 export interface BoardThemePreset {
   id: string;
@@ -75,6 +105,7 @@ export const VALID_BOARD_SETUP_TILE_TYPES: readonly BoardSetupTileType[] = [
 export interface BoardSetupMeta {
   boardName: string;
   edition: string;
+  newspaperName: string;
   themeName: string;
   currencySymbol: string;
   currencyCode: string;
@@ -88,6 +119,8 @@ export interface BoardSetupTile {
   index: number;
   type: BoardSetupTileType;
   name: string;
+  groupName?: string;
+  icon?: string;
   colorGroup?: string;
   price?: number;
   mortgageValue?: number;
@@ -123,6 +156,7 @@ export interface BoardSetupJson {
 export interface BoardSetupSummary {
   boardName: string;
   edition: string;
+  newspaperName: string;
   themeName: string;
   currencySymbol: string;
   currencyCode: string;
@@ -143,6 +177,7 @@ export type BoardSetupValidationResult =
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const TILE_ICON_RE = /^[a-z0-9_]{1,32}$/;
 const MAX_MONEY_VALUE = 10_000_000;
 const MAX_VALIDATION_ERRORS = 12;
 
@@ -211,6 +246,7 @@ export function exportBoardSetupJson(params: {
     settings.themeName?.trim() ||
     DEFAULT_BOARD_EDITION
   ).slice(0, 36);
+  const newspaperName = (settings.newspaperName?.trim() || DEFAULT_NEWSPAPER_NAME).slice(0, 48);
   const themeName = (settings.themeName?.trim() || edition || DEFAULT_THEME_NAME).slice(0, 48);
   const accentColor =
     settings.boardAccentColor && HEX_COLOR_RE.test(settings.boardAccentColor)
@@ -227,16 +263,21 @@ export function exportBoardSetupJson(params: {
     const schemaType = mapSpaceTypeToSchemaType(space.type);
     const deed = resolveSpaceDeed(space, ov);
     const name = (ov?.configStatus === 'configured' && ov.name?.trim()) || space.name;
+    const icon = ov?.icon?.trim() || space.icon || undefined;
 
     if (deed) {
       const hex =
         ov?.colorHex && HEX_COLOR_RE.test(ov.colorHex)
           ? ov.colorHex.toUpperCase()
           : COLOR_GROUP_META[deed.colorGroup].hex.toUpperCase();
+      const groupName =
+        ov?.groupName?.trim() || COLOR_GROUP_META[deed.colorGroup].label;
       return {
         index: space.index,
         type: schemaType,
         name,
+        groupName,
+        ...(icon ? { icon } : {}),
         colorGroup: hex,
         price: deed.purchasePrice,
         mortgageValue: deed.mortgageValue,
@@ -261,6 +302,7 @@ export function exportBoardSetupJson(params: {
         index: space.index,
         type: 'tax',
         name,
+        ...(icon ? { icon } : {}),
         taxAmount,
       };
     }
@@ -269,6 +311,7 @@ export function exportBoardSetupJson(params: {
       index: space.index,
       type: schemaType,
       name,
+      ...(icon ? { icon } : {}),
     };
   });
 
@@ -279,6 +322,7 @@ export function exportBoardSetupJson(params: {
     meta: {
       boardName,
       edition,
+      newspaperName,
       themeName,
       currencySymbol,
       currencyCode,
@@ -301,18 +345,36 @@ export function exportBoardSetupJson(params: {
   };
 }
 
+export interface BoardSetupTemplateJson extends BoardSetupJson {
+  _comments: {
+    note: string;
+    availableTileIcons: {
+      propertiesAndPlaces: string[];
+      transport: string[];
+      utilities: string[];
+      specialAndCorners: string[];
+      allSupported: string[];
+    };
+    iconFallback: string;
+    tileFields: Record<string, string>;
+    metaFields: Record<string, string>;
+    cardActionTypes: string[];
+  };
+}
+
 export function buildTemplateBoardSetupJson(params?: {
   currencySymbol?: string;
   currencyCode?: string;
-}): BoardSetupJson {
+}): BoardSetupTemplateJson {
   const currencySymbol = (params?.currencySymbol || '$').slice(0, 4);
   const currencyCode = (params?.currencyCode || 'USD').toUpperCase().slice(0, 8);
-  return exportBoardSetupJson({
+  const base = exportBoardSetupJson({
     settings: {
       name: DEFAULT_THEME_NAME,
       themeName: DEFAULT_THEME_NAME,
       boardName: DEFAULT_BOARD_NAME,
       edition: DEFAULT_BOARD_EDITION,
+      newspaperName: DEFAULT_NEWSPAPER_NAME,
       boardAccentColor: DEFAULT_BOARD_ACCENT_COLOR,
       boardSurfaceColor: DEFAULT_BOARD_SURFACE_COLOR,
       currencySymbol,
@@ -326,6 +388,36 @@ export function buildTemplateBoardSetupJson(params?: {
     spaceOverrides: {},
     customCards: [],
   });
+
+  return {
+    _comments: {
+      note: 'Standard JSON does not support // comments. These _comments notes are safe to keep and are automatically ignored when importing.',
+      availableTileIcons: {
+        propertiesAndPlaces: ['city', 'building', 'landmark', 'beach', 'park', 'mountain', 'island'],
+        transport: ['airport', 'railway', 'train', 'port', 'ship'],
+        utilities: ['electric', 'zap', 'water', 'droplet', 'utility'],
+        specialAndCorners: ['tax', 'chance', 'chest', 'go', 'jail', 'go_to_jail', 'free_parking'],
+        allSupported: [...VALID_TILE_ICONS],
+      },
+      iconFallback:
+        'Set optional "icon" on any tile using one of the names above. If omitted or unrecognized, the board automatically falls back to the default vector icon for that tile "type".',
+      tileFields: {
+        groupName: 'Optional 1–40 char category/region label shown on Title Deeds (e.g. "East Asia", "Beachfront", "Railways").',
+        icon: 'Optional built-in vector SVG icon name from availableTileIcons above (no emojis).',
+        colorGroup: 'Hex color (#RRGGBB) for property header bars.',
+        rent: 'Array of 6 numbers: [baseRent, 1House, 2Houses, 3Houses, 4Houses, hotel].',
+      },
+      metaFields: {
+        boardName: 'Main title shown in the center of the board (1–32 chars).',
+        edition: 'Edition subtitle shown below the board title (1–36 chars).',
+        newspaperName: 'Custom masthead name for the in-game newspaper (1–48 chars).',
+        accentColor: 'Hex color (#RRGGBB) for the board center accent bar.',
+        surfaceColor: 'Hex color (#RRGGBB) for the board center tint.',
+      },
+      cardActionTypes: [...VALID_CARD_ACTION_TYPES],
+    },
+    ...base,
+  };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -412,6 +504,21 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
 
   const edition = (rawEdition || rawThemeName || DEFAULT_BOARD_EDITION).slice(0, 36);
   const themeName = (rawThemeName || rawEdition || 'Custom Board').slice(0, 48);
+
+  const newspaperName =
+    typeof rawMeta.newspaperName === 'string' && rawMeta.newspaperName.trim()
+      ? rawMeta.newspaperName.trim().slice(0, 48)
+      : DEFAULT_NEWSPAPER_NAME;
+  if (
+    'newspaperName' in rawMeta &&
+    rawMeta.newspaperName !== undefined &&
+    rawMeta.newspaperName !== '' &&
+    (typeof rawMeta.newspaperName !== 'string' ||
+      !rawMeta.newspaperName.trim() ||
+      rawMeta.newspaperName.trim().length > 48)
+  ) {
+    pushErr('"meta.newspaperName" must be a 1–48 character string (e.g., "The Mono Chronicle").');
+  }
 
   let accentColor: string | undefined;
   if ('accentColor' in rawMeta && rawMeta.accentColor !== undefined && rawMeta.accentColor !== '') {
@@ -532,10 +639,35 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
       pushErr(`Property tile #${idx} ("${name}") requires a valid hex "colorGroup" (#RRGGBB).`);
     }
 
+    let groupName: string | undefined;
+    if ('groupName' in item && item.groupName !== undefined && item.groupName !== null && item.groupName !== '') {
+      if (typeof item.groupName !== 'string' || !item.groupName.trim() || item.groupName.trim().length > 40) {
+        pushErr(`Tile #${idx} ("${name}") "groupName" must be a 1–40 character string.`);
+      } else {
+        groupName = item.groupName.trim().slice(0, 40);
+      }
+    }
+
+    let icon: string | undefined;
+    if ('icon' in item && item.icon !== undefined && item.icon !== null && item.icon !== '') {
+      if (typeof item.icon !== 'string') {
+        pushErr(`Tile #${idx} ("${name}") "icon" must be a string icon name.`);
+      } else {
+        const normalizedIcon = item.icon.trim().toLowerCase().replace(/-/g, '_');
+        if (!TILE_ICON_RE.test(normalizedIcon)) {
+          pushErr(`Tile #${idx} ("${name}") has invalid "icon" (${String(item.icon)}).`);
+        } else {
+          icon = normalizedIcon;
+        }
+      }
+    }
+
     const tileOut: BoardSetupTile = {
       index: idx,
       type: typedType,
       name,
+      ...(groupName ? { groupName } : {}),
+      ...(icon ? { icon } : {}),
       ...(colorGroup ? { colorGroup } : {}),
     };
 
@@ -787,6 +919,7 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
     meta: {
       boardName,
       edition,
+      newspaperName,
       themeName,
       currencySymbol,
       currencyCode,
@@ -807,6 +940,7 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
     summary: {
       boardName,
       edition,
+      newspaperName,
       themeName,
       currencySymbol,
       currencyCode,

@@ -7,6 +7,23 @@ import { clearRoomState } from '../actions';
 export type RulesViewMode = 'si' | 'en' | 'both';
 
 const RULES_MODE_STORAGE_KEY = 'monovault_rules_lang_v1';
+const DESKTOP_SIDEBAR_STORAGE_KEY = 'monivo_desktop_sidebar_collapsed_v1';
+
+function getStoredDesktopSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(DESKTOP_SIDEBAR_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function setDesktopSidebarCollapsedPref(collapsed: boolean): void {
+  try {
+    localStorage.setItem(DESKTOP_SIDEBAR_STORAGE_KEY, collapsed ? 'true' : 'false');
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 function getStoredRulesMode(): RulesViewMode {
   try {
@@ -31,6 +48,7 @@ export interface UiSliceState {
   bankerTab: BankerTab;
   notificationSidebarOpen: boolean;
   mobileSidebarOpen: boolean;
+  desktopSidebarCollapsed: boolean;
   actionBannerError: string | null;
   decisionModalMinimized: boolean;
   auctionModalMinimized: boolean;
@@ -47,6 +65,7 @@ const initialState: UiSliceState = {
   bankerTab: 'banker',
   notificationSidebarOpen: false,
   mobileSidebarOpen: false,
+  desktopSidebarCollapsed: getStoredDesktopSidebarCollapsed(),
   actionBannerError: null,
   decisionModalMinimized: false,
   auctionModalMinimized: false,
@@ -80,6 +99,12 @@ const uiSlice = createSlice({
         state.notificationSidebarOpen = false;
       }
     },
+    toggleDesktopSidebar(state, action: PayloadAction<boolean | undefined>) {
+      const next =
+        action.payload !== undefined ? action.payload : !state.desktopSidebarCollapsed;
+      state.desktopSidebarCollapsed = next;
+      setDesktopSidebarCollapsedPref(next);
+    },
     setActionBannerError(state, action: PayloadAction<string | null>) {
       state.actionBannerError = action.payload;
     },
@@ -106,6 +131,7 @@ const uiSlice = createSlice({
   extraReducers: (builder) => {
     builder.addCase(clearRoomState, (state) => ({
       ...initialState,
+      desktopSidebarCollapsed: state.desktopSidebarCollapsed,
       soundEnabled: state.soundEnabled,
       theme: state.theme,
       rulesViewMode: state.rulesViewMode,
@@ -118,6 +144,7 @@ export const {
   setBankerTab,
   toggleNotificationSidebar,
   toggleMobileSidebar,
+  toggleDesktopSidebar,
   setActionBannerError,
   setDecisionModalMinimized,
   setAuctionModalMinimized,

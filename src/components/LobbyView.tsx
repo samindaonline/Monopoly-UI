@@ -1,12 +1,18 @@
 import { signOut, type User } from 'firebase/auth';
 import {
+  AlertCircle,
   ArrowRight,
+  ChevronDown,
   KeyRound,
+  Landmark,
   LogOut,
+  Plus,
+  ShieldCheck,
   SlidersHorizontal,
+  Users,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { auth } from '../firebase/client';
 import { roomService } from '../firebase/roomService';
 import { useAppDispatch, useAppSelector } from '../store';
@@ -15,6 +21,7 @@ import type { RoomSummary } from '../types/monopoly';
 import { ActionErrorToast } from './ActionErrorToast';
 import { ModernSelect } from './ModernSelect';
 import { MonivoLogoMark, MonivoWordmark } from './MonivoBrand';
+import { MonivoLoadingScreen } from './MonivoLoadingScreen';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface LobbyViewProps {
@@ -24,12 +31,16 @@ interface LobbyViewProps {
 export function LobbyView({ user }: LobbyViewProps) {
   const dispatch = useAppDispatch();
   const roomError = useAppSelector((s) => s.room.error);
+  const connectionStatus = useAppSelector((s) => s.room.connectionStatus);
 
   const defaultDisplayName = (user.displayName || user.email?.split('@')[0] || '').slice(0, 28);
+  const joinCodeInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [mode, setMode] = useState<'join' | 'create'>('create');
+  const [activeAction, setActiveAction] = useState<'create' | 'join' | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [inviteDetected, setInviteDetected] = useState(false);
 
   const [hostName, setHostName] = useState(defaultDisplayName);
   const [roomName, setRoomName] = useState('');
@@ -42,14 +53,17 @@ export function LobbyView({ user }: LobbyViewProps) {
   const [joinCode, setJoinCode] = useState('');
   const [playerName, setPlayerName] = useState(defaultDisplayName);
   const [roomPreview, setRoomPreview] = useState<RoomSummary | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [myRooms, setMyRooms] = useState<RoomSummary[]>([]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const codeParam = params.get('room');
     if (codeParam) {
-      setJoinCode(codeParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
-      setMode('join');
+      const cleaned = codeParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      setJoinCode(cleaned);
+      setInviteDetected(cleaned.length > 0);
+      window.setTimeout(() => joinCodeInputRef.current?.focus(), 120);
     }
   }, []);
 
@@ -84,9 +98,11 @@ export function LobbyView({ user }: LobbyViewProps) {
     const cleaned = joinCode.trim().toUpperCase();
     if (cleaned.length !== 6 || !user.emailVerified) {
       setRoomPreview(null);
+      setPreviewLoading(false);
       return;
     }
     let cancelled = false;
+    setPreviewLoading(true);
     roomService
       .previewRoom(cleaned)
       .then((data) => {
@@ -94,6 +110,9 @@ export function LobbyView({ user }: LobbyViewProps) {
       })
       .catch(() => {
         if (!cancelled) setRoomPreview(null);
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
       });
     return () => {
       cancelled = true;
@@ -105,7 +124,10 @@ export function LobbyView({ user }: LobbyViewProps) {
       try {
         const parsed = JSON.parse(error.message) as { error?: string };
         if (parsed?.error) {
-          if (parsed.error.includes('permission-denied') || parsed.error.includes('Missing or insufficient permissions')) {
+          if (
+            parsed.error.includes('permission-denied') ||
+            parsed.error.includes('Missing or insufficient permissions')
+          ) {
             return 'Permission denied while accessing this table. Check the room code and make sure your account is verified.';
           }
           return parsed.error;
@@ -118,30 +140,36 @@ export function LobbyView({ user }: LobbyViewProps) {
     return fallback;
   };
 
-  const activeError =
-    localError ||
-    roomError ||
-    (!user.emailVerified
-      ? 'Your Google email is not verified yet. Please verify your email before creating or joining tables.'
-      : null);
+  const verificationWarning = !user.emailVerified
+    ? 'Your Google email is not verified yet. Please verify your email before creating or joining tables.'
+    : null;
+
+  const toastError = roomError || verificationWarning;
 
   const handleOpenMyRoom = (code: string) => {
-    setLocalError(null);
+    setCreateError(null);
+    setJoinError(null);
     dispatch(setRoomError(null));
+    setActiveAction('join');
     try {
       roomService.subscribeToRoom(code);
     } catch (error) {
-      setLocalError(extractLobbyError(error, 'Could not open this table.'));
+      setActiveAction(null);
+      setJoinError(extractLobbyError(error, 'Could not open this table.'));
     }
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLocalError(null);
+    setCreateError(null);
     dispatch(setRoomError(null));
 
+    if (!user.emailVerified) {
+      setCreateError('Please verify your Google email before creating a room.');
+      return;
+    }
     if (!hostName.trim()) {
-      setLocalError('Enter your name to open a room as Banker.');
+      setCreateError('Enter your name to open a room as Banker.');
       return;
     }
 
@@ -154,6 +182,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         ? Math.max(0, Math.min(100000, Math.round(Number(passGoAmount))))
         : 2000;
 
+    setActiveAction('create');
     setSubmitting(true);
     try {
       await roomService.createRoom({
@@ -167,7 +196,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         },
       });
     } catch (error) {
-      setLocalError(extractLobbyError(error, 'Could not create room.'));
+      setCreateError(extractLobbyError(error, 'Could not create room.'));
     } finally {
       setSubmitting(false);
     }
@@ -175,19 +204,24 @@ export function LobbyView({ user }: LobbyViewProps) {
 
   const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLocalError(null);
+    setJoinError(null);
     dispatch(setRoomError(null));
 
+    if (!user.emailVerified) {
+      setJoinError('Please verify your Google email before joining a room.');
+      return;
+    }
     const code = joinCode.trim().toUpperCase();
     if (code.length !== 6) {
-      setLocalError('Enter the 6-character room code.');
+      setJoinError('Enter the full 6-character room code.');
       return;
     }
     if (!playerName.trim()) {
-      setLocalError('Enter your player name.');
+      setJoinError('Enter your player name.');
       return;
     }
 
+    setActiveAction('join');
     setSubmitting(true);
     try {
       await roomService.joinRoom({
@@ -195,7 +229,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         playerName: playerName.trim(),
       });
     } catch (error) {
-      setLocalError(extractLobbyError(error, 'Could not join room.'));
+      setJoinError(extractLobbyError(error, 'Could not join room.'));
     } finally {
       setSubmitting(false);
     }
@@ -206,33 +240,49 @@ export function LobbyView({ user }: LobbyViewProps) {
     await signOut(auth);
   };
 
+  const showRoomLoader = submitting || connectionStatus === 'connecting';
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      <header className="border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+      {showRoomLoader && (
+        <MonivoLoadingScreen
+          variant="fullscreen"
+          statusText={
+            activeAction === 'create'
+              ? 'Preparing the board...'
+              : 'Loading room...'
+          }
+        />
+      )}
+
+      {/* Clean Top Bar */}
+      <header className="sticky top-0 z-20 border-b border-slate-200/80 dark:border-slate-800/90 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
             <MonivoLogoMark size="md" />
             <MonivoWordmark size="md" />
           </div>
 
-          <div className="flex items-center gap-2 min-w-0">
-            <PlayerAvatar
-              name={user.displayName || user.email || 'Player'}
-              color="#059669"
-              photoUrl={
-                user.photoURL && user.photoURL.startsWith('https://')
-                  ? user.photoURL
-                  : undefined
-              }
-              size="sm"
-            />
-            <span className="hidden sm:inline text-xs font-medium text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
-              {user.displayName || user.email}
-            </span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="hidden sm:flex items-center gap-2 pr-1 min-w-0">
+              <PlayerAvatar
+                name={user.displayName || user.email || 'Player'}
+                color="#009E60"
+                photoUrl={
+                  user.photoURL && user.photoURL.startsWith('https://')
+                    ? user.photoURL
+                    : undefined
+                }
+                size="sm"
+              />
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[180px]">
+                {user.displayName || user.email}
+              </span>
+            </div>
             <button
               type="button"
               onClick={handleSignOut}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut size={14} />
               Sign out
@@ -241,124 +291,112 @@ export function LobbyView({ user }: LobbyViewProps) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8 sm:space-y-10">
+        {/* Prominent Brand Hero */}
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-          className="text-center"
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          className="text-center max-w-2xl mx-auto space-y-3"
         >
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
-            Monopoly Bank, Simplified
+          <div className="inline-flex items-center justify-center gap-3">
+            <MonivoLogoMark size="lg" className="shadow-sm rounded-2xl" />
+            <div className="text-left">
+              <span className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 leading-none block">
+                Monivo
+              </span>
+              <span className="text-xs sm:text-sm font-bold tracking-wide text-[#009E60] block mt-0.5">
+                by Lazarus
+              </span>
+            </div>
+          </div>
+
+          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 text-balance pt-1">
+            Your table, ready in seconds
           </h1>
-          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            Create a room as Banker or join with a 6-character code.
+          <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
+            Host a new banking table with live deeds and board sync, or join a friend&apos;s room using a 6-character code.
           </p>
-        </motion.div>
+        </motion.section>
 
-        {/* Smooth Sliding Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-2xl relative">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('create');
-              setLocalError(null);
-            }}
-            className={`relative min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap z-10 ${
-              mode === 'create'
-                ? 'text-white'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            {mode === 'create' && (
-              <motion.span
-                layoutId="lobby-mode-pill"
-                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                className="absolute inset-0 rounded-xl bg-emerald-600 shadow-sm -z-10"
-              />
-            )}
-            Create Room
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('join');
-              setLocalError(null);
-            }}
-            className={`relative min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap z-10 ${
-              mode === 'join'
-                ? 'text-white'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            {mode === 'join' && (
-              <motion.span
-                layoutId="lobby-mode-pill"
-                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                className="absolute inset-0 rounded-xl bg-blue-600 shadow-sm -z-10"
-              />
-            )}
-            Join Room
-          </button>
-        </div>
-
-        <motion.div
-          layout
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 overflow-hidden"
+        {/* Primary Dual Action Grid: Create Room & Join Room */}
+        <section
+          aria-label="Create or join a room"
+          className="grid grid-cols-1 md:grid-cols-2 gap-5 lg:gap-6 items-stretch"
         >
-          <AnimatePresence mode="wait">
-            {mode === 'create' ? (
-              <motion.form
-                key="create-form"
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 10 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                onSubmit={handleCreateRoom}
-                className="space-y-5"
-              >
-                <div>
-                  <label
-                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
-                    htmlFor="host-name"
-                  >
-                    Banker Name
-                  </label>
-                  <input
-                    id="host-name"
-                    type="text"
-                    value={hostName}
-                    onChange={(e) => setHostName(e.target.value)}
-                    placeholder="Your name"
-                    maxLength={28}
-                    className="w-full min-h-[46px] px-3.5 py-2.5 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-                    required
+          {/* Card 1: Create Room */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
+            className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col h-full"
+          >
+            <div className="px-5 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-slate-100 dark:border-slate-800/80 flex items-start gap-3.5">
+              <span className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/60 text-[#009E60] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+                <Landmark size={20} strokeWidth={2} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-slate-100 leading-tight">
+                  Create Room
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                  Open a new table as Banker and customize cash rules or board themes anytime.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleCreateRoom} className="p-5 sm:p-6 flex-1 flex flex-col gap-4">
+              <div>
+                <label
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                  htmlFor="host-name"
+                >
+                  Banker Name
+                </label>
+                <input
+                  id="host-name"
+                  type="text"
+                  value={hostName}
+                  onChange={(e) => {
+                    setHostName(e.target.value);
+                    if (createError) setCreateError(null);
+                  }}
+                  placeholder="Your name"
+                  maxLength={28}
+                  className="w-full min-h-[46px] px-3.5 py-2.5 text-sm sm:text-base bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#009E60]/60 focus:border-[#009E60] transition-colors"
+                  required
+                />
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-dashed border-slate-200 dark:border-slate-700/90 hover:border-emerald-300 dark:hover:border-emerald-800 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 flex items-center justify-between gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <SlidersHorizontal size={14} className="text-[#009E60] dark:text-emerald-400" />
+                    {showAdvanced ? 'Hide room rules' : 'Customize table name, currency & rules'}
+                  </span>
+                  <ChevronDown
+                    size={15}
+                    className={`transition-transform duration-200 ${showAdvanced ? 'rotate-180' : ''}`}
                   />
-                </div>
+                </button>
 
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvanced(!showAdvanced)}
-                    className="min-h-[40px] inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300"
-                  >
-                    <SlidersHorizontal size={15} />
-                    {showAdvanced ? 'Hide room settings' : 'Customize cash & rules'}
-                  </button>
-
-                  <AnimatePresence initial={false}>
-                    {showAdvanced && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                        className="mt-3 space-y-3.5 pt-3.5 border-t border-slate-100 dark:border-slate-800"
-                      >
+                <AnimatePresence initial={false}>
+                  {showAdvanced && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="pt-4 space-y-3.5">
                         <div>
                           <label
-                            className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                            className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
                             htmlFor="room-name"
                           >
                             Table Name
@@ -370,14 +408,14 @@ export function LobbyView({ user }: LobbyViewProps) {
                             onChange={(e) => setRoomName(e.target.value)}
                             placeholder="Game Night"
                             maxLength={40}
-                            className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                            className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#009E60]/60 focus:border-[#009E60]"
                           />
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                           <div>
                             <label
-                              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
                               htmlFor="currency-select"
                             >
                               Currency
@@ -400,7 +438,7 @@ export function LobbyView({ user }: LobbyViewProps) {
 
                           <div>
                             <label
-                              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
                               htmlFor="starting-cash"
                             >
                               Start Cash
@@ -413,13 +451,13 @@ export function LobbyView({ user }: LobbyViewProps) {
                               max={1000000}
                               value={startingCash}
                               onChange={(e) => setStartingCash(e.target.value)}
-                              className="w-full min-h-[44px] px-3 py-2 text-base font-num font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                              className="w-full min-h-[44px] px-3 py-2 text-sm font-num font-semibold bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#009E60]/60 focus:border-[#009E60]"
                             />
                           </div>
 
                           <div>
                             <label
-                              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
                               htmlFor="pass-go"
                             >
                               Pass GO
@@ -432,177 +470,279 @@ export function LobbyView({ user }: LobbyViewProps) {
                               max={100000}
                               value={passGoAmount}
                               onChange={(e) => setPassGoAmount(e.target.value)}
-                              className="w-full min-h-[44px] px-3 py-2 text-base font-num font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                              className="w-full min-h-[44px] px-3 py-2 text-sm font-num font-semibold bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#009E60]/60 focus:border-[#009E60]"
                             />
                           </div>
                         </div>
 
-                        <label className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
-                          <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                        <label className="flex items-center justify-between gap-4 min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer">
+                          <span className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200">
                             Unlimited Bank Reserve
                           </span>
                           <input
                             type="checkbox"
                             checked={unlimitedBank}
                             onChange={(e) => setUnlimitedBank(e.target.checked)}
-                            className="w-5 h-5 accent-emerald-600 rounded"
+                            className="w-4.5 h-4.5 accent-[#009E60] rounded"
                           />
                         </label>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              <div className="mt-auto pt-1 space-y-3">
+                <AnimatePresence initial={false}>
+                  {createError && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      role="alert"
+                      className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300"
+                    >
+                      <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                      <span className="leading-snug">{createError}</span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 <motion.button
                   whileTap={{ scale: 0.985 }}
                   type="submit"
                   disabled={submitting}
-                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#009E60] hover:bg-[#008852] disabled:opacity-60 text-white font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
                 >
-                  {submitting ? 'Opening...' : 'Create Room'}
-                  <ArrowRight size={18} />
+                  <Plus size={18} />
+                  {submitting && activeAction === 'create' ? 'Opening table...' : 'Create Room'}
                 </motion.button>
-              </motion.form>
-            ) : (
-              <motion.form
-                key="join-form"
-                initial={{ opacity: 0, x: 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                onSubmit={handleJoinRoom}
-                className="space-y-5"
-              >
-                <div>
-                  <label
-                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
-                    htmlFor="room-code"
-                  >
-                    Room Code
-                  </label>
-                  <div className="relative">
-                    <KeyRound
-                      size={18}
-                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
-                    />
-                    <input
-                      id="room-code"
-                      type="text"
-                      value={joinCode}
-                      onChange={(e) =>
-                        setJoinCode(
-                          e.target.value
-                            .toUpperCase()
-                            .replace(/[^A-Z0-9]/g, '')
-                            .slice(0, 6)
-                        )
-                      }
-                      placeholder="MK7492"
-                      maxLength={6}
-                      className="w-full min-h-[48px] pl-10 pr-4 py-2.5 text-lg font-mono tracking-widest uppercase bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
-                      required
-                    />
-                  </div>
-                  <AnimatePresence>
-                    {roomPreview && (
-                      <motion.p
-                        initial={{ opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0 }}
-                        className="mt-2 text-xs text-blue-600 dark:text-blue-400 font-semibold font-num"
-                      >
-                        {roomPreview.name} · {roomPreview.playerCount} players ·{' '}
-                        {roomPreview.currencySymbol}
-                        {roomPreview.startingCash.toLocaleString()}
-                      </motion.p>
-                    )}
-                  </AnimatePresence>
-                </div>
+              </div>
+            </form>
+          </motion.div>
 
-                <div>
-                  <label
-                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
-                    htmlFor="player-name"
-                  >
-                    Player Name
-                  </label>
+          {/* Card 2: Join Room */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+            className={`bg-white dark:bg-slate-900 border rounded-2xl shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col h-full ${
+              inviteDetected
+                ? 'border-blue-400 dark:border-blue-600 ring-2 ring-blue-500/15'
+                : 'border-slate-200/90 dark:border-slate-800'
+            }`}
+          >
+            <div className="px-5 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-slate-100 dark:border-slate-800/80 flex items-start gap-3.5">
+              <span className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200/70 dark:border-blue-800/60 text-blue-600 dark:text-blue-400 inline-flex items-center justify-center shrink-0">
+                <KeyRound size={20} strokeWidth={2} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-slate-100 leading-tight">
+                    Join Room
+                  </h2>
+                  {inviteDetected && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/70 px-1.5 py-0.5 rounded">
+                      Invite
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                  Enter the 6-character table code shared by your Banker to jump straight in.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleJoinRoom} className="p-5 sm:p-6 flex-1 flex flex-col gap-4">
+              <div>
+                <label
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                  htmlFor="room-code"
+                >
+                  Room Code
+                </label>
+                <div className="relative">
+                  <KeyRound
+                    size={16}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none"
+                  />
                   <input
-                    id="player-name"
+                    ref={joinCodeInputRef}
+                    id="room-code"
                     type="text"
-                    value={playerName}
-                    onChange={(e) => setPlayerName(e.target.value)}
-                    placeholder="Your name"
-                    maxLength={28}
-                    className="w-full min-h-[46px] px-3.5 py-2.5 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
+                    value={joinCode}
+                    onChange={(e) => {
+                      setJoinCode(
+                        e.target.value
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9]/g, '')
+                          .slice(0, 6)
+                      );
+                      if (joinError) setJoinError(null);
+                    }}
+                    placeholder="MK7492"
+                    maxLength={6}
+                    autoComplete="off"
+                    className="w-full min-h-[48px] pl-10 pr-4 py-2.5 text-lg font-mono font-bold tracking-[0.18em] uppercase bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-600 transition-colors"
                     required
                   />
                 </div>
 
+                <AnimatePresence initial={false}>
+                  {previewLoading && joinCode.length === 6 && (
+                    <motion.p
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="mt-2 text-xs text-slate-400 dark:text-slate-500"
+                    >
+                      Checking table code...
+                    </motion.p>
+                  )}
+                  {!previewLoading && roomPreview && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      className="mt-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200/70 dark:border-blue-900/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-semibold text-blue-900 dark:text-blue-200 truncate">
+                        {roomPreview.name}
+                      </span>
+                      <span className="font-num font-semibold text-blue-700 dark:text-blue-300 shrink-0">
+                        {roomPreview.playerCount}p · {roomPreview.currencySymbol}
+                        {roomPreview.startingCash.toLocaleString()}
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              <div>
+                <label
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                  htmlFor="player-name"
+                >
+                  Player Name
+                </label>
+                <input
+                  id="player-name"
+                  type="text"
+                  value={playerName}
+                  onChange={(e) => {
+                    setPlayerName(e.target.value);
+                    if (joinError) setJoinError(null);
+                  }}
+                  placeholder="Your name"
+                  maxLength={28}
+                  className="w-full min-h-[46px] px-3.5 py-2.5 text-sm sm:text-base bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-600 transition-colors"
+                  required
+                />
+              </div>
+
+              <div className="mt-auto pt-1 space-y-3">
+                <AnimatePresence initial={false}>
+                  {joinError && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      role="alert"
+                      className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300"
+                    >
+                      <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                      <span className="leading-snug">{joinError}</span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
                 <motion.button
                   whileTap={{ scale: 0.985 }}
                   type="submit"
                   disabled={submitting}
-                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
                 >
-                  {submitting ? 'Joining...' : 'Join Room'}
+                  {submitting && activeAction === 'join' ? 'Joining table...' : 'Join Room'}
                   <ArrowRight size={18} />
                 </motion.button>
-              </motion.form>
-            )}
-          </AnimatePresence>
-        </motion.div>
+              </div>
+            </form>
+          </motion.div>
+        </section>
 
+        {/* Your Active Tables */}
         {myRooms.length > 0 && (
           <motion.section
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, delay: 0.05 }}
-            className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden"
+            transition={{ duration: 0.28, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-3"
           >
-            <div className="px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <h2 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
                 Your Active Tables
               </h2>
-              <span className="font-num text-xs font-semibold text-slate-400 dark:text-slate-500">
-                {myRooms.length}
+              <span className="font-num text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {myRooms.length} {myRooms.length === 1 ? 'table' : 'tables'}
               </span>
             </div>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {myRooms.map((r) => (
-                <button
+                <div
                   key={r.code}
-                  type="button"
-                  onClick={() => handleOpenMyRoom(r.code)}
-                  className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                  className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-all flex flex-col justify-between gap-4"
                 >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
-                      {r.name}
-                    </p>
-                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 font-num">
-                      <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
+                  <div className="space-y-2.5 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
+                        {r.name}
+                      </h3>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 inline-flex items-center gap-1 ${
+                          r.isBanker
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-[#009E60] dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/70'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700'
+                        }`}
+                      >
+                        {r.isBanker && <ShieldCheck size={11} />}
+                        {r.isBanker ? 'Banker' : 'Player'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-num">
+                      <span className="font-mono font-bold tracking-wider text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">
                         {r.code}
                       </span>
-                      {' · '}
-                      {r.playerCount} {r.playerCount === 1 ? 'player' : 'players'}
-                      {r.isBanker ? ' · Banker' : ''}
-                      {r.boardEnabled ? ' · Board Active' : ''}
-                    </p>
+                      <span className="inline-flex items-center gap-1">
+                        <Users size={13} />
+                        {r.playerCount} {r.playerCount === 1 ? 'player' : 'players'}
+                      </span>
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 shrink-0">
-                    Open
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenMyRoom(r.code)}
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-[#009E60] dark:bg-slate-800 dark:hover:bg-[#009E60] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    Resume
                     <ArrowRight size={14} />
-                  </span>
-                </button>
+                  </button>
+                </div>
               ))}
             </div>
           </motion.section>
         )}
       </main>
+
+      <footer className="py-5 text-center text-xs text-slate-400 dark:text-slate-500 border-t border-slate-200/60 dark:border-slate-800/60">
+        Monivo <span className="font-semibold text-[#009E60]">by Lazarus</span>
+      </footer>
+
       <ActionErrorToast
-        message={activeError}
+        message={toastError}
         onDismiss={() => {
-          setLocalError(null);
           dispatch(setRoomError(null));
         }}
       />

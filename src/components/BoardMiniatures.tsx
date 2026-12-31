@@ -171,7 +171,13 @@ export function CardDeckStack({
 }
 
 /** Clean modern flat corner tiles for GO, Jail, Free Parking, and Go To Jail */
-export function BoardCornerArtwork({ space }: { space: BoardSpaceConfig }) {
+export function BoardCornerArtwork({
+  space,
+  iconOverride,
+}: {
+  space: BoardSpaceConfig;
+  iconOverride?: string;
+}) {
   if (space.type === 'corner_go') {
     return (
       <div className="p-2 h-full w-full flex flex-col items-center justify-between text-center bg-emerald-50/70 dark:bg-emerald-950/35">
@@ -179,7 +185,7 @@ export function BoardCornerArtwork({ space }: { space: BoardSpaceConfig }) {
           Collect Pass GO
         </span>
         <div className="flex flex-col items-center gap-0.5">
-          <BoardSpaceIllustration space={space} size={20} darkAdaptive />
+          <BoardSpaceIllustration space={space} size={20} iconOverride={iconOverride} darkAdaptive />
           <span className="font-display font-extrabold text-xl sm:text-2xl text-emerald-700 dark:text-emerald-400 tracking-tight leading-none">
             GO
           </span>
@@ -199,7 +205,7 @@ export function BoardCornerArtwork({ space }: { space: BoardSpaceConfig }) {
       <div className="relative h-full w-full bg-slate-50 dark:bg-slate-900 overflow-hidden">
         {/* Crisp inner jail sector oriented toward the center corner */}
         <div className="absolute top-0 right-0 w-[68%] h-[68%] bg-amber-100/90 dark:bg-amber-950/70 border-l border-b border-amber-300/80 dark:border-amber-800/70 flex flex-col items-center justify-center p-1 gap-1 rounded-bl-lg">
-          <BoardSpaceIllustration space={space} size={20} darkAdaptive />
+          <BoardSpaceIllustration space={space} size={20} iconOverride={iconOverride} darkAdaptive />
           <span className="text-[7px] sm:text-[8px] font-bold tracking-wide text-amber-900 dark:text-amber-200 leading-none">
             In Jail
           </span>
@@ -215,7 +221,7 @@ export function BoardCornerArtwork({ space }: { space: BoardSpaceConfig }) {
     return (
       <div className="p-2 h-full w-full flex flex-col items-center justify-center gap-1.5 text-center bg-slate-50/90 dark:bg-slate-900">
         <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-50 dark:bg-rose-950/55 border border-rose-200/70 dark:border-rose-800/60 inline-flex items-center justify-center shrink-0">
-          <BoardSpaceIllustration space={space} size={22} darkAdaptive />
+          <BoardSpaceIllustration space={space} size={22} iconOverride={iconOverride} darkAdaptive />
         </span>
         <span className="text-[7.5px] sm:text-[8.5px] font-bold tracking-tight text-slate-800 dark:text-slate-200 leading-tight">
           Free Parking
@@ -227,7 +233,7 @@ export function BoardCornerArtwork({ space }: { space: BoardSpaceConfig }) {
   return (
     <div className="p-2 h-full w-full flex flex-col items-center justify-center gap-1.5 text-center bg-rose-50/60 dark:bg-rose-950/25">
       <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-100/80 dark:bg-rose-950/60 border border-rose-200/80 dark:border-rose-800/60 inline-flex items-center justify-center shrink-0">
-        <BoardSpaceIllustration space={space} size={21} darkAdaptive />
+        <BoardSpaceIllustration space={space} size={21} iconOverride={iconOverride} darkAdaptive />
       </span>
       <span className="text-[7.5px] sm:text-[8.5px] font-bold tracking-tight text-rose-700 dark:text-rose-300 leading-tight">
         Go To Jail

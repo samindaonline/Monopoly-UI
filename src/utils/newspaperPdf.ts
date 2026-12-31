@@ -254,7 +254,12 @@ export async function exportNewspaperToPdf(
   doc.setFont('times', 'bold');
   doc.setFontSize(32);
   doc.setTextColor(28, 25, 23);
-  doc.text('THE MONO CHRONICLE', pageWidth / 2, y, { align: 'center' });
+  doc.text(
+    sanitizePdfText((edition.newspaperName || 'The Mono Chronicle').toUpperCase()),
+    pageWidth / 2,
+    y,
+    { align: 'center' }
+  );
 
   y += 13;
   doc.setFont('times', 'italic');
@@ -437,7 +442,16 @@ export async function exportNewspaperToPdf(
   doc.text('MARKET WEALTH RANKINGS', rightColX, rightY);
   rightY += 6;
   drawHorizontalRule(doc, rightColX, rightColX + rightColWidth, rightY, 1.0, [28, 25, 23]);
-  rightY += 11;
+  rightY += 9;
+  doc.setFont('times', 'italic');
+  doc.setFontSize(6.5);
+  doc.setTextColor(120, 113, 108);
+  doc.text(
+    sanitizePdfText('Total Wealth = Cash + Property Equity + Building Value - Active Debt'),
+    rightColX,
+    rightY
+  );
+  rightY += 9;
 
   if (edition.wealthRankings.length === 0) {
     doc.setFont('times', 'italic');
@@ -451,7 +465,7 @@ export async function exportNewspaperToPdf(
     doc.setTextColor(120, 113, 108);
     doc.text('#  PLAYER', rightColX, rightY);
     doc.text('DEEDS', rightColX + rightColWidth * 0.56, rightY, { align: 'right' });
-    doc.text('NET WORTH', rightColX + rightColWidth, rightY, { align: 'right' });
+    doc.text('TOTAL WEALTH', rightColX + rightColWidth, rightY, { align: 'right' });
     rightY += 5;
     drawHorizontalRule(doc, rightColX, rightColX + rightColWidth, rightY, 0.5, [214, 206, 190]);
     rightY += 10;
@@ -497,11 +511,16 @@ export async function exportNewspaperToPdf(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.6);
       doc.setTextColor(120, 113, 108);
-      const subParts = [`Cash ${formatMoney(row.cash, edition.currency)}`];
+      const subParts: string[] = [];
+      if (row.propertyEquity > 0) subParts.push(`Eq ${formatMoney(row.propertyEquity, edition.currency)}`);
+      if (row.buildingValue > 0) subParts.push(`Bldg ${formatMoney(row.buildingValue, edition.currency)}`);
       if (row.hotelsCount > 0) subParts.push(`${row.hotelsCount} HTL`);
       if (row.housesCount > 0) subParts.push(`${row.housesCount} HSE`);
       if (row.activeDebt > 0) {
         subParts.push(`Debt ${formatMoney(row.activeDebt, edition.currency)}`);
+      }
+      if (subParts.length === 0) {
+        subParts.push('No property holdings');
       }
       doc.text(
         truncateTextToWidth(doc, subParts.join(' · '), rightColWidth - 8),
@@ -908,7 +927,7 @@ export async function exportNewspaperToPdf(
     doc.setTextColor(120, 113, 108);
     doc.text(
       sanitizePdfText(
-        `The Mono Chronicle · Monivo by Lazarus · Room ${edition.roomCode} · Edition #${edition.editionNumber}`
+        `${edition.newspaperName || 'The Mono Chronicle'} · Monivo by Lazarus · Room ${edition.roomCode} · Edition #${edition.editionNumber}`
       ),
       marginX,
       pageHeight - 19
@@ -921,7 +940,11 @@ export async function exportNewspaperToPdf(
   const safeCode = (edition.roomCode || 'table')
     .toLowerCase()
     .replace(/[^a-z0-9-_]/g, '');
-  const filename = `the-mono-chronicle-${safeCode}-ed${edition.editionNumber}.pdf`;
+  const safePaperSlug = (edition.newspaperName || 'the-mono-chronicle')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'the-mono-chronicle';
+  const filename = `${safePaperSlug}-${safeCode}-ed${edition.editionNumber}.pdf`;
   doc.save(filename);
   return filename;
 }

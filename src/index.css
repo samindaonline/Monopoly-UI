@@ -203,4 +203,187 @@
   -webkit-backface-visibility: visible;
 }
 
+/* Branded House-Building Loading Animation (lightweight SVG + CSS loop) */
+@keyframes monivo-house-foundation {
+  0%, 3% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  18%, 85% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  94%, 100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
 
+@keyframes monivo-house-walls {
+  0%, 15% {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  36%, 85% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  94%, 100% {
+    transform: scaleY(1);
+    opacity: 0;
+  }
+}
+
+@keyframes monivo-house-roof {
+  0%, 32% {
+    transform: translateY(-12px) scale(0.94);
+    opacity: 0;
+  }
+  52%, 85% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  94%, 100% {
+    transform: translateY(0) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes monivo-house-chimney {
+  0%, 40% {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+  54%, 85% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  94%, 100% {
+    transform: scaleY(1);
+    opacity: 0;
+  }
+}
+
+@keyframes monivo-house-door {
+  0%, 50% {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+  64%, 85% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  94%, 100% {
+    transform: scaleY(1);
+    opacity: 0;
+  }
+}
+
+@keyframes monivo-house-window {
+  0%, 56% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  68% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  74%, 85% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  94%, 100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes monivo-house-glow {
+  0%, 64% {
+    transform: scaleX(0.75);
+    opacity: 0;
+  }
+  76% {
+    transform: scaleX(1.05);
+    opacity: 0.35;
+  }
+  86%, 100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+.monivo-house-foundation {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: monivo-house-foundation 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.monivo-house-walls {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: monivo-house-walls 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.monivo-house-roof {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: monivo-house-roof 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.monivo-house-chimney {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: monivo-house-chimney 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.monivo-house-door {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: monivo-house-door 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.monivo-house-window {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: monivo-house-window 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.monivo-house-glow {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: monivo-house-glow 2.8s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .monivo-house-foundation,
+  .monivo-house-walls,
+  .monivo-house-roof,
+  .monivo-house-chimney,
+  .monivo-house-door,
+  .monivo-house-window,
+  .monivo-house-glow {
+    animation: none !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+
+  .monivo-house-foundation,
+  .monivo-house-walls,
+  .monivo-house-roof,
+  .monivo-house-chimney,
+  .monivo-house-door,
+  .monivo-house-window {
+    opacity: 1 !important;
+  }
+
+  .monivo-house-glow {
+    opacity: 0.2 !important;
+  }
+}

@@ -26,6 +26,12 @@ export function NotificationSidebar() {
 
   const unreadCount = items.filter((n) => !readIds.includes(n.id)).length;
 
+  useEffect(() => {
+    if (open && unreadCount > 0) {
+      dispatch(markAllNotificationsRead());
+    }
+  }, [open, unreadCount, dispatch]);
+
   return (
     <AnimatePresence>
       {open && (

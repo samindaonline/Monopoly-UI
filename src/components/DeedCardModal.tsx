@@ -503,7 +503,7 @@ export function DeedCardModal({
                 <div className="flex items-center gap-2 min-w-0 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                   <span className="truncate">
                     {deed
-                      ? `${groupMeta?.label || deed.colorGroup} · Space #${space.index}`
+                      ? `${deed.groupName || groupMeta?.label || deed.colorGroup} · Space #${space.index}`
                       : `Space #${space.index} · ${space.type.replace(/_/g, ' ')}`}
                   </span>
                   {deed && deed.ownerName && (
@@ -588,12 +588,17 @@ export function DeedCardModal({
                           <h2 className="font-display text-xl sm:text-[22px] font-black uppercase tracking-tight leading-tight">
                             {deed.propertyName}
                           </h2>
+                          {deed.groupName && (
+                            <p className="text-[10px] font-bold uppercase tracking-[0.16em] opacity-80 mt-0.5 truncate">
+                              {deed.groupName}
+                            </p>
+                          )}
 
                           {/* Compact crisp vector icon crest */}
                           {(isAirport || isUtility) && (
                             <div className="mt-2 flex justify-center">
                               <span className="w-10 h-10 rounded-full bg-white/95 text-slate-900 shadow-sm inline-flex items-center justify-center border border-black/10">
-                                <BoardSpaceIllustration space={space} size={26} />
+                                <BoardSpaceIllustration space={space} size={26} iconOverride={deed.icon ?? override?.icon} />
                               </span>
                             </div>
                           )}
@@ -953,7 +958,7 @@ export function DeedCardModal({
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/50 p-4 space-y-3">
                       <div className="flex items-center gap-3">
                         <span className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 inline-flex items-center justify-center shrink-0">
-                          <BoardSpaceIllustration space={space} size={30} />
+                          <BoardSpaceIllustration space={space} size={30} iconOverride={override?.icon} />
                         </span>
                         <div className="min-w-0">
                           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
