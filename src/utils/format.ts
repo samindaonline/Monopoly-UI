@@ -35,7 +35,24 @@ export function formatMortgageCountdown(
       : mortgageDefaultRounds;
   if (effective <= 0) return t('format.defaultsNextTurn');
   if (effective === 1) return t('format.defaultInOneRound');
-  return t('format.roundsLeft', { count: effective });
+  return t('format.defaultInRounds', { count: effective });
+}
+
+export function formatLoanDefaultCountdown(
+  roundsRemaining?: number | null
+): string | null {
+  if (roundsRemaining === undefined || roundsRemaining === null || !Number.isFinite(roundsRemaining)) {
+    return null;
+  }
+  const effective = Math.max(0, Math.round(roundsRemaining));
+  if (effective <= 0) return t('format.defaultsNextTurn');
+  if (effective === 1) return t('format.defaultInOneRound');
+  return t('format.defaultInRounds', { count: effective });
+}
+
+export function formatTileRoundsShort(rounds: number): string {
+  const safe = Math.max(0, Math.round(rounds));
+  return t('format.roundsShort', { count: safe });
 }
 
 export function clampJailAttempts(value: unknown): number {

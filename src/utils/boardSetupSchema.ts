@@ -6,14 +6,15 @@ import {
   getDefaultTaxAmount,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
-import type {
-  BoardCard,
-  BoardCardParams,
-  BoardSpaceOverride,
-  BoardSpaceType,
-  CardActionType,
-  CardDeckType,
-  RoomSettings,
+import {
+  DEFAULT_MORTGAGE_DEFAULT_ROUNDS,
+  type BoardCard,
+  type BoardCardParams,
+  type BoardSpaceOverride,
+  type BoardSpaceType,
+  type CardActionType,
+  type CardDeckType,
+  type RoomSettings,
 } from '../types/monopoly';
 import {
   VALID_CARD_ACTION_TYPES,
@@ -382,7 +383,7 @@ export function buildTemplateBoardSetupJson(params?: {
       startingCash: 15000,
       passGoAmount: 2000,
       jailBailFine: 500,
-      mortgageDefaultRounds: 0,
+      mortgageDefaultRounds: DEFAULT_MORTGAGE_DEFAULT_ROUNDS,
       unlimitedBank: true,
     },
     spaceOverrides: {},

@@ -47,6 +47,7 @@ import type {
   SpaceConfigStatus,
 } from '../types/monopoly';
 import {
+  formatLoanDefaultCountdown,
   formatMoney,
   formatMortgageCountdown,
   getMortgageDefaultRounds,
@@ -101,6 +102,8 @@ export function DeedCardModal({
         return {
           lenderName: loan.lenderId === 'BANK' ? t('common.bank') : loan.lenderName,
           status: loan.status,
+          roundsRemaining:
+            typeof loan.roundsRemaining === 'number' ? loan.roundsRemaining : null,
         };
       }
     }
@@ -883,27 +886,34 @@ export function DeedCardModal({
                           )}
 
                           {/* Active Mortgage Default Countdown Badge */}
-                          {isMortgaged && mortgageDefaultRounds > 0 && (
-                            <div
-                              className={`mt-1.5 rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold ${
-                                typeof deed.mortgageRoundsRemaining === 'number' &&
-                                deed.mortgageRoundsRemaining <= 1
-                                  ? 'border-rose-300 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200'
-                                  : 'border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
-                              }`}
-                            >
-                              <span className="inline-flex items-center gap-1.5">
-                                <Clock size={12} className="shrink-0" />
-                                {t('deed.foreclosureTimer')}
-                              </span>
-                              <span className="font-num tabular-nums font-bold shrink-0">
-                                {formatMortgageCountdown(
-                                  mortgageDefaultRounds,
-                                  deed.mortgageRoundsRemaining
-                                )}
-                              </span>
-                            </div>
-                          )}
+                          {isMortgaged && mortgageDefaultRounds > 0 && (() => {
+                            const rem =
+                              typeof deed.mortgageRoundsRemaining === 'number'
+                                ? deed.mortgageRoundsRemaining
+                                : mortgageDefaultRounds;
+                            const colorCls =
+                              rem <= 1
+                                ? 'border-rose-300 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200'
+                                : rem === 2
+                                  ? 'border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
+                            return (
+                              <div
+                                className={`mt-1.5 rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold ${colorCls}`}
+                              >
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Clock size={12} className="shrink-0" />
+                                  {t('deed.foreclosureTimer')}
+                                </span>
+                                <span className="font-num tabular-nums font-bold shrink-0">
+                                  {formatMortgageCountdown(
+                                    mortgageDefaultRounds,
+                                    deed.mortgageRoundsRemaining
+                                  )}
+                                </span>
+                              </div>
+                            );
+                          })()}
 
                           {/* Subtle legal/ownership summary line */}
                           <div className="pt-2 border-t border-dashed border-slate-300/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
@@ -961,17 +971,44 @@ export function DeedCardModal({
                         </div>
                       )}
 
-                      {pledgedLoan && (
-                        <div className="rounded-xl border border-amber-300/80 dark:border-amber-900/70 bg-amber-50/90 dark:bg-amber-950/45 px-3 py-2 text-[11px] font-medium text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                          <Lock size={13} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                          <span>
-                            {t('deed.pledgedCollateral', {
-                              lender: pledgedLoan.lenderName,
-                              status: pledgedLoan.status,
-                            })}
-                          </span>
-                        </div>
-                      )}
+                      {pledgedLoan && (() => {
+                        const loanCountdown =
+                          pledgedLoan.status === 'active'
+                            ? formatLoanDefaultCountdown(pledgedLoan.roundsRemaining)
+                            : null;
+                        const loanTimerCls =
+                          typeof pledgedLoan.roundsRemaining === 'number' && pledgedLoan.roundsRemaining <= 1
+                            ? 'bg-rose-100 dark:bg-rose-950/70 border-rose-300 dark:border-rose-800/80 text-rose-800 dark:text-rose-200'
+                            : pledgedLoan.roundsRemaining === 2
+                              ? 'bg-amber-100 dark:bg-amber-950/70 border-amber-300 dark:border-amber-800/80 text-amber-900 dark:text-amber-200'
+                              : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200';
+                        return (
+                          <div className="rounded-xl border border-amber-300/80 dark:border-amber-900/70 bg-amber-50/90 dark:bg-amber-950/45 px-3 py-2 text-[11px] font-medium text-amber-900 dark:text-amber-200 space-y-1.5">
+                            <div className="flex items-start gap-2">
+                              <Lock size={13} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                              <span>
+                                {t('deed.pledgedCollateral', {
+                                  lender: pledgedLoan.lenderName,
+                                  status: pledgedLoan.status,
+                                })}
+                              </span>
+                            </div>
+                            {loanCountdown && (
+                              <div
+                                className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 font-semibold ${loanTimerCls}`}
+                              >
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Clock size={12} className="shrink-0" />
+                                  {t('deed.loanDefaultTimer')}
+                                </span>
+                                <span className="font-num tabular-nums font-bold shrink-0">
+                                  {loanCountdown}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </>
                   ) : (
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/50 p-4 space-y-3">

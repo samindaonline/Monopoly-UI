@@ -17,7 +17,7 @@
         "startingCash": { "type": "number" },
         "passGoAmount": { "type": "number" },
         "jailBailFine": { "type": "number" },
-        "mortgageDefaultRounds": { "type": "number", "description": "Optional number of owner turns before a mortgaged property defaults back to the Bank (0 = disabled, max 50)." },
+        "mortgageDefaultRounds": { "type": "number", "description": "Default rounds countdown for both mortgaged properties and active loans before foreclosure/default (default 6, 0 = disabled, max 50)." },
         "unlimitedBank": { "type": "boolean" }
       },
       "required": ["name", "currencySymbol", "startingCash", "passGoAmount", "unlimitedBank"]
@@ -123,8 +123,8 @@
         "status": { "type": "string", "enum": ["pending", "active", "repaid", "declined", "defaulted"] },
         "note": { "type": "string", "maxLength": 120 },
         "isDynamicBankLoan": { "type": "boolean" },
-        "termRounds": { "type": "number" },
-        "roundsRemaining": { "type": "number" },
+        "termRounds": { "type": "number", "description": "Optional loan round countdown limit synced with room Default Rounds (1-50; omitted when Default Rounds = 0)." },
+        "roundsRemaining": { "type": "number", "description": "Remaining rounds before automatic default settlement (0-50)." },
         "riskTier": { "type": "string", "enum": ["low", "moderate", "elevated", "high"] },
         "collateralSpaceIndexes": { "type": "array", "description": "Pledged board space indices (1-28 required for Bank loans; optional for player-to-player loans)." },
         "collateralNames": { "type": "array", "description": "Display names of pledged properties (optional for player-to-player loans, max 28)." },

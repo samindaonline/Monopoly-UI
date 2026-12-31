@@ -47,8 +47,10 @@ import {
 } from '../store/slices/uiSlice';
 import type { BoardSpaceConfig, CardDeckType, Player, PropertyDeedData } from '../types/monopoly';
 import {
+  formatLoanDefaultCountdown,
   formatMoney,
   formatMortgageCountdown,
+  formatTileRoundsShort,
   formatTimeShort,
   getJailBailFine,
   getMortgageDefaultRounds,
@@ -554,16 +556,27 @@ export function MonopolyBoardView() {
     [spaceOverrides]
   );
 
-  const pledgedSpaces = useMemo(() => {
+  const mortgageDefaultRounds = getMortgageDefaultRounds(room.settings);
+
+  const { pledgedSpaces, pledgedRoundsBySpace } = useMemo(() => {
     const set = new Set<number>();
+    const roundsMap = new Map<number, number>();
     for (const loan of loans) {
       if (loan.status !== 'active' && loan.status !== 'pending') continue;
       if (!Array.isArray(loan.collateralSpaceIndexes)) continue;
       for (const idx of loan.collateralSpaceIndexes) {
-        if (Number.isInteger(idx) && idx >= 0 && idx < 40) set.add(idx);
+        if (Number.isInteger(idx) && idx >= 0 && idx < 40) {
+          set.add(idx);
+          if (loan.status === 'active' && typeof loan.roundsRemaining === 'number') {
+            const existing = roundsMap.get(idx);
+            if (existing === undefined || loan.roundsRemaining < existing) {
+              roundsMap.set(idx, loan.roundsRemaining);
+            }
+          }
+        }
       }
     }
-    return set;
+    return { pledgedSpaces: set, pledgedRoundsBySpace: roundsMap };
   }, [loans]);
 
   const playerColorById = useMemo(() => {
@@ -955,6 +968,24 @@ export function MonopolyBoardView() {
                       : undefined;
                     const isPledged = pledgedSpaces.has(space.index);
                     const spaceName = getSpaceName(space);
+                    const mortgageRoundsLeft =
+                      isMortgaged && mortgageDefaultRounds > 0
+                        ? typeof deed?.mortgageRoundsRemaining === 'number'
+                          ? deed.mortgageRoundsRemaining
+                          : mortgageDefaultRounds
+                        : null;
+                    const loanRoundsLeft = pledgedRoundsBySpace.get(space.index) ?? null;
+                    const countdownCandidates = [mortgageRoundsLeft, loanRoundsLeft].filter(
+                      (v): v is number => typeof v === 'number'
+                    );
+                    const tileCountdownRounds =
+                      countdownCandidates.length > 0 ? Math.min(...countdownCandidates) : null;
+                    const mortgageTooltipText =
+                      mortgageRoundsLeft !== null
+                        ? formatMortgageCountdown(mortgageDefaultRounds, deed?.mortgageRoundsRemaining)
+                        : null;
+                    const loanTooltipText =
+                      loanRoundsLeft !== null ? formatLoanDefaultCountdown(loanRoundsLeft) : null;
 
                     const isCorner = pos.side === 'corner';
                     const shouldPromptDraw =
@@ -985,7 +1016,11 @@ export function MonopolyBoardView() {
                                 mortgaged: isMortgaged ? ` (${t('common.mortgaged')})` : '',
                               })
                             : ''
-                        }${isPledged ? ` · ${t('board.loanCollateral')}` : ''}`}
+                        }${mortgageTooltipText ? ` · ${mortgageTooltipText}` : ''}${
+                          isPledged
+                            ? ` · ${t('board.loanCollateral')}${loanTooltipText ? ` (${loanTooltipText})` : ''}`
+                            : ''
+                        }`}
                         className={`relative z-[1] flex flex-col justify-between overflow-hidden text-left select-none transition-colors duration-150 focus:outline-none focus:z-20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
                           isActiveSpot
                             ? 'bg-emerald-50/90 dark:bg-emerald-950/50 ring-2 ring-inset ring-emerald-500 dark:ring-emerald-400 z-10'
@@ -1053,15 +1088,28 @@ export function MonopolyBoardView() {
                           </div>
                         )}
 
-                        {/* Clean Minimal Mortgaged Overlay & Badge */}
+                        {/* Clean Minimal Mortgaged Overlay & Countdown Badge */}
                         {!isCorner && isMortgaged && (
                           <span
                             aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-slate-100/45 dark:bg-slate-950/50"
+                            className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-[2px] bg-slate-100/45 dark:bg-slate-950/50"
                           >
                             <span className="px-1.5 py-[2px] rounded-[4px] border border-rose-300/90 dark:border-rose-700/80 bg-white/95 dark:bg-slate-900/95 text-[6px] sm:text-[6.5px] font-bold tracking-wide text-rose-700 dark:text-rose-400 shadow-2xs leading-none">
                               {t('common.mortgaged')}
                             </span>
+                            {tileCountdownRounds !== null && (
+                              <span
+                                className={`px-1.5 py-[1.5px] rounded-[4px] border font-mono text-[6px] sm:text-[7px] font-bold tabular-nums leading-none shadow-2xs ${
+                                  tileCountdownRounds <= 1
+                                    ? 'border-rose-400 bg-rose-600 text-white'
+                                    : tileCountdownRounds === 2
+                                      ? 'border-amber-400 bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200'
+                                      : 'border-slate-300 dark:border-slate-600 bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200'
+                                }`}
+                              >
+                                {formatTileRoundsShort(tileCountdownRounds)}
+                              </span>
+                            )}
                           </span>
                         )}
 
@@ -1098,27 +1146,43 @@ export function MonopolyBoardView() {
                             />
 
                             {deed ? (
-                              <div className="flex items-center justify-center gap-1 max-w-full">
-                                {isOwned && ownerColor && (
+                              <div className="flex flex-col items-center gap-[1px] max-w-full">
+                                {!isMortgaged && loanRoundsLeft !== null && (
                                   <span
-                                    aria-hidden="true"
-                                    style={{ backgroundColor: ownerColor }}
-                                    className="w-[5px] h-[5px] rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/25"
-                                  />
+                                    className={`inline-flex items-center gap-[2px] px-1 py-[1px] rounded-[3px] border font-mono text-[5.5px] sm:text-[6.5px] font-bold tabular-nums leading-none ${
+                                      loanRoundsLeft <= 1
+                                        ? 'border-rose-300 dark:border-rose-800 bg-rose-100 dark:bg-rose-950/90 text-rose-700 dark:text-rose-300'
+                                        : loanRoundsLeft === 2
+                                          ? 'border-amber-300 dark:border-amber-800 bg-amber-100 dark:bg-amber-950/90 text-amber-800 dark:text-amber-300'
+                                          : 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                                    }`}
+                                  >
+                                    <Lock size={6} strokeWidth={2.2} className="shrink-0" />
+                                    {formatTileRoundsShort(loanRoundsLeft)}
+                                  </span>
                                 )}
-                                {isPledged && (
-                                  <Lock
-                                    size={7}
-                                    strokeWidth={2}
-                                    className="text-amber-600 dark:text-amber-400 shrink-0"
-                                    aria-label={t('board.loanCollateral')}
-                                  />
-                                )}
-                                <span className="font-mono text-[6.5px] sm:text-[7.5px] font-medium tabular-nums text-slate-600 dark:text-slate-400 truncate">
-                                  {deed.purchasePrice > 0
-                                    ? formatMoney(deed.purchasePrice, currency)
-                                    : t('board.tileDeedFallback')}
-                                </span>
+                                <div className="flex items-center justify-center gap-1 max-w-full">
+                                  {isOwned && ownerColor && (
+                                    <span
+                                      aria-hidden="true"
+                                      style={{ backgroundColor: ownerColor }}
+                                      className="w-[5px] h-[5px] rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/25"
+                                    />
+                                  )}
+                                  {isPledged && loanRoundsLeft === null && (
+                                    <Lock
+                                      size={7}
+                                      strokeWidth={2}
+                                      className="text-amber-600 dark:text-amber-400 shrink-0"
+                                      aria-label={t('board.loanCollateral')}
+                                    />
+                                  )}
+                                  <span className="font-mono text-[6.5px] sm:text-[7.5px] font-medium tabular-nums text-slate-600 dark:text-slate-400 truncate">
+                                    {deed.purchasePrice > 0
+                                      ? formatMoney(deed.purchasePrice, currency)
+                                      : t('board.tileDeedFallback')}
+                                  </span>
+                                </div>
                               </div>
                             ) : space.type === 'tax' ? (
                               <span className="font-mono text-[6.5px] sm:text-[7.5px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
@@ -2329,24 +2393,53 @@ export function MonopolyBoardView() {
                           </div>
 
                           {deed.ownershipStatus === 'mortgaged' &&
-                            getMortgageDefaultRounds(room.settings) > 0 && (
+                            mortgageDefaultRounds > 0 && (() => {
+                              const rem =
+                                typeof deed.mortgageRoundsRemaining === 'number'
+                                  ? deed.mortgageRoundsRemaining
+                                  : mortgageDefaultRounds;
+                              const colorCls =
+                                rem <= 1
+                                  ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                                  : rem === 2
+                                    ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200';
+                              return (
+                                <div>
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold ${colorCls}`}
+                                  >
+                                    <Clock size={12} className="shrink-0" />
+                                    {formatMortgageCountdown(
+                                      mortgageDefaultRounds,
+                                      deed.mortgageRoundsRemaining
+                                    )}
+                                  </span>
+                                </div>
+                              );
+                            })()}
+                          {(() => {
+                            const loanRem = pledgedRoundsBySpace.get(space.index);
+                            if (typeof loanRem !== 'number') return null;
+                            const loanCountdown = formatLoanDefaultCountdown(loanRem);
+                            if (!loanCountdown) return null;
+                            const colorCls =
+                              loanRem <= 1
+                                ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                                : loanRem === 2
+                                  ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200';
+                            return (
                               <div>
                                 <span
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                                    typeof deed.mortgageRoundsRemaining === 'number' &&
-                                    deed.mortgageRoundsRemaining <= 1
-                                      ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
-                                      : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                                  }`}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold ${colorCls}`}
                                 >
-                                  <Clock size={12} className="shrink-0" />
-                                  {formatMortgageCountdown(
-                                    getMortgageDefaultRounds(room.settings),
-                                    deed.mortgageRoundsRemaining
-                                  )}
+                                  <Lock size={12} className="shrink-0" />
+                                  {t('board.loanCollateral')} · {loanCountdown}
                                 </span>
                               </div>
-                            )}
+                            );
+                          })()}
 
                           {isSelf && hasBuildings && (
                             <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">

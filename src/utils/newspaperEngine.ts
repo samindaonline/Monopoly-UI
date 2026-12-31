@@ -177,6 +177,12 @@ const BANKRUPTCY_NOTIFICATION_TITLES = new Set([
   'Player Declared Bankrupt',
 ]);
 
+const LOAN_DEFAULT_NOTIFICATION_TITLES = new Set([
+  'Bank Loan Defaulted',
+  'Player Loan Defaulted',
+  'Loan Settled via Building Sale',
+]);
+
 function pickTemplate(seed: string, templates: string[]): string {
   if (templates.length === 0) return '';
   let hash = 2166136261;
@@ -575,6 +581,52 @@ function buildBankruptcyArticleFromNotification(
     score: 99,
     createdAt: ntf.createdAt,
     commentary: `Desk Note: ${actor}'s exit narrows active competition at the table—remaining contenders should reassess cash cushions before bidding aggressively.`,
+  };
+}
+
+function buildLoanDefaultArticleFromNotification(
+  ntf: RoomNotification,
+  currency: string,
+  players: Player[]
+): NewspaperArticle {
+  const amount = ntf.amount;
+  const amountStr = amount ? formatMoney(amount, currency) : null;
+  const seed = ntf.id || `${ntf.title}-${ntf.createdAt}`;
+  const actor = extractLeadingActor(ntf.message || '', players) || 'Borrower';
+  const isBuildingSettled = ntf.title === 'Loan Settled via Building Sale';
+  const isBankLoan = ntf.title === 'Bank Loan Defaulted';
+
+  return {
+    id: `ntf-${ntf.id}`,
+    beat: 'transfers_treasury',
+    kicker: isBuildingSettled ? 'Forced Liquidation' : 'Loan Default Notice',
+    headline: isBuildingSettled
+      ? amountStr
+        ? pickTemplate(seed, [
+            `Buildings Liquidated: ${actor} Clears ${amountStr} Overdue Loan`,
+            `${actor} Avoids Deed Seizure With 50% Structure Sell-Off (${amountStr})`,
+          ])
+        : `Buildings Sold at 50% to Settle ${actor}'s Overdue Loan`
+      : amountStr
+        ? pickTemplate(seed, [
+            `Loan Default Notice: ${actor} Misses ${amountStr} ${isBankLoan ? 'Bank' : 'Table'} Deadline`,
+            `Collateral Seized as ${actor}'s ${amountStr} Loan Hits Zero Rounds`,
+            `${isBankLoan ? 'Bank' : 'Lender'} Claims Pledged Assets on ${actor}'s ${amountStr} Default`,
+          ])
+        : `Loan Default Notice: ${actor}'s Overdue Obligation Enters Collateral Seizure`,
+    deck: ntf.message,
+    body: isBuildingSettled
+      ? `${ntf.message} Under table default protection, color-group houses and hotels liquidated back to the Bank at half cost covered the overdue balance in full, keeping underlying title deeds intact.`
+      : `${ntf.message} With the repayment round limit exhausted, pledged collateral and eligible holdings were seized to satisfy unpaid principal and interest.`,
+    byline: getBeatLabel('transfers_treasury'),
+    amount,
+    playersInvolved: players
+      .filter((p) => p.name && (ntf.message || '').includes(p.name))
+      .map((p) => p.name),
+    score: isBuildingSettled ? 91 : 96,
+    createdAt: ntf.createdAt,
+    commentary:
+      'Desk Note: Loan round countdowns are visible across active loan cards, title deeds, and board tiles—repay before hitting zero rounds to protect pledged assets.',
   };
 }
 
@@ -1025,6 +1077,8 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
       articles.push(buildDealArticleFromNotification(ntf, currency, players));
     } else if (BANKRUPTCY_NOTIFICATION_TITLES.has(ntf.title)) {
       articles.push(buildBankruptcyArticleFromNotification(ntf, currency, players));
+    } else if (LOAN_DEFAULT_NOTIFICATION_TITLES.has(ntf.title)) {
+      articles.push(buildLoanDefaultArticleFromNotification(ntf, currency, players));
     }
   }
 

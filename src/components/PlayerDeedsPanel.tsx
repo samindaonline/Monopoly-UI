@@ -32,6 +32,7 @@ import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import type { BoardSpaceConfig, PropertyColorGroup, PropertyDeedData } from '../types/monopoly';
 import {
+  formatLoanDefaultCountdown,
   formatMoney,
   formatMortgageCountdown,
   getJailBailFine,
@@ -69,7 +70,13 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
   const pledgedBySpace = useMemo(() => {
     const map = new Map<
       number,
-      { loanId: string; lenderName: string; isBank: boolean; status: 'pending' | 'active' }
+      {
+        loanId: string;
+        lenderName: string;
+        isBank: boolean;
+        status: 'pending' | 'active';
+        roundsRemaining: number | null;
+      }
     >();
     for (const loan of loans) {
       if (loan.status !== 'active' && loan.status !== 'pending') continue;
@@ -81,6 +88,8 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
             lenderName: loan.lenderId === 'BANK' ? t('common.bank') : loan.lenderName,
             isBank: loan.lenderId === 'BANK',
             status: loan.status,
+            roundsRemaining:
+              typeof loan.roundsRemaining === 'number' ? loan.roundsRemaining : null,
           });
         }
       }
@@ -1032,46 +1041,72 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                           </div>
                         </div>
 
-                        {isMortgaged && mortgageDefaultRounds > 0 && (
-                          <div className="px-3.5 pb-2">
-                            <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                                typeof deed.mortgageRoundsRemaining === 'number' &&
-                                deed.mortgageRoundsRemaining <= 1
-                                  ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
-                                  : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                              }`}
-                            >
-                              <Clock size={12} className="shrink-0" />
-                              {formatMortgageCountdown(
-                                mortgageDefaultRounds,
-                                deed.mortgageRoundsRemaining
-                              )}
-                            </span>
-                          </div>
-                        )}
+                        {isMortgaged && mortgageDefaultRounds > 0 && (() => {
+                          const rem =
+                            typeof deed.mortgageRoundsRemaining === 'number'
+                              ? deed.mortgageRoundsRemaining
+                              : mortgageDefaultRounds;
+                          const colorCls =
+                            rem <= 1
+                              ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                              : rem === 2
+                                ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200';
+                          return (
+                            <div className="px-3.5 pb-2">
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold ${colorCls}`}
+                              >
+                                <Clock size={12} className="shrink-0" />
+                                {formatMortgageCountdown(
+                                  mortgageDefaultRounds,
+                                  deed.mortgageRoundsRemaining
+                                )}
+                              </span>
+                            </div>
+                          );
+                        })()}
 
-                        {isSelf && isPledged && pledgedInfo && (
-                          <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium inline-flex items-start gap-1.5">
-                            <Lock size={12} className="shrink-0 mt-0.5" />
-                            <span>
-                              {t('playerDeeds.pledgedSelf', {
-                                lender: pledgedInfo.lenderName,
-                                status: pledgedInfo.status,
-                              })}
-                            </span>
-                          </p>
-                        )}
-                        {!isSelf && isPledged && pledgedInfo && (
-                          <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium inline-flex items-start gap-1.5">
-                            <Lock size={12} className="shrink-0 mt-0.5" />
-                            <span>
-                              {t('playerDeeds.pledgedOther', {
-                                lender: pledgedInfo.lenderName,
-                              })}
-                            </span>
-                          </p>
-                        )}
+                        {isPledged && pledgedInfo && (() => {
+                          const loanCountdown =
+                            pledgedInfo.status === 'active'
+                              ? formatLoanDefaultCountdown(pledgedInfo.roundsRemaining)
+                              : null;
+                          const loanColorCls =
+                            typeof pledgedInfo.roundsRemaining === 'number' &&
+                            pledgedInfo.roundsRemaining <= 1
+                              ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                              : pledgedInfo.roundsRemaining === 2
+                                ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200';
+                          return (
+                            <div className="px-3.5 pb-2 space-y-1.5">
+                              <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium inline-flex items-start gap-1.5">
+                                <Lock size={12} className="shrink-0 mt-0.5" />
+                                <span>
+                                  {isSelf
+                                    ? t('playerDeeds.pledgedSelf', {
+                                        lender: pledgedInfo.lenderName,
+                                        status: pledgedInfo.status,
+                                      })
+                                    : t('playerDeeds.pledgedOther', {
+                                        lender: pledgedInfo.lenderName,
+                                      })}
+                                </span>
+                              </p>
+                              {loanCountdown && (
+                                <div>
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold ${loanColorCls}`}
+                                  >
+                                    <Clock size={12} className="shrink-0" />
+                                    {loanCountdown}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                         {isSelf && hasBuildings && (
                           <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium">
                             {t('playerDeeds.clearBuildingsHint')}

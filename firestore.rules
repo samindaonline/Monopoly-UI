@@ -197,8 +197,8 @@ service cloud.firestore {
         && data.status in ['pending', 'active', 'repaid', 'declined', 'defaulted']
         && data.note is string && data.note.size() <= 120
         && (!('isDynamicBankLoan' in data) || data.isDynamicBankLoan is bool)
-        && (!('termRounds' in data) || (data.termRounds is number && data.termRounds >= 1 && data.termRounds <= 6))
-        && (!('roundsRemaining' in data) || (data.roundsRemaining is number && data.roundsRemaining >= 0 && data.roundsRemaining <= 6))
+        && (!('termRounds' in data) || (data.termRounds is number && data.termRounds >= 1 && data.termRounds <= 50))
+        && (!('roundsRemaining' in data) || (data.roundsRemaining is number && data.roundsRemaining >= 0 && data.roundsRemaining <= 50))
         && (!('riskTier' in data) || data.riskTier in ['low', 'moderate', 'elevated', 'high'])
         && (!('collateralSpaceIndexes' in data) || (data.collateralSpaceIndexes is list && data.collateralSpaceIndexes.size() <= 28 && (data.collateralSpaceIndexes.size() == 0 || (data.collateralSpaceIndexes[0] is number && data.collateralSpaceIndexes[0] >= 0 && data.collateralSpaceIndexes[0] <= 39))))
         && (!('collateralNames' in data) || (data.collateralNames is list && data.collateralNames.size() <= 28))
@@ -497,7 +497,7 @@ service cloud.firestore {
         && incoming().bankerId == request.auth.uid
         && incoming().memberUids.size() == 1
         && incoming().memberUids[0] == request.auth.uid
-        && (!('boardEnabled' in incoming()) || incoming().boardEnabled == false)
+        && (!('boardEnabled' in incoming()) || incoming().boardEnabled is bool)
         && (!('diceEnabled' in incoming()) || incoming().diceEnabled == false)
         && (!('diceOrderEnabled' in incoming()) || incoming().diceOrderEnabled == false)
         && (!('diceTurnOrder' in incoming()) || incoming().diceTurnOrder.size() == 0)
@@ -659,6 +659,20 @@ service cloud.firestore {
                 )
                 || (
                   playerId == request.auth.uid
+                  && ('boardEnabled' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+                  && get(/databases/$(database)/documents/rooms/$(roomCode)).data.boardEnabled == true
+                  && exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+                  && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.currentTurnPlayerId == request.auth.uid
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'updatedAt'])
+                  && incoming().balance >= existing().balance
+                  && incoming().balance <= existing().balance + (
+                    ('passGoAmount' in get(/databases/$(database)/documents/rooms/$(roomCode)).data.settings)
+                      ? get(/databases/$(database)/documents/rooms/$(roomCode)).data.settings.passGoAmount
+                      : 2000
+                  )
+                )
+                || (
+                  playerId == request.auth.uid
                   && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'boardPosition', 'inJail', 'jailAttempts', 'jailFreeCards', 'updatedAt'])
                   && exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
                   && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.currentTurnPlayerId == request.auth.uid
@@ -768,7 +782,20 @@ service cloud.firestore {
               && ('collateralSpaceIndexes' in incoming())
               && incoming().collateralSpaceIndexes is list
               && incoming().collateralSpaceIndexes.size() >= 1
-              && ('termRounds' in incoming()) && ('roundsRemaining' in incoming())
+              && (
+                (
+                  (
+                    !('mortgageDefaultRounds' in get(/databases/$(database)/documents/rooms/$(roomCode)).data.settings)
+                    || get(/databases/$(database)/documents/rooms/$(roomCode)).data.settings.mortgageDefaultRounds >= 1
+                  )
+                  && ('termRounds' in incoming()) && ('roundsRemaining' in incoming())
+                )
+                || (
+                  ('mortgageDefaultRounds' in get(/databases/$(database)/documents/rooms/$(roomCode)).data.settings)
+                  && get(/databases/$(database)/documents/rooms/$(roomCode)).data.settings.mortgageDefaultRounds == 0
+                  && !('termRounds' in incoming()) && !('roundsRemaining' in incoming())
+                )
+              )
             )
             || (
               incoming().lenderId != 'BANK'
@@ -829,12 +856,29 @@ service cloud.firestore {
               && (existing().borrowerId == request.auth.uid || isRoomBankerOrOwner(roomCode))
               && incoming().amountRepaid > existing().amountRepaid
               && incoming().amountRepaid <= existing().totalDue
-              && incoming().diff(existing()).affectedKeys().hasOnly(['amountRepaid', 'status', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['roundsRemaining', 'amountRepaid', 'status', 'updatedAt'])
+              && (
+                (!('roundsRemaining' in incoming()) && !('roundsRemaining' in existing()))
+                || (
+                  ('roundsRemaining' in incoming())
+                  && (
+                    (incoming().status == 'repaid' && incoming().roundsRemaining == 0)
+                    || (('roundsRemaining' in existing()) && incoming().roundsRemaining == existing().roundsRemaining)
+                  )
+                )
+              )
             )
-            // Banker advances round countdown or settles overdue Bank/player loan (default or refund-paid)
+            // Banker or active turn borrower advances round countdown or settles overdue Bank/player loan (default or refund-paid)
             || (
               existing().status == 'active'
-              && isRoomBankerOrOwner(roomCode)
+              && (
+                isRoomBankerOrOwner(roomCode)
+                || (
+                  existing().borrowerId == request.auth.uid
+                  && exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+                  && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.currentTurnPlayerId == request.auth.uid
+                )
+              )
               && incoming().status in ['active', 'defaulted', 'repaid']
               && (!('roundsRemaining' in existing()) || ('roundsRemaining' in incoming() && incoming().roundsRemaining <= existing().roundsRemaining))
               && incoming().amountRepaid >= existing().amountRepaid
@@ -980,7 +1024,13 @@ service cloud.firestore {
         allow create: if isVerified()
           && isValidId(stateId)
           && isValidBoardState(incoming(), stateId)
-          && isRoomBankerOrOwner(roomCode)
+          && (
+            isRoomBankerOrOwner(roomCode)
+            || (
+              existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
+            )
+          )
           && incoming().updatedAt == request.time;
 
         allow update: if isVerified()
@@ -1296,6 +1346,40 @@ service cloud.firestore {
                       && existing().mortgageRoundsRemaining is number
                       && existing().mortgageRoundsRemaining <= 1)
                   )
+                )
+              )
+            )
+            // Owner's turn ends and overdue loan auto-default liquidates buildings or transfers/seizes deed
+            || (
+              existing().ownerId == request.auth.uid
+              && (existing().ownershipStatus == 'owned' || existing().ownershipStatus == 'mortgaged')
+              && exists(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current)
+              && get(/databases/$(database)/documents/rooms/$(roomCode)/boardState/current).data.currentTurnPlayerId == request.auth.uid
+              && (
+                (
+                  incoming().ownerId == existing().ownerId
+                  && incoming().ownershipStatus == existing().ownershipStatus
+                  && incoming().houses == 0
+                  && incoming().hasHotel == false
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['houses', 'hasHotel', 'updatedAt'])
+                )
+                || (
+                  incoming().ownershipStatus == 'unowned'
+                  && !('ownerId' in incoming())
+                  && !('ownerName' in incoming())
+                  && !('mortgageRoundsRemaining' in incoming())
+                  && !('mortgagedAtRound' in incoming())
+                  && incoming().houses == 0
+                  && incoming().hasHotel == false
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'ownershipStatus', 'houses', 'hasHotel', 'mortgageRoundsRemaining', 'mortgagedAtRound', 'updatedAt'])
+                )
+                || (
+                  incoming().ownershipStatus == existing().ownershipStatus
+                  && ('ownerId' in incoming()) && incoming().ownerId != existing().ownerId
+                  && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId))
+                  && incoming().houses == 0
+                  && incoming().hasHotel == false
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'houses', 'hasHotel', 'updatedAt'])
                 )
               )
             )

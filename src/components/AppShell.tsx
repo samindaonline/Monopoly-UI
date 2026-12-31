@@ -439,10 +439,21 @@ export function AppShell({ children }: AppShellProps) {
                 {room.connectionStatus === 'connected' ? t('nav.live') : t('nav.syncing')}
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2 mt-0.5">
-              <span className="font-mono text-base lg:text-lg font-bold tracking-widest text-slate-900 dark:text-slate-100 tabular-nums">
-                {room.code}
-              </span>
+            <div className="flex items-center justify-between gap-2 mt-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-mono text-base lg:text-lg font-bold tracking-widest text-slate-900 dark:text-slate-100 tabular-nums">
+                  {room.code}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                    room.boardEnabled
+                      ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {room.boardEnabled ? t('nav.modeOnline') : t('nav.modePhysical')}
+                </span>
+              </div>
               <div className="flex items-center gap-1">
                 <motion.button
                   whileTap={{ scale: 0.94 }}
@@ -746,6 +757,15 @@ export function AppShell({ children }: AppShellProps) {
               <span className="hidden sm:inline text-xs text-slate-300 dark:text-slate-700">·</span>
               <span className="hidden sm:inline text-xs font-mono text-slate-400 dark:text-slate-500">
                 {room.code}
+              </span>
+              <span
+                className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
+                  room.boardEnabled
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70'
+                }`}
+              >
+                {room.boardEnabled ? t('nav.modeOnline') : t('nav.modePhysical')}
               </span>
             </div>
           </div>

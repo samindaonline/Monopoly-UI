@@ -3,8 +3,10 @@ import {
   AlertCircle,
   ArrowRight,
   ChevronDown,
+  Clock,
   KeyRound,
   Landmark,
+  LayoutGrid,
   LogOut,
   Plus,
   ShieldCheck,
@@ -18,7 +20,11 @@ import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setRoomError } from '../store/slices/roomSlice';
-import type { RoomSummary } from '../types/monopoly';
+import {
+  DEFAULT_MORTGAGE_DEFAULT_ROUNDS,
+  MAX_MORTGAGE_DEFAULT_ROUNDS,
+  type RoomSummary,
+} from '../types/monopoly';
 import { ActionErrorToast } from './ActionErrorToast';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ModernSelect } from './ModernSelect';
@@ -47,9 +53,11 @@ export function LobbyView({ user }: LobbyViewProps) {
 
   const [hostName, setHostName] = useState(defaultDisplayName);
   const [roomName, setRoomName] = useState('');
+  const [gameMode, setGameMode] = useState<'physical' | 'online'>('physical');
   const [currencySymbol, setCurrencySymbol] = useState('LKR');
   const [startingCash, setStartingCash] = useState('15000');
   const [passGoAmount, setPassGoAmount] = useState('2000');
+  const [defaultRounds, setDefaultRounds] = useState(String(DEFAULT_MORTGAGE_DEFAULT_ROUNDS));
   const [unlimitedBank, setUnlimitedBank] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -184,17 +192,26 @@ export function LobbyView({ user }: LobbyViewProps) {
       passGoAmount.trim() !== '' && Number.isFinite(Number(passGoAmount))
         ? Math.max(0, Math.min(100000, Math.round(Number(passGoAmount))))
         : 2000;
+    const parsedDefaultRounds =
+      defaultRounds.trim() !== '' && Number.isFinite(Number(defaultRounds))
+        ? Math.max(
+            0,
+            Math.min(MAX_MORTGAGE_DEFAULT_ROUNDS, Math.round(Number(defaultRounds)))
+          )
+        : DEFAULT_MORTGAGE_DEFAULT_ROUNDS;
 
     setActiveAction('create');
     setSubmitting(true);
     try {
       await roomService.createRoom({
         hostName: hostName.trim(),
+        boardEnabled: gameMode === 'online',
         settings: {
           name: roomName.trim() || `${hostName.trim()}'s Table`,
           currencySymbol,
           startingCash: parsedStartingCash,
           passGoAmount: parsedPassGo,
+          mortgageDefaultRounds: parsedDefaultRounds,
           unlimitedBank,
         },
       });
@@ -373,6 +390,49 @@ export function LobbyView({ user }: LobbyViewProps) {
                 />
               </div>
 
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {t('lobby.tableMode')}
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label={t('lobby.tableMode')}
+                  className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={gameMode === 'physical'}
+                    onClick={() => setGameMode('physical')}
+                    className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      gameMode === 'physical'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Landmark size={14} className={gameMode === 'physical' ? 'text-[#009E60]' : ''} />
+                    <span className="truncate">{t('lobby.modePhysical')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={gameMode === 'online'}
+                    onClick={() => setGameMode('online')}
+                    className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      gameMode === 'online'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <LayoutGrid size={14} className={gameMode === 'online' ? 'text-[#009E60]' : ''} />
+                    <span className="truncate">{t('lobby.modeOnline')}</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug px-0.5">
+                  {gameMode === 'online' ? t('lobby.modeOnlineDesc') : t('lobby.modePhysicalDesc')}
+                </p>
+              </div>
+
               <div>
                 <button
                   type="button"
@@ -478,6 +538,33 @@ export function LobbyView({ user }: LobbyViewProps) {
                               className="w-full min-h-[44px] px-3 py-2 text-sm font-num font-semibold bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#009E60]/60 focus:border-[#009E60]"
                             />
                           </div>
+                        </div>
+
+                        <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 p-3 flex items-center justify-between gap-3">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <Clock size={15} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <label
+                                htmlFor="default-rounds"
+                                className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                              >
+                                {t('lobby.defaultRoundsLabel')}
+                              </label>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                                {t('lobby.defaultRoundsHint')}
+                              </p>
+                            </div>
+                          </div>
+                          <input
+                            id="default-rounds"
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            max={MAX_MORTGAGE_DEFAULT_ROUNDS}
+                            value={defaultRounds}
+                            onChange={(e) => setDefaultRounds(e.target.value)}
+                            className="w-20 min-h-[40px] px-2.5 py-1.5 text-sm text-center font-num font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#009E60]/60 focus:border-[#009E60] shrink-0"
+                          />
                         </div>
 
                         <label className="flex items-center justify-between gap-4 min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer">
@@ -611,9 +698,20 @@ export function LobbyView({ user }: LobbyViewProps) {
                       exit={{ opacity: 0, y: -4 }}
                       className="mt-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200/70 dark:border-blue-900/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                     >
-                      <span className="font-semibold text-blue-900 dark:text-blue-200 truncate">
-                        {roomPreview.name}
-                      </span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-semibold text-blue-900 dark:text-blue-200 truncate">
+                          {roomPreview.name}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                            roomPreview.boardEnabled
+                              ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {roomPreview.boardEnabled ? t('lobby.modeOnline') : t('lobby.modePhysical')}
+                        </span>
+                      </div>
                       <span className="font-num font-semibold text-blue-700 dark:text-blue-300 shrink-0">
                         {roomPreview.playerCount}p · {roomPreview.currencySymbol}
                         {roomPreview.startingCash.toLocaleString()}
@@ -715,9 +813,18 @@ export function LobbyView({ user }: LobbyViewProps) {
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-num">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-num">
                       <span className="font-mono font-bold tracking-wider text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">
                         {r.code}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          r.boardEnabled
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {r.boardEnabled ? t('lobby.modeOnline') : t('lobby.modePhysical')}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Users size={13} />

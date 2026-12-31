@@ -682,24 +682,31 @@ export function BankDeedStack() {
                       )}
                       {isOwned &&
                         deed.ownershipStatus === 'mortgaged' &&
-                        mortgageDefaultRounds > 0 && (
-                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-900/60">
-                            <span
-                              className={`inline-flex items-center gap-1.5 text-[11px] font-bold ${
-                                typeof deed.mortgageRoundsRemaining === 'number' &&
-                                deed.mortgageRoundsRemaining <= 1
-                                  ? 'text-rose-700 dark:text-rose-300'
-                                  : 'text-amber-800 dark:text-amber-300'
-                              }`}
+                        mortgageDefaultRounds > 0 && (() => {
+                          const rem =
+                            typeof deed.mortgageRoundsRemaining === 'number'
+                              ? deed.mortgageRoundsRemaining
+                              : mortgageDefaultRounds;
+                          const colorCls =
+                            rem <= 1
+                              ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200/90 dark:border-rose-900/70 text-rose-700 dark:text-rose-300'
+                              : rem === 2
+                                ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900/60 text-amber-800 dark:text-amber-300'
+                                : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200';
+                          return (
+                            <div
+                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border ${colorCls}`}
                             >
-                              <Clock size={12} className="shrink-0" />
-                              {formatMortgageCountdown(
-                                mortgageDefaultRounds,
-                                deed.mortgageRoundsRemaining
-                              )}
-                            </span>
-                          </div>
-                        )}
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+                                <Clock size={12} className="shrink-0" />
+                                {formatMortgageCountdown(
+                                  mortgageDefaultRounds,
+                                  deed.mortgageRoundsRemaining
+                                )}
+                              </span>
+                            </div>
+                          );
+                        })()}
                     </div>
                   </div>
 

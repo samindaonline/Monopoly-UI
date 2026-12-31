@@ -13,7 +13,7 @@ export const MONOPOLY_BILLS = [500, 100, 50, 20, 10, 5, 1] as const;
 
 export const DEFAULT_JAIL_BAIL_FINE = 500;
 export const MAX_JAIL_ATTEMPTS = 3;
-export const DEFAULT_MORTGAGE_DEFAULT_ROUNDS = 0; // 0 = disabled
+export const DEFAULT_MORTGAGE_DEFAULT_ROUNDS = 6; // default 6 rounds (0 = disabled)
 export const MAX_MORTGAGE_DEFAULT_ROUNDS = 50;
 
 export interface Player {

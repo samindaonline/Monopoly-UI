@@ -26,7 +26,12 @@ import {
   getRiskTierLabel,
   planLoanDefaultSettlement,
 } from '../utils/bankLoanCalculator';
-import { formatMoney, formatTimeShort } from '../utils/format';
+import {
+  formatLoanDefaultCountdown,
+  formatMoney,
+  formatTimeShort,
+  getMortgageDefaultRounds,
+} from '../utils/format';
 import { ModernSelect, type ModernSelectOption } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -38,10 +43,21 @@ const FILTER_OPTIONS: Array<{ id: LoanFilter; labelKey: string }> = [
   { id: 'defaulted', labelKey: 'loans.filterDefaulted' },
 ];
 
-const TERM_ROUNDS_OPTIONS = Array.from(
-  { length: MAX_LOAN_TERM_ROUNDS - MIN_LOAN_TERM_ROUNDS + 1 },
-  (_, i) => MIN_LOAN_TERM_ROUNDS + i
-);
+function buildTermPresetOptions(maxRounds: number): number[] {
+  if (maxRounds <= 0) return [];
+  if (maxRounds <= 6) {
+    return Array.from({ length: maxRounds }, (_, i) => i + 1);
+  }
+  const set = new Set<number>([
+    1,
+    2,
+    3,
+    Math.max(4, Math.round(maxRounds / 2)),
+    Math.max(4, maxRounds - 2),
+    maxRounds,
+  ]);
+  return Array.from(set).sort((a, b) => a - b);
+}
 
 export function LoansView() {
   const { t } = useTranslation();
@@ -50,6 +66,13 @@ export function LoansView() {
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const { items, filterStatus } = useAppSelector((s) => s.loans);
   const currency = room.settings?.currencySymbol || 'LKR';
+  const roomDefaultRounds = getMortgageDefaultRounds(room.settings);
+  const effectiveMaxRounds =
+    roomDefaultRounds > 0 ? Math.min(MAX_LOAN_TERM_ROUNDS, roomDefaultRounds) : 0;
+  const termPresetOptions = useMemo(
+    () => buildTermPresetOptions(effectiveMaxRounds),
+    [effectiveMaxRounds]
+  );
   const currentPlayerId = room.currentPlayerId || '';
   const currentPlayer = room.players.find((p) => p.id === currentPlayerId) || null;
   const isBanker = Boolean(
@@ -60,7 +83,9 @@ export function LoansView() {
   const [applyOpen, setApplyOpen] = useState(false);
   const [lenderId, setLenderId] = useState('BANK');
   const [principalInput, setPrincipalInput] = useState('');
-  const [termRounds, setTermRounds] = useState(DEFAULT_LOAN_TERM_ROUNDS);
+  const [termRounds, setTermRounds] = useState(
+    effectiveMaxRounds > 0 ? effectiveMaxRounds : DEFAULT_LOAN_TERM_ROUNDS
+  );
   const [usePlayerTermRounds, setUsePlayerTermRounds] = useState(false);
   const [selectedCollateral, setSelectedCollateral] = useState<number[]>([]);
   const [playerInterestInput, setPlayerInterestInput] = useState('0');
@@ -113,24 +138,29 @@ export function LoansView() {
   }, [freeOwnedDeeds, selectedValidCollateral]);
 
   const parsedPrincipal = Math.max(0, Math.round(Number(principalInput) || 0));
+  const clampedTermRounds =
+    effectiveMaxRounds > 0
+      ? Math.max(MIN_LOAN_TERM_ROUNDS, Math.min(effectiveMaxRounds, Math.round(termRounds || effectiveMaxRounds)))
+      : 0;
 
   const bankQuote = useMemo(
     () =>
       calculateDynamicBankLoanQuote({
         principal: parsedPrincipal,
-        termRounds,
+        termRounds: effectiveMaxRounds > 0 ? clampedTermRounds : DEFAULT_LOAN_TERM_ROUNDS,
         grossLimit: myCreditProfile.grossLimit,
         existingBankDebt:
           myCreditProfile.existingActiveBankDebt + myCreditProfile.pendingBankPrincipal,
         collateralValue: selectedCollateralValue,
       }),
     [
+      clampedTermRounds,
+      effectiveMaxRounds,
       myCreditProfile.existingActiveBankDebt,
       myCreditProfile.grossLimit,
       myCreditProfile.pendingBankPrincipal,
       parsedPrincipal,
       selectedCollateralValue,
-      termRounds,
     ]
   );
 
@@ -159,7 +189,7 @@ export function LoansView() {
   const openApplyModal = () => {
     setLenderId('BANK');
     setSelectedCollateral([]);
-    setTermRounds(DEFAULT_LOAN_TERM_ROUNDS);
+    setTermRounds(effectiveMaxRounds > 0 ? effectiveMaxRounds : DEFAULT_LOAN_TERM_ROUNDS);
     setUsePlayerTermRounds(false);
     setPlayerInterestInput('0');
     setCustomTermsInput('');
@@ -213,11 +243,13 @@ export function LoansView() {
         principal: parsedPrincipal,
         ...(isBankApplication
           ? {
-              termRounds,
+              ...(effectiveMaxRounds > 0 ? { termRounds: clampedTermRounds } : {}),
               collateralSpaceIndexes: selectedValidCollateral,
             }
           : {
-              ...(usePlayerTermRounds ? { termRounds } : {}),
+              ...(effectiveMaxRounds > 0 && usePlayerTermRounds
+                ? { termRounds: clampedTermRounds }
+                : {}),
               ...(selectedValidCollateral.length > 0
                 ? { collateralSpaceIndexes: selectedValidCollateral }
                 : {}),
@@ -552,31 +584,52 @@ export function LoansView() {
 
                     {/* Unified Loan Round Countdown (Bank & Player Loans) */}
                     {typeof loan.termRounds === 'number' && (
-                      <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
-                        <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                          <Clock size={13} />
-                          <span>{t('loans.repaymentTerm')}</span>
-                        </span>
-                        <span
-                          className={`font-num tabular-nums font-semibold ${
-                            loan.status === 'defaulted'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : loan.status === 'active' && loan.roundsRemaining === 1
-                                ? 'text-amber-600 dark:text-amber-400'
+                      <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                            <Clock size={13} />
+                            <span>{t('loans.repaymentTerm')}</span>
+                          </span>
+                          <span
+                            className={`font-num tabular-nums font-semibold ${
+                              loan.status === 'defaulted'
+                                ? 'text-rose-600 dark:text-rose-400'
                                 : 'text-slate-800 dark:text-slate-200'
-                          }`}
-                        >
-                          {loan.status === 'repaid'
-                            ? t('loans.completedTerm', {
-                                count: `${loan.termRounds} ${loan.termRounds === 1 ? t('loans.roundSingle') : t('loans.roundPlural')}`,
-                              })
-                            : loan.status === 'defaulted'
-                              ? t('loans.defaultedRoundsLeft')
-                              : t('loans.roundsLeftOf', {
-                                  rem: loan.roundsRemaining ?? loan.termRounds,
-                                  total: `${loan.termRounds} ${(loan.roundsRemaining ?? loan.termRounds) === 1 ? t('loans.roundSingle') : t('loans.roundPlural')}`,
-                                })}
-                        </span>
+                            }`}
+                          >
+                            {loan.status === 'repaid'
+                              ? t('loans.completedTerm', {
+                                  count: `${loan.termRounds} ${loan.termRounds === 1 ? t('loans.roundSingle') : t('loans.roundPlural')}`,
+                                })
+                              : loan.status === 'defaulted'
+                                ? t('loans.defaultedRoundsLeft')
+                                : t('loans.roundsLeftOf', {
+                                    rem: loan.roundsRemaining ?? loan.termRounds,
+                                    total: `${loan.termRounds} ${(loan.roundsRemaining ?? loan.termRounds) === 1 ? t('loans.roundSingle') : t('loans.roundPlural')}`,
+                                  })}
+                          </span>
+                        </div>
+                        {loan.status === 'active' &&
+                          typeof loan.roundsRemaining === 'number' && (() => {
+                            const countdownText = formatLoanDefaultCountdown(loan.roundsRemaining);
+                            if (!countdownText) return null;
+                            const colorCls =
+                              loan.roundsRemaining <= 1
+                                ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/70'
+                                : loan.roundsRemaining === 2
+                                  ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900/70'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700';
+                            return (
+                              <div>
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${colorCls}`}
+                                >
+                                  <Clock size={12} className="shrink-0" />
+                                  {countdownText}
+                                </span>
+                              </div>
+                            );
+                          })()}
                       </div>
                     )}
 
@@ -993,7 +1046,10 @@ export function LoansView() {
                       {
                         value: 'BANK',
                         label: t('loans.centralBank'),
-                        sublabel: t('loans.dynamicRateSub'),
+                        sublabel:
+                          effectiveMaxRounds > 0
+                            ? t('loans.dynamicRateRoundsSub', { max: effectiveMaxRounds })
+                            : t('loans.dynamicRateNoRoundsSub'),
                         icon: (
                           <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
                             <Landmark size={14} />
@@ -1133,10 +1189,12 @@ export function LoansView() {
                         </div>
                         <div className="flex items-baseline justify-between pt-1">
                           <span className="text-sm font-medium text-amber-950 dark:text-amber-100">
-                            {t('loans.totalDueInRounds', {
-                              count: bankQuote.termRounds,
-                              unit: bankQuote.termRounds === 1 ? t('loans.roundCapSingle') : t('loans.roundCapPlural'),
-                            })}
+                            {effectiveMaxRounds > 0
+                              ? t('loans.totalDueInRounds', {
+                                  count: bankQuote.termRounds,
+                                  unit: bankQuote.termRounds === 1 ? t('loans.roundCapSingle') : t('loans.roundCapPlural'),
+                                })
+                              : t('loans.totalDue')}
                           </span>
                           <span className="font-num tabular-nums text-lg font-bold text-amber-700 dark:text-amber-300">
                             {formatMoney(bankQuote.totalDue, currency)}
@@ -1225,45 +1283,78 @@ export function LoansView() {
                 </div>
               )}
 
-              {/* Repayment Term Selector (Required for Bank, Optional for P2P) */}
+              {/* Repayment Term Selector (Bounded by Room Default Rounds) */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-500 dark:text-slate-400">
-                    {isBankApplication
-                      ? t('loans.repaymentTermRounds')
-                      : t('loans.repaymentTermOptional')}
-                  </span>
-                  {isBankApplication ? (
-                    <span className="font-num tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
-                      {termRounds} {termRounds === 1 ? t('loans.roundSingle') : t('loans.roundPlural')}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setUsePlayerTermRounds((v) => !v)}
-                      className="text-amber-600 dark:text-amber-400 font-semibold hover:underline"
-                    >
-                      {usePlayerTermRounds ? t('loans.removeLimit') : t('loans.setRoundLimit')}
-                    </button>
-                  )}
-                </div>
-                {(isBankApplication || usePlayerTermRounds) && (
-                  <div className="grid grid-cols-6 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-                    {TERM_ROUNDS_OPTIONS.map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setTermRounds(r)}
-                        className={`min-h-[44px] rounded-lg font-num tabular-nums text-sm font-bold transition-colors ${
-                          termRounds === r
-                            ? 'bg-amber-500 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        {r}
-                      </button>
-                    ))}
+                {effectiveMaxRounds === 0 ? (
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 px-3 py-2 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                    <Clock size={14} className="shrink-0 text-slate-400" />
+                    <span>{t('loans.defaultCountdownDisabled')}</span>
                   </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-500 dark:text-slate-400">
+                        {isBankApplication
+                          ? t('loans.repaymentTermRounds')
+                          : t('loans.repaymentTermOptional')}
+                      </span>
+                      {isBankApplication ? (
+                        <span className="font-num tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
+                          {clampedTermRounds}{' '}
+                          {clampedTermRounds === 1 ? t('loans.roundSingle') : t('loans.roundPlural')}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setUsePlayerTermRounds((v) => !v)}
+                          className="text-amber-600 dark:text-amber-400 font-semibold hover:underline"
+                        >
+                          {usePlayerTermRounds ? t('loans.removeLimit') : t('loans.setRoundLimit')}
+                        </button>
+                      )}
+                    </div>
+                    {(isBankApplication || usePlayerTermRounds) && (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 grid grid-cols-6 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                            {termPresetOptions.map((r) => (
+                              <button
+                                key={r}
+                                type="button"
+                                onClick={() => setTermRounds(r)}
+                                className={`min-h-[42px] rounded-lg font-num tabular-nums text-sm font-bold transition-colors ${
+                                  clampedTermRounds === r
+                                    ? 'bg-amber-500 text-white shadow-xs'
+                                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                              >
+                                {r}
+                              </button>
+                            ))}
+                          </div>
+                          {effectiveMaxRounds > 6 && (
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={MIN_LOAN_TERM_ROUNDS}
+                              max={effectiveMaxRounds}
+                              value={clampedTermRounds}
+                              onChange={(e) => {
+                                const val = Math.round(Number(e.target.value));
+                                if (Number.isFinite(val)) {
+                                  setTermRounds(
+                                    Math.max(MIN_LOAN_TERM_ROUNDS, Math.min(effectiveMaxRounds, val))
+                                  );
+                                }
+                              }}
+                              aria-label={t('loans.repaymentTermRounds')}
+                              className="w-16 min-h-[44px] px-2 py-1.5 text-center font-num tabular-nums text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 shrink-0"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 

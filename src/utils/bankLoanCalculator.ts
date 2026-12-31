@@ -8,8 +8,8 @@ import type {
 } from '../types/monopoly';
 
 export const MIN_LOAN_TERM_ROUNDS = 1;
-export const MAX_LOAN_TERM_ROUNDS = 6;
-export const DEFAULT_LOAN_TERM_ROUNDS = 3;
+export const MAX_LOAN_TERM_ROUNDS = 50;
+export const DEFAULT_LOAN_TERM_ROUNDS = 6;
 
 export const MIN_BANK_INTEREST_PERCENT = 10;
 export const MAX_BANK_INTEREST_PERCENT = 35;
@@ -254,7 +254,7 @@ export function calculateDynamicBankLoanQuote(params: {
   }
 
   const baseRate = MIN_BANK_INTEREST_PERCENT;
-  const roundSurcharge = Math.round((termRounds - 1) * 2.5);
+  const roundSurcharge = Math.round((Math.min(12, termRounds) - 1) * 2);
   const collateralDiscount =
     principal > 0 && collateralValue >= principal ? 2 : 0;
 

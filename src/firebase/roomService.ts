@@ -1449,6 +1449,7 @@ class FirebaseRoomService {
   public async createRoom(params: {
     hostName: string;
     settings: Partial<RoomSettings>;
+    boardEnabled?: boolean;
   }): Promise<string> {
     const uid = this.requireUid();
     const trimmedName = params.hostName.trim().slice(0, 32);
@@ -1483,6 +1484,7 @@ class FirebaseRoomService {
       unlimitedBank: params.settings.unlimitedBank ?? true,
     };
 
+    const startOnlineMode = Boolean(params.boardEnabled);
     const bankBalance = settings.unlimitedBank ? 0 : 205800;
     const batch = writeBatch(db);
     const roomRef = doc(db, 'rooms', code);
@@ -1495,7 +1497,7 @@ class FirebaseRoomService {
       ownerUid: uid,
       bankerId: uid,
       bankBalance,
-      boardEnabled: false,
+      boardEnabled: startOnlineMode,
       diceEnabled: false,
       diceOrderEnabled: false,
       diceTurnOrder: [],
@@ -1528,13 +1530,35 @@ class FirebaseRoomService {
 
     batch.set(playerRef, playerDoc);
 
+    if (startOnlineMode) {
+      const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
+      batch.set(boardStateRef, {
+        id: 'current',
+        currentTurnPlayerId: uid,
+        turnOrder: [uid],
+        turnSeq: 1,
+        turnPhase: 'awaiting_roll',
+        activityLog: [
+          {
+            id: createSafeId('act'),
+            actorId: uid,
+            actorName: trimmedName,
+            summary: 'Online Mode interactive board initialized.',
+            kind: 'config',
+            createdAt: Date.now(),
+          },
+        ],
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     batch.set(
       ntfRef,
       buildNotificationDoc({
         id: ntfId,
         category: 'room',
         title: 'Room Opened',
-        message: `${trimmedName} opened "${settings.name}" as Banker.`,
+        message: `${trimmedName} opened "${settings.name}" as Banker (${startOnlineMode ? 'Online Mode' : 'Physical Mode'}).`,
         highlight: false,
         createdBy: uid,
       })
@@ -1542,6 +1566,19 @@ class FirebaseRoomService {
 
     try {
       await batch.commit();
+      if (startOnlineMode) {
+        void this.callBoardApi('/api/board/sync-turn', {
+          roomCode: code,
+          boardEnabled: true,
+          currentTurnPlayerId: uid,
+          turnOrder: [uid],
+          turnSeq: 1,
+          turnPhase: 'awaiting_roll',
+          bankerId: uid,
+          ownerUid: uid,
+          forceReset: true,
+        }).catch(() => {});
+      }
       this.subscribeToRoom(code);
       return code;
     } catch (error) {
@@ -1793,9 +1830,16 @@ class FirebaseRoomService {
             }
           }
         }
-        if (passGoLoanRefs.length > 0) {
+        const shouldCheckMortgages =
+          !snapshotState.room.boardEnabled &&
+          getMortgageDefaultRounds(snapshotState.room.settings) > 0;
+        if (passGoLoanRefs.length > 0 || shouldCheckMortgages) {
           const spacesSnap = await getDocs(
-            query(collection(db, 'rooms', code, 'boardSpaces'), limit(40))
+            query(
+              collection(db, 'rooms', code, 'boardSpaces'),
+              where('ownerId', '==', params.toPlayerId),
+              limit(40)
+            )
           );
           for (const s of spacesSnap.docs) {
             const sd = s.data();
@@ -1803,6 +1847,8 @@ class FirebaseRoomService {
               passGoSpaceRefs.push({ index: sd.index, ref: s.ref });
             }
           }
+        }
+        if (passGoLoanRefs.length > 0) {
           for (const lId of lenderIdSet) {
             passGoLenderRefs.push({
               id: lId,
@@ -1874,18 +1920,22 @@ class FirebaseRoomService {
         );
 
         if (params.isPassGo) {
+          const txSpaceOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
+          const spaceRefByIndex = new Map<number, ReturnType<typeof doc>>();
+          spaceSnaps.forEach((snap, i) => {
+            if (!snap.exists()) return;
+            const sd = snap.data();
+            const idx = Number(sd.index ?? passGoSpaceRefs[i].index);
+            txSpaceOverrides[idx] = sd as Partial<BoardSpaceOverride>;
+            spaceRefByIndex.set(idx, passGoSpaceRefs[i].ref);
+          });
+
+          const seizedSpaceIndexes = new Set<number>();
+          const liquidatedSpaceIndexes = new Set<number>();
+          const pendingSpaceUpdates = new Map<number, Record<string, unknown>>();
+
           // Process active Bank & player loan round countdowns (and automatic liquidation/transfer if due)
           if (loanSnaps.length > 0) {
-            const txSpaceOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
-            const spaceRefByIndex = new Map<number, ReturnType<typeof doc>>();
-            spaceSnaps.forEach((snap, i) => {
-              if (!snap.exists()) return;
-              const sd = snap.data();
-              const idx = Number(sd.index ?? passGoSpaceRefs[i].index);
-              txSpaceOverrides[idx] = sd as Partial<BoardSpaceOverride>;
-              spaceRefByIndex.set(idx, passGoSpaceRefs[i].ref);
-            });
-
             const lenderStates = new Map<
               string,
               { ref: ReturnType<typeof doc>; name: string; balance: number; changed: boolean }
@@ -1900,10 +1950,6 @@ class FirebaseRoomService {
                 changed: false,
               });
             });
-
-            const seizedSpaceIndexes = new Set<number>();
-            const liquidatedSpaceIndexes = new Set<number>();
-            const pendingSpaceUpdates = new Map<number, Record<string, unknown>>();
 
             for (let i = 0; i < loanSnaps.length; i += 1) {
               const lSnap = loanSnaps[i];
@@ -1982,6 +2028,8 @@ class FirebaseRoomService {
                       ownerName: deleteField(),
                       houses: 0,
                       hasHotel: false,
+                      mortgageRoundsRemaining: deleteField(),
+                      mortgagedAtRound: deleteField(),
                       updatedAt: serverTimestamp(),
                     });
                   } else {
@@ -2112,12 +2160,6 @@ class FirebaseRoomService {
               }
             }
 
-            // Flush deduplicated boardSpace updates
-            for (const [spaceIdx, payload] of pendingSpaceUpdates.entries()) {
-              const sRef = spaceRefByIndex.get(spaceIdx);
-              if (sRef) tx.update(sRef, payload);
-            }
-
             // Flush updated lender player balances
             for (const lenderState of lenderStates.values()) {
               if (lenderState.changed) {
@@ -2127,6 +2169,82 @@ class FirebaseRoomService {
                 });
               }
             }
+          }
+
+          // In non-board modes (Dice-only / Banking-only), Banker Pass GO also counts down mortgaged deed timers
+          const effectiveMortgageDefaultRounds = getMortgageDefaultRounds(settings);
+          if (
+            !roomData.boardEnabled &&
+            effectiveMortgageDefaultRounds > 0 &&
+            spaceSnaps.length > 0
+          ) {
+            for (let i = 0; i < spaceSnaps.length; i += 1) {
+              const sSnap = spaceSnaps[i];
+              if (!sSnap.exists()) continue;
+              const sData = sSnap.data();
+              const spaceIdx = Number(sData.index ?? passGoSpaceRefs[i].index);
+              if (
+                sData.ownerId !== params.toPlayerId ||
+                sData.ownershipStatus !== 'mortgaged' ||
+                seizedSpaceIndexes.has(spaceIdx)
+              ) {
+                continue;
+              }
+              const hasTimer =
+                typeof sData.mortgageRoundsRemaining === 'number' &&
+                Number.isFinite(sData.mortgageRoundsRemaining);
+              const rawCurrent = hasTimer
+                ? Math.max(0, Math.round(sData.mortgageRoundsRemaining))
+                : effectiveMortgageDefaultRounds;
+              const clampedCurrent = Math.min(rawCurrent, effectiveMortgageDefaultRounds);
+              const nextRemaining = clampedCurrent - 1;
+              const hasBuildings = Boolean(sData.hasHotel) || Number(sData.houses ?? 0) > 0;
+              const propName = String(sData.name || 'Property');
+              const ownerLabel = String(sData.ownerName || targetData.name || 'Player');
+
+              if (nextRemaining <= 0 && !hasBuildings) {
+                pendingSpaceUpdates.set(spaceIdx, {
+                  ownerId: deleteField(),
+                  ownerName: deleteField(),
+                  ownershipStatus: 'unowned',
+                  houses: 0,
+                  hasHotel: false,
+                  mortgageRoundsRemaining: deleteField(),
+                  mortgagedAtRound: deleteField(),
+                  updatedAt: serverTimestamp(),
+                });
+                const defNtfId = createSafeId('ntf');
+                tx.set(
+                  doc(db, 'rooms', code, 'notifications', defNtfId),
+                  buildNotificationDoc({
+                    id: defNtfId,
+                    category: 'room',
+                    title: 'Mortgage Defaulted',
+                    message: `${ownerLabel}'s mortgage on ${propName} defaulted. It now belongs to the Bank.`.slice(
+                      0,
+                      200
+                    ),
+                    highlight: true,
+                    createdBy: uid,
+                  })
+                );
+              } else if (nextRemaining >= 1) {
+                const timerUpdate: Record<string, unknown> = {
+                  mortgageRoundsRemaining: nextRemaining,
+                  updatedAt: serverTimestamp(),
+                };
+                if (typeof sData.mortgagedAtRound !== 'number') {
+                  timerUpdate.mortgagedAtRound = 0;
+                }
+                pendingSpaceUpdates.set(spaceIdx, timerUpdate);
+              }
+            }
+          }
+
+          // Flush deduplicated boardSpace updates (loan defaults + mortgage countdowns/foreclosures)
+          for (const [spaceIdx, payload] of pendingSpaceUpdates.entries()) {
+            const sRef = spaceRefByIndex.get(spaceIdx);
+            if (sRef) tx.update(sRef, payload);
           }
 
           const prevGdp = calculateTableGdp(prevPlayers, prevTxs, settings);
@@ -3146,17 +3264,20 @@ class FirebaseRoomService {
           collateralValue += owned.totalValue;
         }
 
+        const roomDefaultRounds = getMortgageDefaultRounds(settings);
+        const maxConfiguredRounds = roomDefaultRounds > 0 ? roomDefaultRounds : MAX_LOAN_TERM_ROUNDS;
         const hasTermRounds =
-          isBankLoan ||
-          (params.termRounds !== undefined &&
-            params.termRounds !== null &&
-            Number.isFinite(Number(params.termRounds)));
+          roomDefaultRounds > 0 &&
+          (isBankLoan ||
+            (params.termRounds !== undefined &&
+              params.termRounds !== null &&
+              Number.isFinite(Number(params.termRounds))));
         const safeRounds = hasTermRounds
           ? Math.max(
               MIN_LOAN_TERM_ROUNDS,
               Math.min(
-                MAX_LOAN_TERM_ROUNDS,
-                Math.round(params.termRounds ?? DEFAULT_LOAN_TERM_ROUNDS)
+                maxConfiguredRounds,
+                Math.round(params.termRounds ?? roomDefaultRounds)
               )
             )
           : undefined;
@@ -3214,7 +3335,7 @@ class FirebaseRoomService {
               id: ntfId,
               category: 'loan',
               title: 'Bank Loan Application',
-              message: `${borrowerData.name} applied for ${formatMoneySimple(curr, principal)} (${quote.interestPercent}%, ${quote.termRounds} ${quote.termRounds === 1 ? 'round' : 'rounds'}, ${uniqueCollateral.length} pledged).`.slice(0, 200),
+              message: `${borrowerData.name} applied for ${formatMoneySimple(curr, principal)} (${quote.interestPercent}%, ${safeRounds !== undefined ? `${quote.termRounds} ${quote.termRounds === 1 ? 'round' : 'rounds'}, ` : ''}${uniqueCollateral.length} pledged).`.slice(0, 200),
               amount: principal,
               highlight: true,
               createdBy: uid,
@@ -3679,6 +3800,8 @@ class FirebaseRoomService {
                 ownerName: deleteField(),
                 houses: 0,
                 hasHotel: false,
+                mortgageRoundsRemaining: deleteField(),
+                mortgagedAtRound: deleteField(),
                 updatedAt: serverTimestamp(),
               });
             } else {
@@ -3923,11 +4046,15 @@ class FirebaseRoomService {
         );
         const nextStatus: Loan['status'] = nextRepaid >= Number(loanData.totalDue) ? 'repaid' : 'active';
 
-        tx.update(loanRef, {
+        const loanRepayPayload: Record<string, unknown> = {
           amountRepaid: nextRepaid,
           status: nextStatus,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (nextStatus === 'repaid' && typeof loanData.roundsRemaining === 'number') {
+          loanRepayPayload.roundsRemaining = 0;
+        }
+        tx.update(loanRef, loanRepayPayload);
 
         const txId = createSafeId('tx');
         tx.set(doc(db, 'rooms', code, 'transactions', txId), {
@@ -5076,10 +5203,10 @@ class FirebaseRoomService {
           buildNotificationDoc({
             id: ntfId,
             category: 'room',
-            title: enabled ? 'Monopoly Board Enabled' : 'Monopoly Board Disabled',
+            title: enabled ? 'Online Mode Enabled' : 'Physical Mode Enabled',
             message: enabled
-              ? 'The interactive Monopoly Global Edition board is now open for all players.'
-              : 'The Banker disabled the Monopoly Board for this room.',
+              ? 'Switched to Online Mode — the interactive 40-space board is now live for all players.'
+              : 'Switched to Physical Mode — Monivo now serves as your companion bank, dice, and ledger.',
             highlight: enabled,
             createdBy: uid,
           })
@@ -6102,7 +6229,19 @@ class FirebaseRoomService {
           createdAt: Date.now(),
         };
 
-        tx.update(playerRef, {
+        const roomData = roomSnap.data();
+        const rollSettings = roomData.settings as RoomSettings;
+        const rollCurr = rollSettings?.currencySymbol || '$';
+        const configuredPassGo = Math.max(0, Math.round(Number(rollSettings?.passGoAmount ?? 2000)));
+        const actualGoPayout =
+          effectivePassedGo && configuredPassGo > 0
+            ? rollSettings?.unlimitedBank
+              ? configuredPassGo
+              : Math.min(configuredPassGo, Math.max(0, Number(roomData.bankBalance ?? 0)))
+            : 0;
+        const prevPlayerBalance = Number(playerData.balance ?? 0);
+
+        const playerUpdatePayload: Record<string, unknown> = {
           boardPosition: effectiveToPos,
           inJail: effectiveSentToJail
             ? true
@@ -6115,7 +6254,46 @@ class FirebaseRoomService {
               ? clampJailAttempts(Number(playerData.jailAttempts ?? 0) + 1)
               : clampJailAttempts(playerData.jailAttempts),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (actualGoPayout > 0) {
+          playerUpdatePayload.balance = prevPlayerBalance + actualGoPayout;
+        }
+        tx.update(playerRef, playerUpdatePayload);
+
+        if (actualGoPayout > 0) {
+          if (!rollSettings?.unlimitedBank) {
+            tx.update(roomRef, {
+              bankBalance: Math.max(0, Number(roomData.bankBalance ?? 0) - actualGoPayout),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          const passGoTxId = createSafeId('tx');
+          tx.set(doc(db, 'rooms', code, 'transactions', passGoTxId), {
+            id: passGoTxId,
+            type: 'pass_go',
+            fromId: 'BANK',
+            fromName: 'Bank',
+            toId: uid,
+            toName: String(playerData.name || player.name).slice(0, 40),
+            amount: actualGoPayout,
+            note: 'Passed GO',
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+          const passGoNtfId = createSafeId('ntf');
+          tx.set(
+            doc(db, 'rooms', code, 'notifications', passGoNtfId),
+            buildNotificationDoc({
+              id: passGoNtfId,
+              category: 'bank_payout',
+              title: 'Pass GO Payout',
+              message: `${player.name} passed GO and collected ${formatMoneySimple(rollCurr, actualGoPayout)} from the Bank.`,
+              amount: actualGoPayout,
+              highlight: true,
+              createdBy: uid,
+            })
+          );
+        }
 
         tx.update(boardStateRef, {
           lastRoll: effectiveRoll,
@@ -6751,28 +6929,71 @@ class FirebaseRoomService {
       const roomRef = doc(db, 'rooms', code);
       const boardStateRef = doc(db, 'rooms', code, 'boardState', 'current');
 
-      // Only query the outgoing player's boardSpaces when Mortgage Default timer is enabled
+      // Pre-fetch the outgoing player's active loans, lenders, and owned boardSpaces for round countdowns
       const initialDefaultRounds = getMortgageDefaultRounds(room.settings);
-      let candidateSpaceRefs: Array<ReturnType<typeof doc>> = [];
-      if (initialDefaultRounds > 0) {
-        const ownedSpacesSnap = await getDocs(
+      const turnLoanRefs: Array<{ id: string; lenderId: string; ref: ReturnType<typeof doc> }> = [];
+      const turnLenderRefs: Array<{ id: string; ref: ReturnType<typeof doc> }> = [];
+      let candidateSpaceRefs: Array<{ index: number; ref: ReturnType<typeof doc> }> = [];
+
+      if (!keepSamePlayerForDoubles) {
+        const activeLoansSnap = await getDocs(
           query(
-            collection(db, 'rooms', code, 'boardSpaces'),
-            where('ownerId', '==', outgoingPlayerId),
-            limit(28)
+            collection(db, 'rooms', code, 'loans'),
+            where('borrowerId', '==', outgoingPlayerId),
+            limit(30)
           )
         );
-        candidateSpaceRefs = ownedSpacesSnap.docs
-          .filter((d) => d.data().ownershipStatus === 'mortgaged')
-          .map((d) => d.ref);
+        const lenderIdSet = new Set<string>();
+        for (const d of activeLoansSnap.docs) {
+          const ld = d.data();
+          if (
+            ld.status === 'active' &&
+            typeof ld.roundsRemaining === 'number' &&
+            ld.roundsRemaining > 0
+          ) {
+            const lId = String(ld.lenderId || '');
+            turnLoanRefs.push({ id: d.id, lenderId: lId, ref: d.ref });
+            if (lId && lId !== 'BANK') {
+              lenderIdSet.add(lId);
+            }
+          }
+        }
+        for (const lId of lenderIdSet) {
+          turnLenderRefs.push({
+            id: lId,
+            ref: doc(db, 'rooms', code, 'players', lId),
+          });
+        }
+
+        if (initialDefaultRounds > 0 || turnLoanRefs.length > 0) {
+          const ownedSpacesSnap = await getDocs(
+            query(
+              collection(db, 'rooms', code, 'boardSpaces'),
+              where('ownerId', '==', outgoingPlayerId),
+              limit(40)
+            )
+          );
+          candidateSpaceRefs = ownedSpacesSnap.docs
+            .filter(
+              (d) =>
+                typeof d.data().index === 'number' &&
+                (turnLoanRefs.length > 0 || d.data().ownershipStatus === 'mortgaged')
+            )
+            .map((d) => ({ index: Number(d.data().index), ref: d.ref }));
+        }
       }
+
+      const outgoingPlayerRef = doc(db, 'rooms', code, 'players', outgoingPlayerId);
 
       try {
         await runTransaction(db, async (tx) => {
-          const [roomSnap, bsSnap, ...spaceSnaps] = await Promise.all([
+          const [roomSnap, bsSnap, outgoingSnap, loanSnaps, spaceSnaps, lenderSnaps] = await Promise.all([
             tx.get(roomRef),
             tx.get(boardStateRef),
-            ...candidateSpaceRefs.map((ref) => tx.get(ref)),
+            tx.get(outgoingPlayerRef),
+            Promise.all(turnLoanRefs.map((entry) => tx.get(entry.ref))),
+            Promise.all(candidateSpaceRefs.map((entry) => tx.get(entry.ref))),
+            Promise.all(turnLenderRefs.map((entry) => tx.get(entry.ref))),
           ]);
           if (!bsSnap.exists()) throw new GameRuleError('Board state not found.');
           const bsData = bsSnap.data();
@@ -6783,21 +7004,323 @@ class FirebaseRoomService {
             ? bsData.activityLog
             : [];
           const nowMs = Date.now();
+
+          const txDoubles = getSharedDoublesState(bsData as Partial<BoardGameState>);
+          const stayForDoublesTx =
+            !isBankerOverride &&
+            nextTurnPlayerId === outgoingPlayerId &&
+            txDoubles.canRollAgain &&
+            !Boolean(currentPlayerObj?.inJail);
+
+          if (stayForDoublesTx) {
+            const stayEntry: BoardActivityEntry = {
+              id: createSafeId('act'),
+              actorId: uid,
+              actorName: actor?.name || 'Player',
+              summary: `${actor?.name || 'Player'} rolled doubles — roll again!`.slice(0, 160),
+              kind: 'turn',
+              createdAt: nowMs,
+            };
+            tx.update(boardStateRef, {
+              turnPhase: 'awaiting_roll',
+              consecutiveDoubles: txDoubles.doublesCount,
+              doublesCount: txDoubles.doublesCount,
+              lastRollWasDouble: true,
+              activityLog: [stayEntry, ...prevLog].slice(0, 25),
+              updatedAt: serverTimestamp(),
+            });
+            return;
+          }
+
+          const roomData = roomSnap.exists() ? roomSnap.data() : {};
+          const settings = (roomData.settings || room.settings) as RoomSettings;
+          const curr = settings?.currencySymbol || '$';
+          const effectiveDefaultRounds = getMortgageDefaultRounds(settings);
+
           const foreclosureEntries: BoardActivityEntry[] = [];
+          const seizedSpaceIndexes = new Set<number>();
+          const liquidatedSpaceIndexes = new Set<number>();
+          const pendingSpaceUpdates = new Map<number, Record<string, unknown>>();
+          const txSpaceOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
+          const spaceRefByIndex = new Map<number, ReturnType<typeof doc>>();
 
-          const effectiveDefaultRounds = roomSnap.exists()
-            ? getMortgageDefaultRounds(roomSnap.data().settings as RoomSettings)
-            : initialDefaultRounds;
+          spaceSnaps.forEach((snap, i) => {
+            if (!snap.exists()) return;
+            const sd = snap.data();
+            const idx = Number(sd.index ?? candidateSpaceRefs[i].index);
+            txSpaceOverrides[idx] = sd as Partial<BoardSpaceOverride>;
+            spaceRefByIndex.set(idx, candidateSpaceRefs[i].ref);
+          });
 
+          let runningBankBalance = Number(roomData.bankBalance ?? 0);
+          let bankBalanceChanged = false;
+          let runningBorrowerBalance = outgoingSnap.exists()
+            ? Number(outgoingSnap.data().balance ?? 0)
+            : 0;
+          let borrowerBalanceChanged = false;
+
+          // 1. Tick outgoing player's active loans (when turn actually ends, not on doubles re-roll)
+          if (loanSnaps.length > 0) {
+            const lenderStates = new Map<
+              string,
+              { ref: ReturnType<typeof doc>; name: string; balance: number; changed: boolean }
+            >();
+            lenderSnaps.forEach((snap, i) => {
+              if (!snap.exists()) return;
+              const ldData = snap.data();
+              lenderStates.set(turnLenderRefs[i].id, {
+                ref: turnLenderRefs[i].ref,
+                name: String(ldData.name || 'Lender'),
+                balance: Number(ldData.balance ?? 0),
+                changed: false,
+              });
+            });
+
+            for (let i = 0; i < loanSnaps.length; i += 1) {
+              const lSnap = loanSnaps[i];
+              if (!lSnap.exists()) continue;
+              const ld = lSnap.data();
+              if (
+                ld.status !== 'active' ||
+                typeof ld.roundsRemaining !== 'number' ||
+                ld.roundsRemaining <= 0
+              ) {
+                continue;
+              }
+              const totalDue = Number(ld.totalDue ?? 0);
+              const prevRepaid = Number(ld.amountRepaid ?? 0);
+              const remainingDue = Math.max(0, totalDue - prevRepaid);
+              if (remainingDue <= 0) continue;
+
+              const loanLenderId = String(ld.lenderId || '');
+              const isBankLoan = loanLenderId === 'BANK';
+              const lenderState = !isBankLoan ? lenderStates.get(loanLenderId) : undefined;
+              const lenderDisplayName = isBankLoan
+                ? 'Bank'
+                : lenderState?.name || String(ld.lenderName || 'Lender');
+
+              const nextRounds = Math.max(0, Math.round(ld.roundsRemaining) - 1);
+              const lRef = turnLoanRefs[i].ref;
+
+              if (nextRounds === 0) {
+                const effectiveOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
+                for (const [k, val] of Object.entries(txSpaceOverrides)) {
+                  const idx = Number(k);
+                  if (seizedSpaceIndexes.has(idx)) continue;
+                  effectiveOverrides[idx] = liquidatedSpaceIndexes.has(idx)
+                    ? { ...val, houses: 0, hasHotel: false }
+                    : val;
+                }
+
+                const profile = calculatePlayerCreditProfile({
+                  playerId: outgoingPlayerId,
+                  playerBalance: runningBorrowerBalance,
+                  spaceOverrides: effectiveOverrides,
+                  loans: [],
+                });
+                const collateralIndexes = Array.isArray(ld.collateralSpaceIndexes)
+                  ? ld.collateralSpaceIndexes.filter((n: unknown): n is number => typeof n === 'number')
+                  : [];
+                const plan = planLoanDefaultSettlement({
+                  remainingDue,
+                  collateralSpaceIndexes: collateralIndexes,
+                  ownedDeeds: profile.ownedDeeds,
+                });
+
+                const liquidatedNames: string[] = [];
+                for (const deed of plan.liquidatedBuildingDeeds) {
+                  if (!spaceRefByIndex.has(deed.spaceIndex)) continue;
+                  liquidatedSpaceIndexes.add(deed.spaceIndex);
+                  liquidatedNames.push(deed.propertyName);
+                  const prevUpdate = pendingSpaceUpdates.get(deed.spaceIndex) || {};
+                  pendingSpaceUpdates.set(deed.spaceIndex, {
+                    ...prevUpdate,
+                    houses: 0,
+                    hasHotel: false,
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+
+                const seizedNames: string[] = [];
+                for (const deed of plan.seizedDeeds) {
+                  if (!spaceRefByIndex.has(deed.spaceIndex)) continue;
+                  seizedSpaceIndexes.add(deed.spaceIndex);
+                  seizedNames.push(deed.propertyName);
+                  if (isBankLoan) {
+                    pendingSpaceUpdates.set(deed.spaceIndex, {
+                      ownershipStatus: 'unowned',
+                      ownerId: deleteField(),
+                      ownerName: deleteField(),
+                      houses: 0,
+                      hasHotel: false,
+                      mortgageRoundsRemaining: deleteField(),
+                      mortgagedAtRound: deleteField(),
+                      updatedAt: serverTimestamp(),
+                    });
+                  } else {
+                    pendingSpaceUpdates.set(deed.spaceIndex, {
+                      ownerId: loanLenderId,
+                      ownerName: lenderDisplayName.slice(0, 40),
+                      houses: 0,
+                      hasHotel: false,
+                      updatedAt: serverTimestamp(),
+                    });
+                  }
+                }
+
+                if (plan.buildingRefundTotal > 0) {
+                  if (!settings.unlimitedBank) {
+                    const bankCashOut = isBankLoan
+                      ? plan.refundPaidToBorrower
+                      : plan.buildingRefundTotal;
+                    if (bankCashOut > 0) {
+                      runningBankBalance = Math.max(0, runningBankBalance - bankCashOut);
+                      bankBalanceChanged = true;
+                    }
+                  }
+                  if (plan.refundAppliedToDebt > 0 && !isBankLoan && lenderState) {
+                    lenderState.balance += plan.refundAppliedToDebt;
+                    lenderState.changed = true;
+                  }
+                  if (plan.refundPaidToBorrower > 0) {
+                    runningBorrowerBalance += plan.refundPaidToBorrower;
+                    borrowerBalanceChanged = true;
+                  }
+
+                  if (plan.refundAppliedToDebt > 0) {
+                    const debtTxId = createSafeId('tx');
+                    tx.set(doc(db, 'rooms', code, 'transactions', debtTxId), {
+                      id: debtTxId,
+                      type: 'loan_repay',
+                      fromId: 'BANK',
+                      fromName: 'Bank',
+                      toId: isBankLoan ? 'BANK' : loanLenderId,
+                      toName: isBankLoan ? 'Bank' : lenderDisplayName.slice(0, 40),
+                      amount: plan.refundAppliedToDebt,
+                      note: `50% bldg refund applied to ${outgoingPlayerName}'s loan`.slice(0, 100),
+                      createdBy: uid,
+                      createdAt: serverTimestamp(),
+                    });
+                  }
+                  if (plan.refundPaidToBorrower > 0) {
+                    const surplusTxId = createSafeId('tx');
+                    tx.set(doc(db, 'rooms', code, 'transactions', surplusTxId), {
+                      id: surplusTxId,
+                      type: 'bank_pay',
+                      fromId: 'BANK',
+                      fromName: 'Bank',
+                      toId: outgoingPlayerId,
+                      toName: outgoingPlayerName.slice(0, 40),
+                      amount: plan.refundPaidToBorrower,
+                      note: '50% bldg liquidation surplus'.slice(0, 100),
+                      createdBy: uid,
+                      createdAt: serverTimestamp(),
+                    });
+                  }
+                }
+
+                const nextAmountRepaid = Math.min(totalDue, prevRepaid + plan.refundAppliedToDebt);
+                const loanUpdatePayload: Record<string, unknown> = {
+                  roundsRemaining: 0,
+                  amountRepaid: nextAmountRepaid,
+                  status: plan.settledByBuildingRefund ? 'repaid' : 'defaulted',
+                  seizedPropertyNames: seizedNames,
+                  seizedValue: plan.seizedTotal,
+                  liquidatedBuildingNames: liquidatedNames,
+                  buildingRefundTotal: plan.buildingRefundTotal,
+                  refundAppliedToDebt: plan.refundAppliedToDebt,
+                  refundPaidToBorrower: plan.refundPaidToBorrower,
+                  updatedAt: serverTimestamp(),
+                };
+                if (!plan.settledByBuildingRefund) {
+                  loanUpdatePayload.defaultedAt = serverTimestamp();
+                }
+                tx.update(lRef, loanUpdatePayload);
+
+                const defaultNtfId = createSafeId('ntf');
+                const bldgNote =
+                  plan.buildingRefundTotal > 0
+                    ? ` Buildings sold 50%: ${formatMoneySimple(curr, plan.buildingRefundTotal)}.`
+                    : '';
+                const seizedText = plan.settledByBuildingRefund
+                  ? 'Debt cleared by building refund; deeds kept.'
+                  : seizedNames.length > 0
+                    ? `${isBankLoan ? 'To Bank' : `To ${lenderDisplayName}`}: ${seizedNames.join(', ')}.`
+                    : 'No deeds available.';
+                const loanSummary = `${outgoingPlayerName}'s ${isBankLoan ? 'Bank' : lenderDisplayName} loan due.${bldgNote} ${seizedText}`;
+                tx.set(
+                  doc(db, 'rooms', code, 'notifications', defaultNtfId),
+                  buildNotificationDoc({
+                    id: defaultNtfId,
+                    category: 'loan',
+                    title: plan.settledByBuildingRefund
+                      ? 'Loan Settled via Building Sale'
+                      : isBankLoan
+                        ? 'Bank Loan Defaulted'
+                        : 'Player Loan Defaulted',
+                    message: loanSummary.slice(0, 200),
+                    amount: remainingDue,
+                    highlight: true,
+                    createdBy: uid,
+                  })
+                );
+                foreclosureEntries.push({
+                  id: createSafeId('act'),
+                  actorId: outgoingPlayerId,
+                  actorName: outgoingPlayerName,
+                  summary: loanSummary.slice(0, 160),
+                  kind: 'config',
+                  createdAt: nowMs,
+                });
+              } else {
+                tx.update(lRef, {
+                  roundsRemaining: nextRounds,
+                  updatedAt: serverTimestamp(),
+                });
+                if (nextRounds === 1) {
+                  const warnNtfId = createSafeId('ntf');
+                  tx.set(
+                    doc(db, 'rooms', code, 'notifications', warnNtfId),
+                    buildNotificationDoc({
+                      id: warnNtfId,
+                      category: 'loan',
+                      title: isBankLoan ? 'Bank Loan Due Next Round' : 'Player Loan Due Next Round',
+                      message: `${outgoingPlayerName} has 1 round left to repay ${formatMoneySimple(curr, remainingDue)} to ${lenderDisplayName}.`.slice(0, 200),
+                      amount: remainingDue,
+                      highlight: true,
+                      createdBy: uid,
+                    })
+                  );
+                }
+              }
+            }
+
+            for (const lenderState of lenderStates.values()) {
+              if (lenderState.changed) {
+                tx.update(lenderState.ref, {
+                  balance: lenderState.balance,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+          }
+
+          // 2. Tick outgoing player's mortgaged properties (skip any already seized on loan default)
           if (effectiveDefaultRounds > 0 && spaceSnaps.length > 0) {
             const currentRoundSeq = Math.max(
               0,
               Math.min(1000000, Math.round(Number(bsData.turnSeq ?? 1)))
             );
-            for (const sSnap of spaceSnaps) {
+            for (let i = 0; i < spaceSnaps.length; i += 1) {
+              const sSnap = spaceSnaps[i];
               if (!sSnap.exists()) continue;
               const sData = sSnap.data();
-              if (sData.ownerId !== outgoingPlayerId || sData.ownershipStatus !== 'mortgaged') {
+              const spaceIdx = Number(sData.index ?? candidateSpaceRefs[i].index);
+              if (
+                sData.ownerId !== outgoingPlayerId ||
+                sData.ownershipStatus !== 'mortgaged' ||
+                seizedSpaceIndexes.has(spaceIdx)
+              ) {
                 continue;
               }
               const hasTimer =
@@ -6813,7 +7336,7 @@ class FirebaseRoomService {
               const ownerLabel = String(sData.ownerName || outgoingPlayerName);
 
               if (nextRemaining <= 0 && !hasBuildings) {
-                tx.update(sSnap.ref, {
+                pendingSpaceUpdates.set(spaceIdx, {
                   ownerId: deleteField(),
                   ownerName: deleteField(),
                   ownershipStatus: 'unowned',
@@ -6855,36 +7378,26 @@ class FirebaseRoomService {
                 if (typeof sData.mortgagedAtRound !== 'number') {
                   timerUpdate.mortgagedAtRound = currentRoundSeq;
                 }
-                tx.update(sSnap.ref, timerUpdate);
+                pendingSpaceUpdates.set(spaceIdx, timerUpdate);
               }
             }
           }
 
-          const txDoubles = getSharedDoublesState(bsData as Partial<BoardGameState>);
-          const stayForDoublesTx =
-            !isBankerOverride &&
-            nextTurnPlayerId === outgoingPlayerId &&
-            txDoubles.canRollAgain &&
-            !Boolean(currentPlayerObj?.inJail);
-
-          if (stayForDoublesTx) {
-            const stayEntry: BoardActivityEntry = {
-              id: createSafeId('act'),
-              actorId: uid,
-              actorName: actor?.name || 'Player',
-              summary: `${actor?.name || 'Player'} rolled doubles — roll again!`.slice(0, 160),
-              kind: 'turn',
-              createdAt: nowMs,
-            };
-            tx.update(boardStateRef, {
-              turnPhase: 'awaiting_roll',
-              consecutiveDoubles: txDoubles.doublesCount,
-              doublesCount: txDoubles.doublesCount,
-              lastRollWasDouble: true,
-              activityLog: [stayEntry, ...prevLog].slice(0, 25),
+          for (const [spaceIdx, payload] of pendingSpaceUpdates.entries()) {
+            const sRef = spaceRefByIndex.get(spaceIdx);
+            if (sRef) tx.update(sRef, payload);
+          }
+          if (bankBalanceChanged) {
+            tx.update(roomRef, {
+              bankBalance: runningBankBalance,
               updatedAt: serverTimestamp(),
             });
-            return;
+          }
+          if (borrowerBalanceChanged && outgoingSnap.exists()) {
+            tx.update(outgoingPlayerRef, {
+              balance: runningBorrowerBalance,
+              updatedAt: serverTimestamp(),
+            });
           }
 
           const entry: BoardActivityEntry = {
