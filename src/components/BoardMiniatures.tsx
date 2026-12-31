@@ -1,5 +1,6 @@
 import { ArrowLeft, Package, Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useTranslation } from '../i18n';
 import type { BoardSpaceConfig, CardDeckType } from '../types/monopoly';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 
@@ -78,9 +79,10 @@ export function CardDeckStack({
   disabled,
   onDraw,
 }: CardDeckStackProps) {
+  const { t } = useTranslation();
   const isChance = deck === 'chance';
   const tiltClass = isChance ? 'rotate-[2.5deg]' : '-rotate-[2.5deg]';
-  const label = isChance ? 'Chance' : 'Community Chest';
+  const label = isChance ? t('card.chanceTitle') : t('card.chestTitle');
 
   return (
     <motion.button
@@ -90,7 +92,7 @@ export function CardDeckStack({
       whileHover={!disabled ? { y: -3, scale: 1.025 } : undefined}
       whileTap={!disabled ? { scale: 0.97 } : undefined}
       transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-      aria-label={`Draw ${label} card`}
+      aria-label={label}
       className={`group relative w-[112px] h-[72px] sm:w-[136px] sm:h-[84px] ${tiltClass} text-left cursor-pointer disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 rounded-xl ${
         isChance ? 'focus-visible:ring-amber-500' : 'focus-visible:ring-sky-500'
       }`}
@@ -144,14 +146,14 @@ export function CardDeckStack({
                   : 'bg-white text-sky-700'
               }`}
             >
-              Draw
+              {t('boardMini.drawBadge')}
             </span>
           )}
         </span>
 
         <span className="min-w-0">
           <span className="block font-display font-bold text-xs sm:text-[13px] tracking-tight leading-tight truncate">
-            {isChance ? 'Chance' : 'Community Chest'}
+            {label}
           </span>
           <span
             className={`block text-[9.5px] font-medium mt-0.5 leading-none truncate ${
@@ -162,7 +164,7 @@ export function CardDeckStack({
                 : 'text-slate-500 dark:text-slate-400'
             }`}
           >
-            Tap to draw card
+            {t('boardMini.tapToDraw')}
           </span>
         </span>
       </span>
@@ -178,11 +180,12 @@ export function BoardCornerArtwork({
   space: BoardSpaceConfig;
   iconOverride?: string;
 }) {
+  const { t } = useTranslation();
   if (space.type === 'corner_go') {
     return (
       <div className="p-2 h-full w-full flex flex-col items-center justify-between text-center bg-emerald-50/70 dark:bg-emerald-950/35">
         <span className="text-[7px] sm:text-[8px] font-semibold tracking-wide text-emerald-700 dark:text-emerald-300 leading-tight">
-          Collect Pass GO
+          {t('boardMini.collectPassGo')}
         </span>
         <div className="flex flex-col items-center gap-0.5">
           <BoardSpaceIllustration space={space} size={20} iconOverride={iconOverride} darkAdaptive />
@@ -207,11 +210,11 @@ export function BoardCornerArtwork({
         <div className="absolute top-0 right-0 w-[68%] h-[68%] bg-amber-100/90 dark:bg-amber-950/70 border-l border-b border-amber-300/80 dark:border-amber-800/70 flex flex-col items-center justify-center p-1 gap-1 rounded-bl-lg">
           <BoardSpaceIllustration space={space} size={20} iconOverride={iconOverride} darkAdaptive />
           <span className="text-[7px] sm:text-[8px] font-bold tracking-wide text-amber-900 dark:text-amber-200 leading-none">
-            In Jail
+            {t('board.inJailTitle')}
           </span>
         </div>
         <span className="absolute bottom-1.5 inset-x-1 text-center text-[6.5px] sm:text-[7.5px] font-semibold tracking-wide text-slate-600 dark:text-slate-400 leading-none">
-          Just Visiting
+          {t('boardMini.justVisiting')}
         </span>
       </div>
     );
@@ -224,7 +227,7 @@ export function BoardCornerArtwork({
           <BoardSpaceIllustration space={space} size={22} iconOverride={iconOverride} darkAdaptive />
         </span>
         <span className="text-[7.5px] sm:text-[8.5px] font-bold tracking-tight text-slate-800 dark:text-slate-200 leading-tight">
-          Free Parking
+          {t('board.freeParking')}
         </span>
       </div>
     );
@@ -236,7 +239,7 @@ export function BoardCornerArtwork({
         <BoardSpaceIllustration space={space} size={21} iconOverride={iconOverride} darkAdaptive />
       </span>
       <span className="text-[7.5px] sm:text-[8.5px] font-bold tracking-tight text-rose-700 dark:text-rose-300 leading-tight">
-        Go To Jail
+        {t('board.goToJailTile')}
       </span>
     </div>
   );

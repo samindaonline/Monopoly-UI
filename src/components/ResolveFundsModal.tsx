@@ -18,6 +18,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
 import { formatMoney } from '../utils/format';
@@ -45,6 +46,7 @@ export function ResolveFundsModal({
   paying = false,
   accentHex,
 }: ResolveFundsModalProps) {
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const rentRequests = useAppSelector((s) => s.transactions.rentRequests);
@@ -170,7 +172,7 @@ export function ResolveFundsModal({
           className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Resolve Insufficient Funds"
+          aria-label={t('resolveFunds.ariaLabel')}
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -212,10 +214,10 @@ export function ResolveFundsModal({
                 </div>
                 <div className="min-w-0">
                   <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 leading-tight">
-                    {canAffordNow ? 'Ready to Pay' : title}
+                    {canAffordNow ? t('resolveFunds.readyToPayTitle') : title}
                   </h2>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 truncate">
-                    {subtitle || `Paying ${recipientLabel}`}
+                    {subtitle || t('resolveFunds.payingLabel', { recipient: recipientLabel })}
                   </p>
                 </div>
               </div>
@@ -223,7 +225,7 @@ export function ResolveFundsModal({
                 type="button"
                 onClick={onClose}
                 className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-                aria-label="Close raise funds modal"
+                aria-label={t('resolveFunds.closeAria')}
               >
                 <X size={18} />
               </button>
@@ -234,7 +236,7 @@ export function ResolveFundsModal({
               <div className="grid grid-cols-3 gap-2">
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 text-center">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Owed
+                    {t('resolveFunds.owedShort')}
                   </p>
                   <p className="font-num font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 mt-0.5">
                     {formatMoney(safeOwed, currency)}
@@ -242,7 +244,7 @@ export function ResolveFundsModal({
                 </div>
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 text-center">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Balance
+                    {t('resolveFunds.balanceShort')}
                   </p>
                   <p
                     className={`font-num font-bold text-sm sm:text-base mt-0.5 ${
@@ -268,7 +270,7 @@ export function ResolveFundsModal({
                         : 'text-rose-700 dark:text-rose-400'
                     }`}
                   >
-                    Still Needed
+                    {t('resolveFunds.shortfall')}
                   </p>
                   <p
                     className={`font-num font-bold text-sm sm:text-base mt-0.5 ${
@@ -296,18 +298,20 @@ export function ResolveFundsModal({
               {!canAffordNow && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 font-num pt-0.5">
                   <span>
-                    Max liquidatable:{' '}
+                    {t('resolveFunds.maxLiquidatable')}{' '}
                     <span className="font-bold text-slate-900 dark:text-slate-100">
                       {formatMoney(bankruptcyEligibility.maxLiquidatableValue, currency)}
                     </span>
                   </span>
                   {bankruptcyEligibility.isEligible ? (
                     <span className="font-semibold text-rose-600 dark:text-rose-400">
-                      Short by {formatMoney(bankruptcyEligibility.shortfallVsMaxAssets, currency)} even after liquidation
+                      {t('resolveFunds.shortAfterLiquidation', {
+                        amount: formatMoney(bankruptcyEligibility.shortfallVsMaxAssets, currency),
+                      })}
                     </span>
                   ) : (
                     <span className="text-emerald-700 dark:text-emerald-400 font-medium">
-                      Assets can cover this bill
+                      {t('resolveFunds.assetsCanCover')}
                     </span>
                   )}
                 </div>
@@ -318,10 +322,10 @@ export function ResolveFundsModal({
             <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Raise Funds from Your Properties
+                  {t('resolveFunds.raiseFromProperties')}
                 </p>
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  {ownedProperties.length} owned
+                  {t('resolveFunds.ownedCount', { count: ownedProperties.length })}
                 </span>
               </div>
 
@@ -329,10 +333,10 @@ export function ResolveFundsModal({
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-1.5">
                   <ShieldAlert size={22} className="mx-auto text-amber-500" />
                   <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                    No properties to liquidate
+                    {t('resolveFunds.noPropertiesToLiquidate')}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Request a loan or trade from the Loans or Agreements tab to raise cash.
+                    {t('resolveFunds.noPropertiesHint')}
                   </p>
                 </div>
               ) : (
@@ -362,18 +366,24 @@ export function ResolveFundsModal({
                               </p>
                               <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                                 {item.isMortgaged ? (
-                                  <span>Mortgaged · No rent</span>
+                                  <span>{t('resolveFunds.mortgagedNoRent')}</span>
                                 ) : item.hasHotel ? (
                                   <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-semibold">
-                                    <Building2 size={12} /> 1 Hotel
+                                    <Building2 size={12} /> {t('resolveFunds.oneHotel')}
                                   </span>
                                 ) : item.houses > 0 ? (
                                   <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
-                                    <Home size={12} /> {item.houses}{' '}
-                                    {item.houses === 1 ? 'House' : 'Houses'}
+                                    <Home size={12} />{' '}
+                                    {t('resolveFunds.housesCount', {
+                                      count: item.houses,
+                                      unit:
+                                        item.houses === 1
+                                          ? t('resolveFunds.houseSingle')
+                                          : t('resolveFunds.housePlural'),
+                                    })}
                                   </span>
                                 ) : (
-                                  <span>Unimproved deed</span>
+                                  <span>{t('resolveFunds.unimprovedDeed')}</span>
                                 )}
                               </p>
                             </div>
@@ -391,13 +401,19 @@ export function ResolveFundsModal({
                               >
                                 <TrendingDown size={14} />
                                 {item.hasHotel
-                                  ? `Downgrade Hotel → 4 Houses (+${formatMoney(item.buildingRefund, currency)})`
-                                  : `Sell 1 House (+${formatMoney(item.buildingRefund, currency)})`}
+                                  ? t('resolveFunds.downgradeHotel', {
+                                      amount: formatMoney(item.buildingRefund, currency),
+                                    })
+                                  : t('resolveFunds.sellOneHouse', {
+                                      amount: formatMoney(item.buildingRefund, currency),
+                                    })}
                               </button>
                             ) : isConfirmingSell ? (
                               <div className="w-full flex items-center gap-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 p-2">
                                 <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 flex-1">
-                                  Sell to Bank for {formatMoney(item.sellToBankValue, currency)}?
+                                  {t('resolveFunds.sellToBankPrompt', {
+                                    amount: formatMoney(item.sellToBankValue, currency),
+                                  })}
                                 </span>
                                 <button
                                   type="button"
@@ -405,7 +421,7 @@ export function ResolveFundsModal({
                                   onClick={() => setConfirmSellIndex(null)}
                                   className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
                                 >
-                                  Cancel
+                                  {t('common.cancel')}
                                 </button>
                                 <button
                                   type="button"
@@ -413,7 +429,7 @@ export function ResolveFundsModal({
                                   onClick={() => void handleSellToBank(item.spaceIndex)}
                                   className="min-h-[34px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
                                 >
-                                  {isBusy ? 'Selling...' : 'Confirm'}
+                                  {isBusy ? t('resolveFunds.selling') : t('common.confirm')}
                                 </button>
                               </div>
                             ) : (
@@ -425,7 +441,9 @@ export function ResolveFundsModal({
                                   className="flex-1 min-h-[40px] px-3 rounded-lg bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50 text-white dark:text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                                 >
                                   <Landmark size={14} />
-                                  Mortgage (+{formatMoney(item.mortgageValue, currency)})
+                                  {t('resolveFunds.mortgageBtn', {
+                                    amount: formatMoney(item.mortgageValue, currency),
+                                  })}
                                 </button>
                                 <button
                                   type="button"
@@ -434,7 +452,9 @@ export function ResolveFundsModal({
                                   className="min-h-[40px] px-3 rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/50 disabled:opacity-50 text-rose-700 dark:text-rose-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                                 >
                                   <Coins size={14} />
-                                  Sell (+{formatMoney(item.sellToBankValue, currency)})
+                                  {t('resolveFunds.sellBtn', {
+                                    amount: formatMoney(item.sellToBankValue, currency),
+                                  })}
                                 </button>
                               </>
                             )}
@@ -454,7 +474,7 @@ export function ResolveFundsModal({
                   {confirmBankrupt ? (
                     <>
                       <span className="text-[11px] font-semibold text-rose-800 dark:text-rose-200">
-                        Confirm permanent bankruptcy filing?
+                        {t('resolveFunds.confirmBankruptPrompt')}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -463,7 +483,7 @@ export function ResolveFundsModal({
                           onClick={() => setConfirmBankrupt(false)}
                           className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
                         >
-                          Cancel
+                          {t('common.cancel')}
                         </button>
                         <button
                           type="button"
@@ -471,21 +491,23 @@ export function ResolveFundsModal({
                           onClick={() => void handleDeclareBankruptcy()}
                           className="min-h-[34px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
                         >
-                          {declaringBankrupt ? 'Filing...' : 'Confirm Bankruptcy'}
+                          {declaringBankrupt
+                            ? t('resolveFunds.filing')
+                            : t('resolveFunds.confirmBankruptcy')}
                         </button>
                       </div>
                     </>
                   ) : (
                     <>
                       <span className="text-[11px] text-rose-800 dark:text-rose-200">
-                        Cannot cover bill even after liquidating all assets.
+                        {t('resolveFunds.cannotCoverEvenAfter')}
                       </span>
                       <button
                         type="button"
                         onClick={() => setConfirmBankrupt(true)}
                         className="min-h-[36px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold whitespace-nowrap"
                       >
-                        Declare Bankruptcy
+                        {t('resolveFunds.declareBankruptcy')}
                       </button>
                     </>
                   )}
@@ -498,7 +520,7 @@ export function ResolveFundsModal({
                   onClick={onClose}
                   className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
-                  Later
+                  {t('resolveFunds.later')}
                 </button>
                 <motion.button
                   whileTap={{ scale: canAffordNow ? 0.97 : 1 }}
@@ -512,10 +534,10 @@ export function ResolveFundsModal({
                   }`}
                 >
                   {paying
-                    ? 'Paying...'
+                    ? t('resolveFunds.paying')
                     : canAffordNow
-                      ? `Pay ${formatMoney(safeOwed, currency)} Now`
-                      : `Need ${formatMoney(stillNeeded, currency)} More`}
+                      ? t('resolveFunds.payNowBtn', { amount: formatMoney(safeOwed, currency) })
+                      : t('resolveFunds.needMoreBtn', { amount: formatMoney(stillNeeded, currency) })}
                 </motion.button>
               </div>
             </div>

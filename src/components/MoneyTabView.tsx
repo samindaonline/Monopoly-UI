@@ -15,6 +15,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import { MAX_JAIL_ATTEMPTS, type RentRequest } from '../types/monopoly';
 import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
@@ -29,6 +30,7 @@ import { ResolveFundsModal } from './ResolveFundsModal';
 const QUICK_CHIPS = [10, 20, 50, 100, 500, 1000];
 
 export function MoneyTabView() {
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const activeAuction = useAppSelector((s) => s.board.activeAuction);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
@@ -322,8 +324,8 @@ export function MoneyTabView() {
     recipientId === ''
       ? ''
       : recipientId === 'BANK'
-        ? 'Bank'
-        : otherPlayers.find((p) => p.id === recipientId)?.name || 'Player';
+        ? t('common.bank')
+        : otherPlayers.find((p) => p.id === recipientId)?.name || t('common.player');
   const chipSep = currency.length > 1 ? ' ' : '';
 
   const cardDigits = (room.code || '1500').slice(-4).toUpperCase();
@@ -401,7 +403,7 @@ export function MoneyTabView() {
                   currentPlayer.isBanker ? 'text-emerald-400' : 'text-slate-400'
                 }`}
               >
-                {currentPlayer.isBanker ? 'Banker Card' : 'Player Card'}
+                {currentPlayer.isBanker ? t('money.bankerCard') : t('money.playerCard')}
               </p>
             </div>
           </div>
@@ -409,7 +411,7 @@ export function MoneyTabView() {
           {/* Balance Readout */}
           <div>
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-slate-400">Available Balance</p>
+              <p className="text-xs font-medium text-slate-400">{t('money.availableCash')}</p>
               <AnimatePresence mode="popLayout">
                 {balancePulse?.active && (
                   <motion.span
@@ -455,13 +457,13 @@ export function MoneyTabView() {
             </motion.p>
             {currentPlayer.isBankrupt && (
               <p className="mt-1.5 text-xs font-semibold text-rose-400">
-                Bankrupt · Transfers paused
+                {t('money.bankruptPaused')}
               </p>
             )}
             {isInJail && !currentPlayer.isBankrupt && (
               <p className="mt-1.5 text-xs font-semibold text-amber-400 inline-flex items-center gap-1.5">
                 <Lock size={12} />
-                In Jail · {myJailAttempts}/{MAX_JAIL_ATTEMPTS} dice tries
+                {t('money.inJailTries', { used: myJailAttempts, max: MAX_JAIL_ATTEMPTS })}
               </p>
             )}
           </div>
@@ -480,7 +482,7 @@ export function MoneyTabView() {
             <div className="flex items-center gap-3 shrink-0">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
                 <QrCode size={14} className="text-emerald-400" />
-                <span>Tap for QR</span>
+                <span>{t('money.tapForQr')}</span>
               </span>
               <div className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 inline-flex items-center justify-center">
                 <img
@@ -516,10 +518,10 @@ export function MoneyTabView() {
                         : 'text-amber-600 dark:text-amber-400'
                     }
                   />
-                  <span>Jail Bail Out</span>
+                  <span>{t('money.jailBailOut')}</span>
                 </>
               ) : (
-                'Send Money'
+                t('money.sendMoney')
               )}
             </h2>
             {!isInJail ? (
@@ -528,10 +530,10 @@ export function MoneyTabView() {
                 type="button"
                 onClick={() => setShowScanQr(true)}
                 className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
-                aria-label="Scan player payment QR code"
+                aria-label={t('money.scanQr')}
               >
                 <ScanLine size={16} />
-                <span>Scan QR</span>
+                <span>{t('money.scanQr')}</span>
               </motion.button>
             ) : (
               <span
@@ -541,7 +543,7 @@ export function MoneyTabView() {
                     : 'text-amber-700 dark:text-amber-300'
                 }`}
               >
-                {myJailAttempts}/{MAX_JAIL_ATTEMPTS} tries
+                {t('money.triesCount', { used: myJailAttempts, max: MAX_JAIL_ATTEMPTS })}
               </span>
             )}
           </div>
@@ -574,10 +576,10 @@ export function MoneyTabView() {
                             : 'text-amber-600 dark:text-amber-400'
                         }
                       />
-                      Dice Roll Marks
+                      {t('money.diceRollMarks')}
                     </span>
                     <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      Marked by Banker
+                      {t('money.markedByBanker')}
                     </span>
                   </div>
 
@@ -600,10 +602,10 @@ export function MoneyTabView() {
                         >
                           <span className="text-xs font-num font-bold inline-flex items-center gap-1">
                             {marked ? <Check size={13} strokeWidth={3} /> : null}
-                            Try {mark}
+                            {t('money.tryLabel', { num: mark })}
                           </span>
                           <span className="text-[10px] font-medium opacity-90">
-                            {marked ? 'Used' : 'Open'}
+                            {marked ? t('money.used') : t('money.open')}
                           </span>
                         </motion.div>
                       );
@@ -612,10 +614,10 @@ export function MoneyTabView() {
 
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                     {allJailAttemptsUsed
-                      ? 'All 3 dice tries are used. Pay the bail fine to the Bank to be released immediately.'
+                      ? t('money.jailAllUsed')
                       : myJailAttempts === 0
-                        ? 'Transfers are restricted to Bank bail while in Jail. The Banker marks each of your 3 dice tries—or pay bail anytime to leave.'
-                        : `${myJailAttempts} of ${MAX_JAIL_ATTEMPTS} dice tries marked. Pay bail to the Bank whenever you are ready to leave Jail.`}
+                        ? t('money.jailNoneUsed')
+                        : t('money.jailSomeUsed', { used: myJailAttempts, max: MAX_JAIL_ATTEMPTS })}
                   </p>
                 </div>
 
@@ -627,10 +629,10 @@ export function MoneyTabView() {
                     </span>
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Pay to Bank
+                        {t('money.payToBank')}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        Jail Bail Out Fine
+                        {t('money.jailBailFine')}
                       </p>
                     </div>
                   </div>
@@ -644,13 +646,17 @@ export function MoneyTabView() {
 
                 {reservedAuctionBid > 0 && spendableBalance < jailBailAmount && (
                   <p className="text-xs text-amber-700 dark:text-amber-300 font-medium font-num tabular-nums">
-                    {formatMoney(reservedAuctionBid, currency)} held for your leading auction bid ·{' '}
-                    {formatMoney(spendableBalance, currency)} spendable
+                    {t('money.heldForBid', {
+                      held: formatMoney(reservedAuctionBid, currency),
+                      spendable: formatMoney(spendableBalance, currency),
+                    })}
                   </p>
                 )}
                 {jailBailAmount > 0 && spendableBalance < jailBailAmount && (
                   <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold font-num tabular-nums">
-                    Need {formatMoney(jailBailAmount - spendableBalance, currency)} more to pay bail.
+                    {t('money.needMoreBail', {
+                      amount: formatMoney(jailBailAmount - spendableBalance, currency),
+                    })}
                   </p>
                 )}
 
@@ -667,8 +673,8 @@ export function MoneyTabView() {
                 >
                   <Landmark size={17} />
                   {payingBail
-                    ? 'Processing Bail...'
-                    : `Pay ${formatMoney(jailBailAmount, currency)} Bail & Release`}
+                    ? t('money.processingBail')
+                    : t('money.payBailRelease', { amount: formatMoney(jailBailAmount, currency) })}
                 </motion.button>
 
                 {myJailFreeCards > 0 && (
@@ -681,8 +687,8 @@ export function MoneyTabView() {
                   >
                     <KeyRound size={15} />
                     {usingJailCard
-                      ? 'Using Card...'
-                      : `Use Escape Card (${myJailFreeCards} held)`}
+                      ? t('money.usingCard')
+                      : t('money.useEscapeCard', { count: myJailFreeCards })}
                   </motion.button>
                 )}
               </motion.div>
@@ -711,9 +717,9 @@ export function MoneyTabView() {
                   <Landmark size={15} />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">Bank</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{t('common.bank')}</p>
                   <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
-                    Fees &amp; Buy
+                    {t('money.feesAndBuy')}
                   </p>
                 </div>
               </motion.button>
@@ -744,7 +750,7 @@ export function MoneyTabView() {
                         {p.name}
                       </p>
                       <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
-                        {p.isBanker ? 'Banker' : 'Player'}
+                        {p.isBanker ? t('common.banker') : t('common.player')}
                       </p>
                     </div>
                   </motion.button>
@@ -757,7 +763,7 @@ export function MoneyTabView() {
                 className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                 htmlFor="send-amount"
               >
-                Amount
+                {t('money.amountLabel')}
               </label>
               <div className="flex items-stretch gap-2">
                 <motion.button
@@ -837,15 +843,17 @@ export function MoneyTabView() {
               </div>
               {reservedAuctionBid > 0 && (
                 <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300 font-medium font-num tabular-nums">
-                  {formatMoney(reservedAuctionBid, currency)} held for your leading auction bid ·{' '}
-                  {formatMoney(spendableBalance, currency)} spendable
+                  {t('money.heldForBid', {
+                    held: formatMoney(reservedAuctionBid, currency),
+                    spendable: formatMoney(spendableBalance, currency),
+                  })}
                 </p>
               )}
               {parsedAmount > spendableBalance && (
                 <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400 font-semibold font-num tabular-nums">
                   {reservedAuctionBid > 0
-                    ? `Exceeds ${formatMoney(spendableBalance, currency)} spendable cash`
-                    : `Exceeds ${formatMoney(myBalance, currency)} balance`}
+                    ? t('money.exceedsSpendable', { amount: formatMoney(spendableBalance, currency) })
+                    : t('money.exceedsBalance', { amount: formatMoney(myBalance, currency) })}
                 </p>
               )}
             </div>
@@ -858,10 +866,13 @@ export function MoneyTabView() {
             >
               <Send size={17} />
               {sending
-                ? 'Sending...'
+                ? t('money.sending')
                 : !recipientId
-                  ? 'Select a recipient to send'
-                  : `Send ${formatMoney(parsedAmount, currency)} to ${recipientLabel}`}
+                  ? t('money.selectRecipientToSend')
+                  : t('money.sendAmountTo', {
+                      amount: formatMoney(parsedAmount, currency),
+                      name: recipientLabel,
+                    })}
             </motion.button>
               </motion.form>
             )}
@@ -878,15 +889,15 @@ export function MoneyTabView() {
             </span>
             <div className="min-w-0">
               <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100 truncate">
-                Pending Requests
+                {t('money.pendingRequestsTitle')}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Rent requests from deeds and Bank payment requests
+                {t('money.pendingRequestsSubtitle')}
               </p>
             </div>
           </div>
           <span className="font-num text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-            {incomingPendingRequests.length + outgoingPendingRequests.length} open
+            {t('money.openCount', { count: incomingPendingRequests.length + outgoingPendingRequests.length })}
           </span>
         </div>
 
@@ -894,12 +905,12 @@ export function MoneyTabView() {
           {incomingPendingRequests.length === 0 && outgoingPendingRequests.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 px-4 py-8 text-center space-y-1.5">
               <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                No pending requests
+                {t('money.noPendingRequests')}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                To request rent, open any owned unmortgaged Title Deed and tap{' '}
+                {t('money.noPendingHint')}{' '}
                 <span className="font-semibold text-slate-700 dark:text-slate-200">
-                  Request Rent
+                  {t('money.requestRentBtn')}
                 </span>
                 .
               </p>
@@ -909,7 +920,7 @@ export function MoneyTabView() {
               {incomingPendingRequests.length > 0 && (
                 <div className="space-y-2.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    To Pay ({incomingPendingRequests.length})
+                    {t('money.toPayCount', { count: incomingPendingRequests.length })}
                   </p>
                   <AnimatePresence initial={false}>
                     {incomingPendingRequests.map((r) => {
@@ -948,7 +959,7 @@ export function MoneyTabView() {
                                   {titleText}
                                 </p>
                                 <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                                  {isBankReq ? 'From Bank' : `From ${r.fromName} · Title Deed`}
+                                  {isBankReq ? t('money.fromBank') : t('money.fromOwnerDeed', { name: r.fromName })}
                                 </p>
                                 {(r.basisLabel || r.note) && (
                                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
@@ -977,10 +988,10 @@ export function MoneyTabView() {
                               className="flex-1 min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition-colors"
                             >
                               {busyReqId === r.id
-                                ? 'Paying...'
+                                ? t('money.paying')
                                 : short
-                                  ? 'Raise Funds & Pay'
-                                  : `Pay ${formatMoney(r.amount, currency)}`}
+                                  ? t('money.raiseFundsPay')
+                                  : t('money.payAmount', { amount: formatMoney(r.amount, currency) })}
                             </button>
                             <button
                               type="button"
@@ -988,7 +999,7 @@ export function MoneyTabView() {
                               onClick={() => void handleDeclinePendingRequest(r.id)}
                               className="min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                             >
-                              Decline
+                              {t('money.declineRequest')}
                             </button>
                           </div>
                         </motion.div>
@@ -1001,7 +1012,7 @@ export function MoneyTabView() {
               {outgoingPendingRequests.length > 0 && (
                 <div className="space-y-2.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Sent &amp; Awaiting ({outgoingPendingRequests.length})
+                    {t('money.sentAwaitingCount', { count: outgoingPendingRequests.length })}
                   </p>
                   <AnimatePresence initial={false}>
                     {outgoingPendingRequests.map((r) => {
@@ -1031,10 +1042,10 @@ export function MoneyTabView() {
                             )}
                             <div className="min-w-0">
                               <p className="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                                {isBankReq ? `Bank → ${r.toName}` : `To ${r.toName}`} · {titleText}
+                                {isBankReq ? `${t('common.bank')} → ${r.toName}` : `${t('money.to')} ${r.toName}`} · {titleText}
                               </p>
                               <p className="text-[11px] font-num text-amber-800 dark:text-amber-300 truncate">
-                                Awaiting {formatMoney(r.amount, currency)}
+                                {t('money.awaitingAmount', { amount: formatMoney(r.amount, currency) })}
                                 {r.note ? ` · ${r.note}` : ''}
                               </p>
                             </div>
@@ -1045,7 +1056,7 @@ export function MoneyTabView() {
                             onClick={() => void handleCancelPendingRequest(r.id)}
                             className="min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
                           >
-                            Cancel
+                            {t('money.cancelRequest')}
                           </button>
                         </motion.div>
                       );
@@ -1060,13 +1071,13 @@ export function MoneyTabView() {
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
               {currentPlayer.isBankrupt ? (
                 <div className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 px-3.5 py-3 text-xs text-rose-800 dark:text-rose-200 font-semibold">
-                  You have declared bankruptcy. Transfers, rolls, and purchases are paused.
+                  {t('money.alreadyBankrupt')}
                 </div>
               ) : (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                      Bankruptcy Eligibility
+                      {t('money.bankruptcyEligibility')}
                     </p>
                     <span
                       className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
@@ -1075,25 +1086,25 @@ export function MoneyTabView() {
                           : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                       }`}
                     >
-                      {bankruptcyEligibility.isEligible ? 'Eligible' : 'Not Eligible'}
+                      {bankruptcyEligibility.isEligible ? t('money.eligible') : t('money.notEligible')}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center font-num">
                     <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70 py-1.5 px-2">
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Owed</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t('common.owed')}</p>
                       <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
                         {formatMoney(bankruptcyEligibility.totalAmountOwed, currency)}
                       </p>
                     </div>
                     <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70 py-1.5 px-2">
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Cash</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t('common.cash')}</p>
                       <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
                         {formatMoney(bankruptcyEligibility.currentCash, currency)}
                       </p>
                     </div>
                     <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70 py-1.5 px-2">
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Max Liquid.</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t('money.maxLiquid')}</p>
                       <p
                         className={`text-xs font-bold ${
                           bankruptcyEligibility.isEligible
@@ -1118,7 +1129,7 @@ export function MoneyTabView() {
                         onClick={() => setConfirmBankrupt(false)}
                         className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
                       >
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="button"
@@ -1126,7 +1137,7 @@ export function MoneyTabView() {
                         onClick={() => void handleDeclareSelfBankruptcy()}
                         className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
                       >
-                        {declaringBankrupt ? 'Filing...' : 'Confirm Bankruptcy'}
+                        {declaringBankrupt ? t('money.filing') : t('money.bankruptcyButton')}
                       </button>
                     </div>
                   ) : (
@@ -1140,7 +1151,7 @@ export function MoneyTabView() {
                           : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
                       }`}
                     >
-                      Declare Bankruptcy
+                      {t('money.declareBankruptcy')}
                     </button>
                   )}
                 </div>
@@ -1179,20 +1190,20 @@ export function MoneyTabView() {
         onClose={() => setResolveReq(null)}
         title={
           resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
-            ? 'Insufficient Funds for Bank Payment'
-            : 'Insufficient Funds for Rent'
+            ? t('money.insufficientBankFunds')
+            : t('money.insufficientRentFunds')
         }
         subtitle={
           resolveReq
             ? resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK'
-              ? `${resolveReq.reason || resolveReq.propertyName} · Requested by Bank`
-              : `${resolveReq.propertyName} · Requested by ${resolveReq.fromName}`
+              ? t('money.requestedByBank', { label: resolveReq.reason || resolveReq.propertyName })
+              : t('money.requestedByPlayer', { label: resolveReq.propertyName, name: resolveReq.fromName })
             : undefined
         }
         recipientLabel={
           resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
-            ? 'Bank'
-            : resolveReq?.fromName || 'Owner'
+            ? t('common.bank')
+            : resolveReq?.fromName || t('board.ownerLabel')
         }
         amountOwed={resolveReq?.amount ?? 0}
         accentHex={

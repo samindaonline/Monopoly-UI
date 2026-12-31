@@ -36,6 +36,7 @@
         "diceOrderEnabled": { "type": "boolean", "description": "Whether standalone sidebar dice enforce a custom turn order (false by default)." },
         "diceTurnOrder": { "type": "array", "description": "Banker-configured player UID sequence for standalone sidebar dice (max 16)." },
         "loansEnabled": { "type": "boolean" },
+        "agreementsEnabled": { "type": "boolean" },
         "standaloneDice": {
           "type": "object",
           "description": "Latest standalone sidebar dice roll synced across all room members with atomic rollSeq race-condition protection.",
@@ -161,7 +162,7 @@
     },
     "Agreement": {
       "title": "Agreement",
-      "description": "Custom player deal, property pass clauses, or trade agreement within a room.",
+      "description": "Two-way player trade proposal or active trade with properties, cash exchange, and free-pass clauses within a room.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -172,13 +173,19 @@
         "title": { "type": "string", "minLength": 1, "maxLength": 60 },
         "terms": { "type": "string", "maxLength": 240 },
         "clauses": { "type": "array", "description": "Up to 10 agreed property/perk clauses." },
+        "partyAApproved": { "type": "boolean" },
+        "partyBApproved": { "type": "boolean" },
+        "lastEditedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partyAPropertyIndexes": { "type": "array", "description": "Board space indexes (0-39) offered by Party A." },
+        "partyBPropertyIndexes": { "type": "array", "description": "Board space indexes (0-39) offered by Party B." },
+        "deedsSettled": { "type": "boolean" },
         "pendingApprovalBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "cancelRequestedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "cashTransferAmount": { "type": "number" },
         "cashDirection": { "type": "string", "enum": ["proposer_pays", "counterparty_pays", "none"] },
         "settleOnAccept": { "type": "boolean" },
         "cashSettled": { "type": "boolean" },
-        "status": { "type": "string", "enum": ["pending", "active", "settled", "declined", "voided"] },
+        "status": { "type": "string", "enum": ["proposed", "pending", "active", "settled", "declined", "voided"] },
         "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -278,6 +285,7 @@
         "mortgagedAtRound": { "type": "number", "description": "Board turn sequence when the property was mortgaged." },
         "houses": { "type": "number" },
         "hasHotel": { "type": "boolean" },
+        "lastTradeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "configStatus": { "type": "string", "enum": ["placeholder", "configured"] },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

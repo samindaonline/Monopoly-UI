@@ -16,6 +16,7 @@ import {
   type RuleSection,
   type RuleSubSection,
 } from '../data/rulesGuideData';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setRulesViewMode, type RulesViewMode } from '../store/slices/uiSlice';
 
@@ -244,6 +245,7 @@ function SubSectionBlock({ sub, pairedSub, lang }: SubSectionBlockProps) {
 }
 
 export function RulesGuideView() {
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const mode = useAppSelector((s) => s.ui.rulesViewMode);
 
@@ -341,7 +343,7 @@ export function RulesGuideView() {
           <div
             className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 shrink-0 self-start"
             role="tablist"
-            aria-label="Rules guide language"
+            aria-label={t('rules.langAria')}
           >
             {MODE_OPTIONS.map((opt) => {
               const active = mode === opt.id;
@@ -396,7 +398,7 @@ export function RulesGuideView() {
                 type="button"
                 onClick={() => setSearchQuery('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700 transition-colors"
-                aria-label="Clear search"
+                aria-label={t('rules.clearSearch')}
               >
                 <X size={15} />
               </button>
@@ -437,7 +439,7 @@ export function RulesGuideView() {
               )}
             </h3>
             <span className="text-xs font-num font-semibold text-slate-400 dark:text-slate-500">
-              10 {mode === 'en' ? 'sections' : 'කොටස්'}
+              {t('rules.sectionsCount', { count: primaryGuide.sections.length })}
             </span>
           </div>
 

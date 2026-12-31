@@ -36,6 +36,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import type {
   BoardSpaceConfig,
@@ -78,6 +79,7 @@ export function DeedCardModal({
   isBanker,
   allowEdit = false,
 }: DeedCardModalProps) {
+  const { t } = useTranslation();
   const canConfigure = Boolean(isBanker && allowEdit);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
@@ -97,13 +99,13 @@ export function DeedCardModal({
         loan.collateralSpaceIndexes.includes(space.index)
       ) {
         return {
-          lenderName: loan.lenderId === 'BANK' ? 'Bank' : loan.lenderName,
+          lenderName: loan.lenderId === 'BANK' ? t('common.bank') : loan.lenderName,
           status: loan.status,
         };
       }
     }
     return null;
-  }, [loans, space]);
+  }, [loans, space, t]);
 
   const isPledged = Boolean(pledgedLoan);
   const [editing, setEditing] = useState(false);
@@ -326,7 +328,7 @@ export function DeedCardModal({
 
   const formatFieldValue = (val: number) => {
     if (isPlaceholder && val === 0) {
-      return 'Placeholder';
+      return t('economy.placeholder');
     }
     return formatMoney(val, currencySymbol);
   };
@@ -476,7 +478,7 @@ export function DeedCardModal({
             className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
             role="dialog"
             aria-modal="true"
-            aria-label={deed ? `${deed.propertyName} Title Deed` : space.name}
+            aria-label={deed ? `${deed.propertyName} ${t('deed.titleDeed')}` : space.name}
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -503,8 +505,8 @@ export function DeedCardModal({
                 <div className="flex items-center gap-2 min-w-0 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                   <span className="truncate">
                     {deed
-                      ? `${deed.groupName || groupMeta?.label || deed.colorGroup} · Space #${space.index}`
-                      : `Space #${space.index} · ${space.type.replace(/_/g, ' ')}`}
+                      ? `${deed.groupName || groupMeta?.label || deed.colorGroup} · ${t('playerDeeds.spaceLabel', { index: space.index })}`
+                      : `${t('playerDeeds.spaceLabel', { index: space.index })} · ${space.type.replace(/_/g, ' ')}`}
                   </span>
                   {deed && deed.ownerName && (
                     <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-bold truncate">
@@ -518,7 +520,7 @@ export function DeedCardModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  aria-label="Close deed card"
+                  aria-label={t('deed.closeDeed')}
                   className="min-w-[40px] min-h-[40px] -mr-1.5 -my-1 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                 >
                   <X size={18} />
@@ -534,10 +536,10 @@ export function DeedCardModal({
                       className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
                     />
                     <span className="leading-snug">
-                      <strong className="font-bold">Placeholder values.</strong>{' '}
+                      <strong className="font-bold">{t('deed.placeholderValues')}</strong>{' '}
                       {canConfigure
-                        ? 'Use Edit Deed below to set final prices and rents.'
-                        : 'The Banker can update these values in Settings.'}
+                        ? t('deed.placeholderBankerHint')
+                        : t('deed.placeholderPlayerHint')}
                     </span>
                   </div>
                 )}
@@ -555,7 +557,7 @@ export function DeedCardModal({
                           >
                             <div className="rotate-[-16deg] border-[3px] border-rose-600/75 dark:border-rose-400/80 bg-[#fffdf7]/88 dark:bg-slate-950/88 px-5 py-1.5 rounded-md shadow-sm">
                               <span className="font-display text-lg sm:text-xl font-black uppercase tracking-[0.22em] text-rose-700 dark:text-rose-400">
-                                Mortgaged
+                                {t('deed.mortgaged')}
                               </span>
                             </div>
                           </div>
@@ -582,7 +584,7 @@ export function DeedCardModal({
                               )
                             ) : null}
                             <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] opacity-90">
-                              Title Deed
+                              {t('deed.titleDeed')}
                             </p>
                           </div>
                           <h2 className="font-display text-xl sm:text-[22px] font-black uppercase tracking-tight leading-tight">
@@ -614,28 +616,28 @@ export function DeedCardModal({
                             <div className="space-y-1">
                               {[
                                 {
-                                  label: 'Rent (1 Airport)',
+                                  label: t('deed.airportRent1'),
                                   val: deed.baseRent,
                                   active:
                                     deed.ownershipStatus === 'owned' &&
                                     ownedSameGroupCount === 1,
                                 },
                                 {
-                                  label: 'If 2 Airports Owned',
+                                  label: t('deed.airportRent2'),
                                   val: deed.rent1House,
                                   active:
                                     deed.ownershipStatus === 'owned' &&
                                     ownedSameGroupCount === 2,
                                 },
                                 {
-                                  label: 'If 3 Airports Owned',
+                                  label: t('deed.airportRent3'),
                                   val: deed.rent2Houses,
                                   active:
                                     deed.ownershipStatus === 'owned' &&
                                     ownedSameGroupCount === 3,
                                 },
                                 {
-                                  label: 'If 4 Airports Owned',
+                                  label: t('deed.airportRent4'),
                                   val: deed.rent3Houses,
                                   active:
                                     deed.ownershipStatus === 'owned' &&
@@ -655,7 +657,7 @@ export function DeedCardModal({
                                     <span className="truncate">{row.label}</span>
                                     {row.active && (
                                       <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
-                                        Now
+                                        {t('deed.nowBadge')}
                                       </span>
                                     )}
                                   </span>
@@ -668,20 +670,20 @@ export function DeedCardModal({
                           ) : isUtility ? (
                             <div className="space-y-2.5 text-center">
                               <p className="text-[11px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-                                Utility Fee Schedule
+                                {t('deed.utilityFeeSchedule')}
                               </p>
                               <div className="space-y-1.5 text-left">
                                 {[
                                   {
-                                    label: 'If 1 Utility Owned',
-                                    val: `${deed.baseRent || 40}× Dice Roll`,
+                                    label: t('deed.utilityOwned1'),
+                                    val: t('deed.diceRollValue', { mult: deed.baseRent || 40 }),
                                     active:
                                       deed.ownershipStatus === 'owned' &&
                                       ownedSameGroupCount === 1,
                                   },
                                   {
-                                    label: 'If Both Utilities Owned',
-                                    val: `${deed.rent1House || 100}× Dice Roll`,
+                                    label: t('deed.utilityOwnedBoth'),
+                                    val: t('deed.diceRollValue', { mult: deed.rent1House || 100 }),
                                     active:
                                       deed.ownershipStatus === 'owned' &&
                                       ownedSameGroupCount >= 2,
@@ -704,7 +706,7 @@ export function DeedCardModal({
                                       <span className="truncate">{row.label}</span>
                                       {row.active && (
                                         <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
-                                          Now
+                                          {t('deed.nowBadge')}
                                         </span>
                                       )}
                                     </span>
@@ -728,12 +730,12 @@ export function DeedCardModal({
                                 }`}
                               >
                                 <span className="inline-flex items-center gap-1.5 min-w-0">
-                                  <span className="font-semibold">Rent (Site only)</span>
+                                  <span className="font-semibold">{t('deed.rentSiteOnly')}</span>
                                   {deed.ownershipStatus === 'owned' &&
                                     !deed.hasHotel &&
                                     deed.houses === 0 && (
                                       <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
-                                        Now
+                                        {t('deed.nowBadge')}
                                       </span>
                                     )}
                                 </span>
@@ -751,38 +753,41 @@ export function DeedCardModal({
 
                               <p className="px-2.5 pb-1 text-[11px] text-slate-500 dark:text-slate-400">
                                 {ownsFullGroup
-                                  ? `Full ${groupMeta?.label} set owned — base rent doubled (2×)`
-                                  : `Double rent when owning all ${groupTotalCount} ${groupMeta?.label} deeds`}
+                                  ? t('deed.fullSetDoubled', { group: groupMeta?.label || '' })
+                                  : t('deed.doubleRentHint', {
+                                      count: groupTotalCount,
+                                      group: groupMeta?.label || '',
+                                    })}
                               </p>
 
                               {/* Houses & Hotel two-column classic rows */}
                               {[
                                 {
-                                  label: 'With 1 House',
+                                  label: t('deed.rent1House'),
                                   val: deed.rent1House,
                                   count: 1,
                                   isHotel: false,
                                 },
                                 {
-                                  label: 'With 2 Houses',
+                                  label: t('deed.rent2Houses'),
                                   val: deed.rent2Houses,
                                   count: 2,
                                   isHotel: false,
                                 },
                                 {
-                                  label: 'With 3 Houses',
+                                  label: t('deed.rent3Houses'),
                                   val: deed.rent3Houses,
                                   count: 3,
                                   isHotel: false,
                                 },
                                 {
-                                  label: 'With 4 Houses',
+                                  label: t('deed.rent4Houses'),
                                   val: deed.rent4Houses,
                                   count: 4,
                                   isHotel: false,
                                 },
                                 {
-                                  label: 'With Hotel',
+                                  label: t('deed.rentHotel'),
                                   val: deed.rentHotel,
                                   count: 0,
                                   isHotel: true,
@@ -817,7 +822,7 @@ export function DeedCardModal({
                                       <span className="truncate">{row.label}</span>
                                       {isActive && (
                                         <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
-                                          Now
+                                          {t('deed.nowBadge')}
                                         </span>
                                       )}
                                     </span>
@@ -838,7 +843,7 @@ export function DeedCardModal({
                         <div className="pt-3 pb-1 px-2 space-y-2 text-xs">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-slate-600 dark:text-slate-400">
-                              Purchase Price
+                              {t('deed.purchasePrice')}
                             </span>
                             <span className="font-num tabular-nums font-extrabold text-sm text-slate-900 dark:text-slate-100">
                               {formatFieldValue(deed.purchasePrice)}
@@ -847,7 +852,7 @@ export function DeedCardModal({
 
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-slate-600 dark:text-slate-400">
-                              Mortgage Value
+                              {t('deed.mortgageValue')}
                             </span>
                             <span className="font-num tabular-nums font-bold text-sm text-slate-900 dark:text-slate-100">
                               {formatFieldValue(deed.mortgageValue)}
@@ -859,19 +864,19 @@ export function DeedCardModal({
                               <div className="flex items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
                                   <Home size={12} className="text-emerald-600 dark:text-emerald-400" />
-                                  House Cost
+                                  {t('deed.houseCost')}
                                 </span>
                                 <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
-                                  {formatFieldValue(deed.houseCost)} each
+                                  {t('deed.eachSuffix', { val: formatFieldValue(deed.houseCost) })}
                                 </span>
                               </div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
                                   <Building2 size={12} className="text-rose-600 dark:text-rose-400" />
-                                  Hotel Cost
+                                  {t('deed.hotelCost')}
                                 </span>
                                 <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
-                                  {formatFieldValue(deed.hotelCost)} (+4 houses)
+                                  {t('deed.plusFourHouses', { val: formatFieldValue(deed.hotelCost) })}
                                 </span>
                               </div>
                             </>
@@ -889,7 +894,7 @@ export function DeedCardModal({
                             >
                               <span className="inline-flex items-center gap-1.5">
                                 <Clock size={12} className="shrink-0" />
-                                Foreclosure Timer
+                                {t('deed.foreclosureTimer')}
                               </span>
                               <span className="font-num tabular-nums font-bold shrink-0">
                                 {formatMortgageCountdown(
@@ -903,16 +908,21 @@ export function DeedCardModal({
                           {/* Subtle legal/ownership summary line */}
                           <div className="pt-2 border-t border-dashed border-slate-300/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                             <span>
-                              Owner:{' '}
+                              {t('deed.ownerLabelColon')}{' '}
                               <strong className="text-slate-800 dark:text-slate-200">
-                                {deed.ownerName || 'Bank (Unowned)'}
+                                {deed.ownerName || t('deed.bankUnowned')}
                               </strong>
                             </span>
                             {deed.ownershipStatus === 'owned' && (
                               <span className="font-num tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
                                 {isUtility
-                                  ? `Rent: ${ownedSameGroupCount >= 2 ? deed.rent1House || 100 : deed.baseRent || 40}× Dice`
-                                  : `Rent: ${formatFieldValue(activeRentValue)}`}
+                                  ? t('deed.rentDiceShort', {
+                                      mult:
+                                        ownedSameGroupCount >= 2
+                                          ? deed.rent1House || 100
+                                          : deed.baseRent || 40,
+                                    })
+                                  : t('deed.rentValShort', { val: formatFieldValue(activeRentValue) })}
                               </span>
                             )}
                           </div>
@@ -928,8 +938,15 @@ export function DeedCardModal({
                               style={{ backgroundColor: groupMeta?.hex }}
                             />
                             {ownsFullGroup
-                              ? `Full set (${ownedSameGroupCount}/${groupTotalCount})`
-                              : `${ownedSameGroupCount}/${groupTotalCount} ${groupMeta?.label || ''} owned`}
+                              ? t('deed.fullSetCount', {
+                                  owned: ownedSameGroupCount,
+                                  total: groupTotalCount,
+                                })
+                              : t('deed.groupOwnedCount', {
+                                  owned: ownedSameGroupCount,
+                                  total: groupTotalCount,
+                                  group: groupMeta?.label || '',
+                                })}
                           </span>
                           <span className="inline-flex items-center gap-3 font-num tabular-nums text-slate-500 dark:text-slate-400">
                             <span className="inline-flex items-center gap-1">
@@ -948,8 +965,10 @@ export function DeedCardModal({
                         <div className="rounded-xl border border-amber-300/80 dark:border-amber-900/70 bg-amber-50/90 dark:bg-amber-950/45 px-3 py-2 text-[11px] font-medium text-amber-900 dark:text-amber-200 flex items-start gap-2">
                           <Lock size={13} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                           <span>
-                            Pledged as collateral to {pledgedLoan.lenderName} ({pledgedLoan.status}
-                            ). Sell and transfer are locked while pledged.
+                            {t('deed.pledgedCollateral', {
+                              lender: pledgedLoan.lenderName,
+                              status: pledgedLoan.status,
+                            })}
                           </span>
                         </div>
                       )}
@@ -972,19 +991,18 @@ export function DeedCardModal({
                       <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
                         <p>
                           <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            Board Index:
+                            {t('deed.boardIndexLabel')}
                           </span>{' '}
-                          #{space.index} of 39
+                          {t('deed.indexOf39', { index: space.index })}
                         </p>
                         <p>
                           <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            Status:
+                            {t('deed.statusLabel')}
                           </span>{' '}
-                          {isPlaceholder ? 'Placeholder' : 'Configured'}
+                          {isPlaceholder ? t('economy.placeholder') : t('deed.configuredLabel')}
                         </p>
                         <p className="text-slate-500 dark:text-slate-400 pt-1">
-                          This special board space follows your table rules and can be renamed by
-                          the Banker in Settings.
+                          {t('deed.specialSpaceNote')}
                         </p>
                       </div>
                     </div>
@@ -994,7 +1012,7 @@ export function DeedCardModal({
                   <form id="deed-edit-form" onSubmit={handleSave} className="space-y-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Space / Property Name
+                        {t('deed.spacePropertyName')}
                       </label>
                       <input
                         type="text"
@@ -1010,7 +1028,7 @@ export function DeedCardModal({
                       <>
                         <div className="grid grid-cols-2 gap-2.5">
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            Purchase Price
+                            {t('deed.purchasePrice')}
                             <input
                               type="number"
                               min={0}
@@ -1020,7 +1038,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            Mortgage Value
+                            {t('deed.mortgageValue')}
                             <input
                               type="number"
                               min={0}
@@ -1030,7 +1048,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            Base Rent
+                            {t('deed.rentBase')}
                             <input
                               type="number"
                               min={0}
@@ -1040,7 +1058,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            1 House Rent
+                            {t('deed.rent1HouseShort')}
                             <input
                               type="number"
                               min={0}
@@ -1050,7 +1068,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            2 Houses Rent
+                            {t('deed.rent2HousesShort')}
                             <input
                               type="number"
                               min={0}
@@ -1060,7 +1078,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            3 Houses Rent
+                            {t('deed.rent3HousesShort')}
                             <input
                               type="number"
                               min={0}
@@ -1070,7 +1088,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            4 Houses Rent
+                            {t('deed.rent4HousesShort')}
                             <input
                               type="number"
                               min={0}
@@ -1080,7 +1098,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            Hotel Rent
+                            {t('deed.rentHotelShort')}
                             <input
                               type="number"
                               min={0}
@@ -1090,7 +1108,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            House Cost
+                            {t('deed.houseCost')}
                             <input
                               type="number"
                               min={0}
@@ -1100,7 +1118,7 @@ export function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            Hotel Cost
+                            {t('deed.hotelCost')}
                             <input
                               type="number"
                               min={0}
@@ -1113,10 +1131,10 @@ export function DeedCardModal({
 
                         <div className="grid grid-cols-2 gap-2.5">
                           <div className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            <span className="block">Ownership Status</span>
+                            <span className="block">{t('deed.ownershipStatus')}</span>
                             <ModernSelect
                               size="sm"
-                              sheetTitle="Ownership Status"
+                              sheetTitle={t('deed.ownershipStatus')}
                               value={ownershipStatus}
                               onChange={(val) =>
                                 setOwnershipStatus(val as PropertyOwnershipStatus)
@@ -1124,35 +1142,35 @@ export function DeedCardModal({
                               options={[
                                 {
                                   value: 'unowned',
-                                  label: 'Unowned',
-                                  sublabel: 'Held by the Bank',
+                                  label: t('deed.unownedLabel'),
+                                  sublabel: t('deed.unownedSub'),
                                 },
                                 {
                                   value: 'owned',
-                                  label: 'Owned',
-                                  sublabel: 'Active deed held by player',
+                                  label: t('playerDeeds.owned'),
+                                  sublabel: t('deed.ownedSub'),
                                 },
                                 {
                                   value: 'mortgaged',
-                                  label: 'Mortgaged',
-                                  sublabel: 'Flipped; no rent collected',
+                                  label: t('deed.mortgaged'),
+                                  sublabel: t('deed.mortgagedSub'),
                                 },
                               ]}
                             />
                           </div>
                           <div className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            <span className="block">Owner</span>
+                            <span className="block">{t('deed.owner')}</span>
                             <ModernSelect
                               size="sm"
-                              sheetTitle="Select Owner"
-                              searchPlaceholder="Search players..."
+                              sheetTitle={t('deed.selectOwner')}
+                              searchPlaceholder={t('playerDeeds.searchPlayers')}
                               value={ownerId}
                               disabled={ownershipStatus === 'unowned'}
                               onChange={(val) => setOwnerId(val)}
                               options={[
                                 {
                                   value: '',
-                                  label: 'Bank (Unowned)',
+                                  label: t('deed.bankUnowned'),
                                   icon: (
                                     <span className="w-7 h-7 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-200 inline-flex items-center justify-center">
                                       <Landmark size={14} />
@@ -1177,7 +1195,7 @@ export function DeedCardModal({
                         {ownershipStatus === 'owned' && space.type === 'property' && (
                           <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950/60 p-3 space-y-2">
                             <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                              Houses &amp; Hotel
+                              {t('deed.housesAndHotel')}
                             </p>
                             <div className="grid grid-cols-6 gap-1.5">
                               {[0, 1, 2, 3, 4].map((count) => {
@@ -1196,7 +1214,7 @@ export function DeedCardModal({
                                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                     }`}
                                   >
-                                    {count === 0 ? 'None' : `${count}H`}
+                                    {count === 0 ? t('common.none') : `${count}H`}
                                   </button>
                                 );
                               })}
@@ -1212,7 +1230,7 @@ export function DeedCardModal({
                                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                 }`}
                               >
-                                Hotel
+                                {t('playerDeeds.hotel')}
                               </button>
                             </div>
                           </div>
@@ -1221,22 +1239,22 @@ export function DeedCardModal({
                     )}
 
                     <div className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      <span className="block">Configuration Status</span>
+                      <span className="block">{t('deed.configStatus')}</span>
                       <ModernSelect
                         size="sm"
-                        sheetTitle="Configuration Status"
+                        sheetTitle={t('deed.configStatus')}
                         value={configStatus}
                         onChange={(val) => setConfigStatus(val as SpaceConfigStatus)}
                         options={[
                           {
                             value: 'placeholder',
-                            label: 'Placeholder',
-                            sublabel: 'Awaiting final values',
+                            label: t('economy.placeholder'),
+                            sublabel: t('deed.placeholderSub'),
                           },
                           {
                             value: 'configured',
-                            label: 'Configured',
-                            sublabel: 'Official / custom values set',
+                            label: t('deed.configuredLabel'),
+                            sublabel: t('deed.configuredSub'),
                           },
                         ]}
                       />
@@ -1254,7 +1272,7 @@ export function DeedCardModal({
                     onClick={() => setEditing(false)}
                     className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="submit"
@@ -1263,7 +1281,7 @@ export function DeedCardModal({
                     className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
                   >
                     <Save size={15} />
-                    {saving ? 'Saving...' : 'Save Changes'}
+                    {saving ? t('common.saving') : t('deed.saveChanges')}
                   </button>
                 </div>
               ) : (
@@ -1296,7 +1314,7 @@ export function DeedCardModal({
                           >
                             <ReceiptText size={15} className="shrink-0" />
                             <span>
-                              Request Rent
+                              {t('deed.requestRent')}
                               {rentRequestCalc && rentRequestCalc.amount > 0
                                 ? ` · ${formatMoney(rentRequestCalc.amount, currencySymbol)}`
                                 : ''}
@@ -1325,11 +1343,11 @@ export function DeedCardModal({
                               >
                                 <Plus size={14} className="shrink-0" />
                                 <span className="truncate">
-                                  {nextIsHotel ? 'Buy Hotel' : 'Buy House'}
+                                  {nextIsHotel ? t('deed.buyHotel') : t('deed.buyHouse')}
                                   {hasNextBuildSupply && hasNextBuildCash
                                     ? ` · ${formatFieldValue(nextBuildCost)}`
                                     : !hasNextBuildSupply
-                                      ? ' (0 Left)'
+                                      ? t('deed.zeroLeft')
                                       : ''}
                                 </span>
                               </button>
@@ -1346,7 +1364,7 @@ export function DeedCardModal({
                               >
                                 <TrendingDown size={14} className="shrink-0" />
                                 <span className="truncate">
-                                  Sell {deed.hasHotel ? 'Hotel' : 'House'}
+                                  {deed.hasHotel ? t('deed.sellHotel') : t('deed.sellHouse')}
                                 </span>
                               </button>
                             )}
@@ -1365,10 +1383,10 @@ export function DeedCardModal({
                             }}
                             title={
                               hasAnyBuildings
-                                ? 'Sell all buildings first'
+                                ? t('deed.sellBuildingsFirst')
                                 : isMortgaged
-                                  ? 'Unmortgage property'
-                                  : 'Mortgage property'
+                                  ? t('deed.unmortgageTitle')
+                                  : t('deed.mortgageTitle')
                             }
                             className="min-h-[44px] px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1 transition-colors"
                           >
@@ -1377,7 +1395,7 @@ export function DeedCardModal({
                               className="text-amber-600 dark:text-amber-400 shrink-0"
                             />
                             <span className="truncate">
-                              {isMortgaged ? 'Unmortgage' : 'Mortgage'}
+                              {isMortgaged ? t('deed.unmortgageAction') : t('deed.mortgageAction')}
                             </span>
                           </button>
 
@@ -1402,7 +1420,7 @@ export function DeedCardModal({
                               size={14}
                               className="text-blue-600 dark:text-blue-400 shrink-0"
                             />
-                            <span className="truncate">Transfer</span>
+                            <span className="truncate">{t('deed.transfer')}</span>
                           </button>
 
                           <button
@@ -1416,13 +1434,13 @@ export function DeedCardModal({
                             className="min-h-[44px] px-2 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold text-rose-700 dark:text-rose-300 inline-flex items-center justify-center gap-1 transition-colors"
                           >
                             <Tag size={14} className="shrink-0" />
-                            <span className="truncate">Sell</span>
+                            <span className="truncate">{t('deed.sell')}</span>
                           </button>
                         </div>
 
                         {hasAnyBuildings && (
                           <p className="text-[11px] text-center text-amber-700 dark:text-amber-300 font-medium">
-                            Sell houses/hotels before mortgaging, transferring, or selling this deed.
+                            {t('deed.sellBuildingsBeforeHint')}
                           </p>
                         )}
                       </>
@@ -1435,7 +1453,7 @@ export function DeedCardModal({
                         }`}
                       >
                         <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          Banker controls
+                          {t('deed.bankerControls')}
                         </span>
                         <button
                           type="button"
@@ -1443,7 +1461,7 @@ export function DeedCardModal({
                           className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                         >
                           <Edit3 size={13} />
-                          Edit Deed &amp; Values
+                          {t('deed.editDeedAndValues')}
                         </button>
                       </div>
                     )}
@@ -1455,7 +1473,7 @@ export function DeedCardModal({
               {!deed && canConfigure && !editing && (
                 <div className="px-4 py-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/70 flex items-center justify-between gap-3 shrink-0">
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Banker configuration
+                    {t('deed.bankerConfig')}
                   </span>
                   <button
                     type="button"
@@ -1463,7 +1481,7 @@ export function DeedCardModal({
                     className="min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                   >
                     <Edit3 size={14} />
-                    Edit Space
+                    {t('deed.editSpace')}
                   </button>
                 </div>
               )}
@@ -1477,7 +1495,7 @@ export function DeedCardModal({
         open={Boolean(open && deed && buyBuildingConfirmOpen)}
         onClose={() => setBuyBuildingConfirmOpen(false)}
         onConfirm={() => void handleConfirmBuyBuilding()}
-        title={nextIsHotel ? 'Buy Hotel' : 'Buy House'}
+        title={nextIsHotel ? t('deed.buyHotel') : t('deed.buyHouse')}
         propertyName={deed?.propertyName}
         propertyColorHex={groupMeta?.hex}
         icon={nextIsHotel ? <Building2 size={18} /> : <Home size={18} />}
@@ -1485,20 +1503,25 @@ export function DeedCardModal({
         amountSummary={
           deed
             ? {
-                label: 'Amount to Pay Bank',
+                label: t('deed.amountToPayBank'),
                 amount: `-${formatMoney(nextBuildCost, currencySymbol)}`,
                 direction: 'pay',
-                detail: `Your balance: ${formatMoney(currentPlayerBalance, currencySymbol)}`,
+                detail: t('deed.yourBalanceDetail', {
+                  bal: formatMoney(currentPlayerBalance, currencySymbol),
+                }),
               }
             : undefined
         }
         description={
           nextIsHotel
-            ? 'Upgrades 4 houses into a Hotel and returns all 4 houses to the Bank supply.'
-            : `Adds 1 house to ${deed?.propertyName || 'this property'}. Bank supply left: ${bankSupply.remainingHouses} houses.`
+            ? t('deed.buyHotelDesc')
+            : t('deed.buyHouseDesc', {
+                name: deed?.propertyName || '',
+                left: bankSupply.remainingHouses,
+              })
         }
-        confirmLabel={nextIsHotel ? 'Buy Hotel' : 'Buy House'}
-        busyLabel="Buying..."
+        confirmLabel={nextIsHotel ? t('deed.buyHotel') : t('deed.buyHouse')}
+        busyLabel={t('deed.buying')}
         busy={buyingBuilding}
         confirmDisabled={!hasNextBuildSupply || !hasNextBuildCash}
       />
@@ -1508,7 +1531,7 @@ export function DeedCardModal({
         open={Boolean(open && deed && sellBuildingMode !== 'none' && isCurrentOwner && hasAnyBuildings)}
         onClose={() => setSellBuildingMode('none')}
         onConfirm={() => void handleConfirmSellBuilding()}
-        title={`Sell ${deed?.hasHotel ? 'Hotel' : '1 House'}`}
+        title={deed?.hasHotel ? t('deed.sellTitleHotel') : t('deed.sellTitleHouse')}
         propertyName={deed?.propertyName}
         propertyColorHex={groupMeta?.hex}
         icon={<TrendingDown size={18} />}
@@ -1516,23 +1539,25 @@ export function DeedCardModal({
         amountSummary={
           sellBuildingMode === 'bank' && deed
             ? {
-                label: 'Payout from Bank',
+                label: t('deed.payoutFromBank'),
                 amount: `+${formatMoney(sellBuildingBankPayout, currencySymbol)}`,
                 direction: 'receive',
                 detail: deed.hasHotel
                   ? hotelBankMode === 'downgrade_to_4_houses'
-                    ? 'Downgrades Hotel to 4 houses'
-                    : 'Sells Hotel and all 4 houses'
-                  : 'Half of house cost returned',
+                    ? t('deed.downgradesTo4')
+                    : t('deed.sellsHotelAnd4')
+                  : t('deed.halfHouseReturned'),
               }
             : undefined
         }
         confirmLabel={
           sellBuildingMode === 'bank'
-            ? 'Sell to Bank'
-            : `Send ${deed?.hasHotel ? 'Hotel' : 'House'}`
+            ? t('deed.sellToBank')
+            : t('deed.sendBuilding', {
+                type: deed?.hasHotel ? t('playerDeeds.hotel') : t('playerDeeds.houseSingle'),
+              })
         }
-        busyLabel={sellBuildingMode === 'bank' ? 'Selling...' : 'Sending...'}
+        busyLabel={sellBuildingMode === 'bank' ? t('deed.selling') : t('deed.sending')}
         busy={actionBusy}
         confirmDisabled={sellBuildingConfirmDisabled}
       >
@@ -1548,7 +1573,7 @@ export function DeedCardModal({
                   : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
               }`}
             >
-              Sell to Bank
+              {t('deed.sellToBank')}
             </button>
             <button
               type="button"
@@ -1560,7 +1585,7 @@ export function DeedCardModal({
                   : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
               }`}
             >
-              Send to Player
+              {t('deed.sendToPlayer')}
             </button>
           </div>
 
@@ -1577,13 +1602,14 @@ export function DeedCardModal({
                 }`}
               >
                 <p className="font-bold text-slate-900 dark:text-slate-100">
-                  Downgrade to 4 Houses (+
-                  {formatMoney(Math.round(deed.hotelCost / 2), currencySymbol)})
+                  {t('deed.downgradeTo4Btn', {
+                    amount: formatMoney(Math.round(deed.hotelCost / 2), currencySymbol),
+                  })}
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   {bankSupply.remainingHouses >= 4
-                    ? 'Returns Hotel to Bank and leaves 4 houses.'
-                    : `Need 4 houses in Bank (${bankSupply.remainingHouses} available).`}
+                    ? t('deed.downgradeTo4Ok')
+                    : t('deed.downgradeTo4Need', { count: bankSupply.remainingHouses })}
                 </p>
               </button>
 
@@ -1598,15 +1624,15 @@ export function DeedCardModal({
                 }`}
               >
                 <p className="font-bold text-slate-900 dark:text-slate-100">
-                  Sell Hotel &amp; All 4 Houses (+
-                  {formatMoney(
-                    Math.round((deed.houseCost * 4 + deed.hotelCost) / 2),
-                    currencySymbol
-                  )}
-                  )
+                  {t('deed.sellHotelAllBtn', {
+                    amount: formatMoney(
+                      Math.round((deed.houseCost * 4 + deed.hotelCost) / 2),
+                      currencySymbol
+                    ),
+                  })}
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Returns Hotel to Bank and leaves 0 buildings.
+                  {t('deed.sellHotelAllOk')}
                 </p>
               </button>
             </div>
@@ -1614,32 +1640,32 @@ export function DeedCardModal({
 
           {sellBuildingMode === 'bank' && deed && !deed.hasHotel && (
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Returns 1 house from {deed.propertyName} back to the Bank supply for half of its build
-              cost.
+              {t('deed.sellOneHouseDesc', { name: deed.propertyName })}
             </p>
           )}
 
           {sellBuildingMode === 'player' && deed && (
             <div className="space-y-2.5 text-xs">
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                Collect any agreed payment separately, then choose the player and property to
-                receive this {deed.hasHotel ? 'hotel' : 'house'}.
+                {t('deed.sendBuildingDesc', {
+                  type: deed.hasHotel ? t('playerDeeds.hotel') : t('playerDeeds.houseSingle'),
+                })}
               </p>
 
               {otherActivePlayers.length === 0 ? (
                 <p className="text-amber-700 dark:text-amber-300 font-semibold">
-                  No other active players in the room.
+                  {t('deed.noOtherActivePlayers')}
                 </p>
               ) : (
                 <>
                   <div className="space-y-1">
                     <span className="block font-semibold text-slate-700 dark:text-slate-200">
-                      Recipient Player
+                      {t('deed.recipientPlayer')}
                     </span>
                     <ModernSelect
                       size="sm"
                       accent="amber"
-                      sheetTitle="Recipient Player"
+                      sheetTitle={t('deed.recipientPlayer')}
                       value={buildingTargetPlayerId}
                       onChange={(val) => setBuildingTargetPlayerId(val)}
                       options={otherActivePlayers.map((p) => ({
@@ -1657,19 +1683,20 @@ export function DeedCardModal({
 
                   <div className="space-y-1">
                     <span className="block font-semibold text-slate-700 dark:text-slate-200">
-                      Destination Property
+                      {t('deed.destinationProperty')}
                     </span>
                     {eligibleBuildingDestSpaces.length === 0 ? (
                       <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
-                        That player has no eligible unmortgaged property to receive a{' '}
-                        {deed.hasHotel ? 'hotel' : 'house'}.
+                        {t('deed.noEligibleDest', {
+                          type: deed.hasHotel ? t('playerDeeds.hotel') : t('playerDeeds.houseSingle'),
+                        })}
                       </p>
                     ) : (
                       <ModernSelect
                         size="sm"
                         accent="amber"
-                        sheetTitle="Destination Property"
-                        searchPlaceholder="Search properties..."
+                        sheetTitle={t('deed.destinationProperty')}
+                        searchPlaceholder={t('bankDeedStack.searchPlaceholder')}
                         value={
                           buildingTargetSpaceIdx !== null ? String(buildingTargetSpaceIdx) : ''
                         }
@@ -1679,8 +1706,14 @@ export function DeedCardModal({
                           label: item.deed.propertyName,
                           sublabel:
                             item.deed.houses > 0
-                              ? `${item.deed.houses} ${item.deed.houses === 1 ? 'house' : 'houses'} built`
-                              : 'No houses yet',
+                              ? t('deed.housesBuiltCount', {
+                                  count: item.deed.houses,
+                                  unit:
+                                    item.deed.houses === 1
+                                      ? t('playerDeeds.houseSingle')
+                                      : t('playerDeeds.housePlural'),
+                                })
+                              : t('deed.noHousesYet'),
                           icon: (
                             <span
                               className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
@@ -1705,7 +1738,7 @@ export function DeedCardModal({
         open={Boolean(open && deed && deedActionMode === 'mortgage')}
         onClose={() => setDeedActionMode('none')}
         onConfirm={() => void handleConfirmDeedAction()}
-        title={isMortgaged ? 'Unmortgage Property' : 'Mortgage Property'}
+        title={isMortgaged ? t('deed.unmortgageProperty') : t('deed.mortgageProperty')}
         propertyName={deed?.propertyName}
         propertyColorHex={groupMeta?.hex}
         icon={<ShieldCheck size={18} />}
@@ -1714,28 +1747,37 @@ export function DeedCardModal({
           deed
             ? isMortgaged
               ? {
-                  label: 'Total Cost to Unmortgage',
+                  label: t('deed.totalCostUnmortgage'),
                   amount: `-${formatMoney(unmortgageCost, currencySymbol)}`,
                   direction: 'pay',
-                  detail: `Principal ${formatMoney(deed.mortgageValue, currencySymbol)} + 10% interest ${formatMoney(unmortgageInterest, currencySymbol)}`,
+                  detail: t('deed.unmortgageDetail', {
+                    principal: formatMoney(deed.mortgageValue, currencySymbol),
+                    interest: formatMoney(unmortgageInterest, currencySymbol),
+                  }),
                 }
               : {
-                  label: 'Payout from Bank',
+                  label: t('deed.payoutFromBank'),
                   amount: `+${formatMoney(deed.mortgageValue, currencySymbol)}`,
                   direction: 'receive',
-                  detail: 'Rent is paused while mortgaged',
+                  detail: t('deed.rentPausedMortgaged'),
                 }
             : undefined
         }
         description={
           isMortgaged
-            ? 'Restores rent collection immediately and clears any active foreclosure countdown.'
+            ? t('deed.unmortgageDesc')
             : mortgageDefaultRounds > 0
-              ? `You will have ${mortgageDefaultRounds} ${mortgageDefaultRounds === 1 ? 'round' : 'rounds'} to unmortgage before foreclosure returns this deed to the Bank.`
-              : 'You can unmortgage later by paying the mortgage value plus 10% interest.'
+              ? t('deed.mortgageDescTimer', {
+                  count: mortgageDefaultRounds,
+                  unit:
+                    mortgageDefaultRounds === 1
+                      ? t('settings.roundSingle')
+                      : t('settings.roundPlural'),
+                })
+              : t('deed.mortgageDescNoTimer')
         }
-        confirmLabel={isMortgaged ? 'Unmortgage' : 'Mortgage'}
-        busyLabel="Processing..."
+        confirmLabel={isMortgaged ? t('deed.unmortgageAction') : t('deed.mortgageAction')}
+        busyLabel={t('playerDeeds.processing')}
         busy={actionBusy}
         confirmDisabled={Boolean(isMortgaged && currentPlayerBalance < unmortgageCost)}
       />
@@ -1745,7 +1787,7 @@ export function DeedCardModal({
         open={Boolean(open && deed && deedActionMode === 'sell_bank')}
         onClose={() => setDeedActionMode('none')}
         onConfirm={() => void handleConfirmDeedAction()}
-        title="Sell Property to Bank"
+        title={t('deed.sellToBankTitle')}
         propertyName={deed?.propertyName}
         propertyColorHex={groupMeta?.hex}
         icon={<Landmark size={18} />}
@@ -1753,20 +1795,20 @@ export function DeedCardModal({
         amountSummary={
           deed
             ? {
-                label: isMortgaged ? 'Bank Payout' : 'Payout from Bank',
+                label: isMortgaged ? t('deed.bankPayout') : t('deed.payoutFromBank'),
                 amount: isMortgaged
                   ? formatMoney(0, currencySymbol)
                   : `+${formatMoney(deed.mortgageValue, currencySymbol)}`,
                 direction: isMortgaged ? 'neutral' : 'receive',
                 detail: isMortgaged
-                  ? 'No payout since deed is already mortgaged'
-                  : 'Equal to mortgage value',
+                  ? t('deed.noPayoutMortgaged')
+                  : t('deed.equalMortgageValue'),
               }
             : undefined
         }
-        description="Returns this Title Deed to the Bank Stack as an unowned property so any player can purchase or auction it."
-        confirmLabel="Sell to Bank"
-        busyLabel="Selling..."
+        description={t('deed.sellToBankDesc')}
+        confirmLabel={t('deed.sellToBank')}
+        busyLabel={t('deed.selling')}
         busy={actionBusy}
       />
 
@@ -1775,26 +1817,26 @@ export function DeedCardModal({
         open={Boolean(open && deed && deedActionMode === 'transfer')}
         onClose={() => setDeedActionMode('none')}
         onConfirm={() => void handleConfirmDeedAction()}
-        title="Transfer Title Deed"
+        title={t('deed.transferTitleDeed')}
         propertyName={deed?.propertyName}
         propertyColorHex={groupMeta?.hex}
         icon={<ArrowRightLeft size={18} />}
         tone="blue"
-        description="Collect any agreed cash payment separately, then pick the player receiving this Title Deed."
-        confirmLabel="Transfer Deed"
-        busyLabel="Transferring..."
+        description={t('deed.transferDeedDesc')}
+        confirmLabel={t('deed.transferDeedBtn')}
+        busyLabel={t('deed.transferring')}
         busy={actionBusy}
         confirmDisabled={!deedTransferTargetId}
       >
         <div className="space-y-1">
           <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-            Recipient Player
+            {t('deed.recipientPlayer')}
           </span>
           <ModernSelect
             size="sm"
             accent="blue"
-            sheetTitle="Transfer Deed To"
-            placeholder="Choose player..."
+            sheetTitle={t('deed.transferDeedToSheet')}
+            placeholder={t('playerDeeds.choosePlayer')}
             value={deedTransferTargetId}
             onChange={(val) => setDeedTransferTargetId(val)}
             options={otherActivePlayers.map((p) => ({
@@ -1834,7 +1876,7 @@ export function DeedCardModal({
             }
           })();
         }}
-        title="Request Rent"
+        title={t('deed.requestRent')}
         propertyName={deed?.propertyName}
         propertyColorHex={groupMeta?.hex}
         icon={<ReceiptText size={18} />}
@@ -1842,39 +1884,41 @@ export function DeedCardModal({
         amountSummary={
           rentRequestCalc
             ? {
-                label: 'Current Rent Amount',
+                label: t('deed.currentRentAmount'),
                 amount: formatMoney(rentRequestCalc.amount, currencySymbol),
                 direction: 'receive',
                 detail: rentRequestCalc.basisLabel,
               }
             : undefined
         }
-        description="Sends a payment request straight to the selected player's Pending Requests list."
+        description={t('deed.requestRentDesc')}
         confirmLabel={
           rentRequestCalc
-            ? `Send Request (${formatMoney(rentRequestCalc.amount, currencySymbol)})`
-            : 'Send Request'
+            ? t('deed.sendRequestWithAmt', {
+                amount: formatMoney(rentRequestCalc.amount, currencySymbol),
+              })
+            : t('deed.sendRequest')
         }
-        busyLabel="Sending..."
+        busyLabel={t('deed.sending')}
         busy={requestRentBusy}
         confirmDisabled={!requestRentTargetId || !rentRequestCalc || rentRequestCalc.amount <= 0}
       >
         <div className="space-y-3">
           <div className="space-y-1">
             <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-              Select Player (Payer)
+              {t('deed.selectPlayerPayer')}
             </span>
             <ModernSelect
               size="sm"
               accent="amber"
-              sheetTitle="Request Rent From"
-              placeholder="Choose player..."
+              sheetTitle={t('deed.requestRentFromSheet')}
+              placeholder={t('playerDeeds.choosePlayer')}
               value={requestRentTargetId}
               onChange={(val) => setRequestRentTargetId(val)}
               options={otherActivePlayers.map((p) => ({
                 value: p.id,
                 label: p.name,
-                sublabel: p.inJail ? 'In Jail' : 'Active player',
+                sublabel: p.inJail ? t('common.inJail') : t('deed.activePlayerSub'),
                 avatar: {
                   name: p.name,
                   color: p.color,
@@ -1890,7 +1934,7 @@ export function DeedCardModal({
               htmlFor="deed-request-rent-note"
               className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
             >
-              Note (optional)
+              {t('deed.noteOptional')}
             </label>
             <input
               id="deed-request-rent-note"
@@ -1898,7 +1942,7 @@ export function DeedCardModal({
               maxLength={120}
               value={requestRentNote}
               onChange={(e) => setRequestRentNote(e.target.value)}
-              placeholder="e.g. landed on turn 8"
+              placeholder={t('deed.rentNotePlaceholder')}
               className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
             />
           </div>

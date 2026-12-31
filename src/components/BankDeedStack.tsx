@@ -31,6 +31,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import type {
   BoardSpaceConfig,
@@ -55,6 +56,7 @@ interface ResolvedDeedEntry {
 }
 
 export function BankDeedStack() {
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const activeAuction = useAppSelector((s) => s.board.activeAuction);
@@ -202,14 +204,14 @@ export function BankDeedStack() {
       group,
       label:
         group === 'railroad'
-          ? 'Airports'
+          ? t('playerDeeds.airports')
           : group === 'utility'
-            ? 'Utilities'
+            ? t('playerDeeds.utilities')
             : COLOR_GROUP_META[group].label,
       hex: COLOR_GROUP_META[group].hex,
       entries: buckets.get(group)!,
     }));
-  }, [filteredDeeds]);
+  }, [filteredDeeds, t]);
 
   const openSendModal = (entry: ResolvedDeedEntry) => {
     setSendEntry(entry);
@@ -347,7 +349,7 @@ export function BankDeedStack() {
     : null;
 
   const formatDeedPrice = (deed: PropertyDeedData, val: number) => {
-    if (deed.configStatus === 'placeholder' && val === 0) return 'Configurable';
+    if (deed.configStatus === 'placeholder' && val === 0) return t('bankDeedStack.configurable');
     return formatMoney(val, currency);
   };
 
@@ -368,31 +370,37 @@ export function BankDeedStack() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                  Bank Title Deed Stack
+                  {t('bankDeedStack.stackTitle')}
                 </h2>
                 <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-num text-xs font-bold border border-emerald-200/80 dark:border-emerald-800/60">
-                  {bankStackCount} in Stack
+                  {t('bankDeedStack.inStackCount', { count: bankStackCount })}
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-num text-xs font-semibold">
-                  {issuedCount} Issued
+                  {t('bankDeedStack.issuedCount', { count: issuedCount })}
                 </span>
                 {boardEnabled && (
                   <>
                     <span className="px-2 py-0.5 rounded-md bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-num text-xs font-semibold inline-flex items-center gap-1">
                       <Home size={12} />
-                      {bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES} Houses
+                      {t('bankDeedStack.housesSupply', {
+                        rem: bankSupply.remainingHouses,
+                        total: BANK_TOTAL_HOUSES,
+                      })}
                     </span>
                     <span className="px-2 py-0.5 rounded-md bg-rose-50/80 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-num text-xs font-semibold inline-flex items-center gap-1">
                       <Building2 size={12} />
-                      {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS} Hotels
+                      {t('bankDeedStack.hotelsSupply', {
+                        rem: bankSupply.remainingHotels,
+                        total: BANK_TOTAL_HOTELS,
+                      })}
                     </span>
                   </>
                 )}
               </div>
               <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
                 {boardEnabled
-                  ? 'Hold unowned Title Deeds here. When a player pays the Bank, send them the matching deed.'
-                  : 'Physical Board Mode — send unowned Title Deeds to players or transfer issued deeds between players.'}
+                  ? t('bankDeedStack.descBoard')
+                  : t('bankDeedStack.descPhysical')}
               </p>
             </div>
           </div>
@@ -400,9 +408,9 @@ export function BankDeedStack() {
           {/* Stack View Filter Tabs */}
           <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 gap-1 shrink-0 self-start sm:self-auto">
             {[
-              { id: 'bank_stack' as const, label: `Bank Stack (${bankStackCount})` },
-              { id: 'issued' as const, label: `Issued (${issuedCount})` },
-              { id: 'all' as const, label: `All (${allDeeds.length})` },
+              { id: 'bank_stack' as const, label: t('bankDeedStack.tabBankStack', { count: bankStackCount }) },
+              { id: 'issued' as const, label: t('bankDeedStack.tabIssued', { count: issuedCount }) },
+              { id: 'all' as const, label: t('bankDeedStack.tabAll', { count: allDeeds.length }) },
             ].map((tab) => {
               const active = stackTab === tab.id;
               return (
@@ -427,7 +435,7 @@ export function BankDeedStack() {
         {recentBankPayments.length > 0 && (
           <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 px-3.5 py-2.5 flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 shrink-0">
-              Recent Bank Payments:
+              {t('bankDeedStack.recentBankPayments')}
             </span>
             {recentBankPayments.map((tx) => (
               <span
@@ -460,7 +468,7 @@ export function BankDeedStack() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search property, city, transit, or owner..."
+                placeholder={t('bankDeedStack.searchPlaceholderLong')}
                 className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
               />
             </div>
@@ -469,8 +477,8 @@ export function BankDeedStack() {
               <ModernSelect
                 size="sm"
                 align="right"
-                sheetTitle="Filter by Player"
-                searchPlaceholder="Search players..."
+                sheetTitle={t('playerDeeds.filterByPlayer')}
+                searchPlaceholder={t('playerDeeds.searchPlayers')}
                 value={ownerFilterId}
                 onChange={(val) => {
                   setOwnerFilterId(val);
@@ -481,8 +489,8 @@ export function BankDeedStack() {
                   }
                 }}
                 options={[
-                  { value: 'all', label: 'All Players' },
-                  { value: 'BANK', label: 'Bank (Unowned)' },
+                  { value: 'all', label: t('playerDeeds.allPlayers') },
+                  { value: 'BANK', label: t('bankDeedStack.bankUnowned') },
                   ...room.players.map((p) => ({
                     value: p.id,
                     label: p.name,
@@ -511,15 +519,15 @@ export function BankDeedStack() {
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-10 px-4 text-center space-y-1.5">
             <p className="font-display font-bold text-sm text-slate-700 dark:text-slate-200">
               {stackTab === 'bank_stack'
-                ? 'No unowned deeds match this filter'
+                ? t('bankDeedStack.emptyUnowned')
                 : stackTab === 'issued'
-                  ? 'No deeds have been issued to players yet'
-                  : 'No deeds match this filter'}
+                  ? t('bankDeedStack.emptyIssued')
+                  : t('bankDeedStack.emptyAll')}
             </p>
             <p className="text-xs text-slate-400 dark:text-slate-500">
               {stackTab === 'issued'
-                ? 'Switch to Bank Stack to send a Title Deed to a player.'
-                : 'Clear your search or switch tabs to view all 28 Title Deeds.'}
+                ? t('bankDeedStack.emptyIssuedHint')
+                : t('bankDeedStack.emptyClearHint')}
             </p>
           </div>
         ) : (
@@ -538,7 +546,10 @@ export function BankDeedStack() {
                     </h3>
                   </div>
                   <span className="font-num tabular-nums text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0">
-                    {section.entries.length} {section.entries.length === 1 ? 'deed' : 'deeds'}
+                    {section.entries.length}{' '}
+                    {section.entries.length === 1
+                      ? t('playerDeeds.deedSingle')
+                      : t('playerDeeds.deedPlural')}
                   </span>
                 </div>
 
@@ -558,7 +569,9 @@ export function BankDeedStack() {
                 ownsFullGroup
               );
               const isUtility = deed.colorGroup === 'utility';
-              const ownedUtilityMult = getGroupOwnedCount(deed) >= 2 ? '100× Dice' : '40× Dice';
+              const ownedUtilityMult = t('playerDeeds.diceRate', {
+                mult: getGroupOwnedCount(deed) >= 2 ? 100 : 40,
+              });
 
               return (
                 <div
@@ -601,7 +614,7 @@ export function BankDeedStack() {
                       <div className="grid grid-cols-2 gap-1.5 text-xs">
                         <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-1.5">
                           <span className="block text-[10px] text-slate-400 dark:text-slate-500">
-                            Price
+                            {t('bankDeedStack.price')}
                           </span>
                           <span className="font-num font-bold text-slate-900 dark:text-slate-100 truncate block">
                             {formatDeedPrice(deed, deed.purchasePrice)}
@@ -611,21 +624,21 @@ export function BankDeedStack() {
                           <span className="block text-[10px] text-slate-400 dark:text-slate-500">
                             {isOwned
                               ? ownsFullGroup && !deed.hasHotel && deed.houses === 0 && deed.ownershipStatus === 'owned'
-                                ? 'Active Rent (2× Set)'
-                                : 'Active Rent'
+                                ? t('bankDeedStack.activeRent2x')
+                                : t('bankDeedStack.activeRent')
                               : isUtility
-                                ? 'Rent Rule'
-                                : 'Base Rent'}
+                                ? t('bankDeedStack.rentRule')
+                                : t('bankDeedStack.baseRent')}
                           </span>
                           <span className="font-num font-bold text-emerald-600 dark:text-emerald-400 truncate block">
                             {isOwned
                               ? deed.ownershipStatus === 'mortgaged'
-                                ? 'Mortgaged'
+                                ? t('common.mortgaged')
                                 : isUtility
                                   ? ownedUtilityMult
                                   : formatDeedPrice(deed, currentRent)
                               : isUtility
-                                ? '40× / 100× Dice'
+                                ? t('bankDeedStack.diceRuleRange')
                                 : formatDeedPrice(deed, deed.baseRent)}
                           </span>
                         </div>
@@ -636,13 +649,13 @@ export function BankDeedStack() {
                         <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <PlayerAvatar
-                              name={ownerPlayer?.name || deed.ownerName || 'Player'}
+                              name={ownerPlayer?.name || deed.ownerName || t('common.player')}
                               color={ownerPlayer?.color || '#059669'}
                               photoUrl={ownerPlayer?.photoUrl}
                               size="sm"
                             />
                             <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                              {ownerPlayer?.name || deed.ownerName || 'Player'}
+                              {ownerPlayer?.name || deed.ownerName || t('common.player')}
                             </span>
                           </div>
 
@@ -658,12 +671,12 @@ export function BankDeedStack() {
                             }`}
                           >
                             {deed.ownershipStatus === 'mortgaged'
-                              ? 'Mortgaged'
+                              ? t('common.mortgaged')
                               : boardEnabled && deed.hasHotel
-                                ? '1 Hotel'
+                                ? t('playerDeeds.oneHotel')
                                 : boardEnabled && deed.houses > 0
                                   ? `${deed.houses}H`
-                                  : 'Owned'}
+                                  : t('bankDeedStack.owned')}
                           </span>
                         </div>
                       )}
@@ -701,7 +714,7 @@ export function BankDeedStack() {
                           className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
                         >
                           <Send size={13} />
-                          Send
+                          {t('bankDeedStack.send')}
                         </motion.button>
                         <motion.button
                           whileTap={{ scale: 0.97 }}
@@ -710,13 +723,13 @@ export function BankDeedStack() {
                           onClick={() => openAuctionModal({ space, deed })}
                           title={
                             hasActiveAuction
-                              ? 'Wait for the current live auction to finish'
-                              : `Start a live auction for ${deed.propertyName}`
+                              ? t('bankDeedStack.auctionWaitTitle')
+                              : t('bankDeedStack.auctionStartTitle', { name: deed.propertyName })
                           }
                           className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
                         >
                           <Gavel size={13} />
-                          Auction
+                          {t('bankDeedStack.startAuction')}
                         </motion.button>
                       </>
                     ) : (
@@ -733,7 +746,7 @@ export function BankDeedStack() {
                         className="flex-1 min-h-[38px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
                         {boardEnabled ? <Building2 size={13} /> : <ArrowRightLeft size={13} />}
-                        {boardEnabled ? 'Houses / Manage' : 'Manage Deed'}
+                        {boardEnabled ? t('bankDeedStack.housesManage') : t('bankDeedStack.manageDeed')}
                       </motion.button>
                     )}
 
@@ -741,8 +754,8 @@ export function BankDeedStack() {
                       type="button"
                       onClick={() => setInspectSpaceIndex(space.index)}
                       className="min-w-[38px] min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center justify-center transition-colors"
-                      title="View Title Deed"
-                      aria-label={`View ${deed.propertyName} Title Deed`}
+                      title={t('bankDeedStack.viewTitleDeed')}
+                      aria-label={t('playerDeeds.inspectAria', { name: deed.propertyName })}
                     >
                       <Eye size={14} />
                     </button>
@@ -764,7 +777,7 @@ export function BankDeedStack() {
             className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
             role="dialog"
             aria-modal="true"
-            aria-label={`Send ${sendEntry.deed.propertyName} Title Deed`}
+            aria-label={t('bankDeedStack.sendModalAria', { name: sendEntry.deed.propertyName })}
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -794,7 +807,7 @@ export function BankDeedStack() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider opacity-85">
-                      Send Title Deed from Stack
+                      {t('bankDeedStack.sendModalBanner')}
                     </p>
                     <h3 className="font-display font-extrabold text-xl truncate">
                       {sendEntry.deed.propertyName}
@@ -806,7 +819,7 @@ export function BankDeedStack() {
                   disabled={sendingDeed}
                   onClick={closeSendModal}
                   className="min-w-[38px] min-h-[38px] rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center justify-center shrink-0"
-                  aria-label="Close"
+                  aria-label={t('common.close')}
                 >
                   <X size={18} />
                 </button>
@@ -817,11 +830,11 @@ export function BankDeedStack() {
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      Select Player
+                      {t('bankDeedStack.selectPlayer')}
                     </span>
                     {!recipientId && (
                       <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                        Tap a player
+                        {t('bankDeedStack.tapPlayer')}
                       </span>
                     )}
                   </div>
@@ -853,11 +866,14 @@ export function BankDeedStack() {
                             </p>
                             {paidInfo ? (
                               <p className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">
-                                Paid {formatMoney(paidInfo.amount, currency)} · {formatTimeShort(paidInfo.createdAt)}
+                                {t('bankDeedStack.paidAt', {
+                                  amount: formatMoney(paidInfo.amount, currency),
+                                  time: formatTimeShort(paidInfo.createdAt),
+                                })}
                               </p>
                             ) : (
                               <p className="text-[10px] text-slate-400 dark:text-slate-500">
-                                {p.isBanker ? 'Banker' : 'Player'}
+                                {p.isBanker ? t('common.banker') : t('common.player')}
                               </p>
                             )}
                           </div>
@@ -874,11 +890,11 @@ export function BankDeedStack() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      Payment Handling
+                      {t('bankDeedStack.paymentHandling')}
                     </span>
                     {paymentMode === '' && (
                       <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                        Choose an option
+                        {t('bankDeedStack.chooseOption')}
                       </span>
                     )}
                   </div>
@@ -904,10 +920,10 @@ export function BankDeedStack() {
                       />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
-                          Player Already Paid — Send Deed Only
+                          {t('bankDeedStack.alreadyPaidTitle')}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          Transfers the Title Deed from the Bank Stack without deducting cash again.
+                          {t('bankDeedStack.alreadyPaidDesc')}
                         </p>
                       </div>
                       {paymentMode === 'already_paid' && (
@@ -935,10 +951,10 @@ export function BankDeedStack() {
                       />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
-                          Collect Price &amp; Send Deed
+                          {t('bankDeedStack.collectTitle')}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          Deducts the amount below into the Bank and issues the deed in one step.
+                          {t('bankDeedStack.collectDesc')}
                         </p>
                       </div>
                       {paymentMode === 'collect' && (
@@ -950,7 +966,7 @@ export function BankDeedStack() {
                   {paymentMode === 'collect' && (
                     <div className="pt-1">
                       <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Purchase Amount ({currency})
+                        {t('bankDeedStack.purchaseAmount', { currency })}
                       </label>
                       <input
                         type="number"
@@ -970,7 +986,7 @@ export function BankDeedStack() {
                     onClick={closeSendModal}
                     className="min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="submit"
@@ -978,7 +994,7 @@ export function BankDeedStack() {
                     className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center gap-2"
                   >
                     <Send size={15} />
-                    {sendingDeed ? 'Sending...' : 'Send Deed'}
+                    {sendingDeed ? t('bankDeedStack.sending') : t('bankDeedStack.sendDeed')}
                   </button>
                 </div>
               </form>
@@ -994,7 +1010,7 @@ export function BankDeedStack() {
             className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
             role="dialog"
             aria-modal="true"
-            aria-label={`Manage ${activeManageEntry.deed.propertyName}`}
+            aria-label={t('bankDeedStack.manageAria', { name: activeManageEntry.deed.propertyName })}
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -1023,7 +1039,9 @@ export function BankDeedStack() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider opacity-85 truncate">
-                      Owned by {activeManageEntry.deed.ownerName || 'Player'}
+                      {t('bankDeedStack.ownedBy', {
+                        name: activeManageEntry.deed.ownerName || t('common.player'),
+                      })}
                     </p>
                     <h3 className="font-display font-extrabold text-xl truncate">
                       {activeManageEntry.deed.propertyName}
@@ -1035,7 +1053,7 @@ export function BankDeedStack() {
                   disabled={updatingBuilding}
                   onClick={() => setManageEntry(null)}
                   className="min-w-[38px] min-h-[38px] rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center justify-center shrink-0"
-                  aria-label="Close"
+                  aria-label={t('common.close')}
                 >
                   <X size={18} />
                 </button>
@@ -1045,13 +1063,15 @@ export function BankDeedStack() {
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                     <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
-                      Current Rent
+                      {t('bankDeedStack.currentRent')}
                     </p>
                     <p className="font-num font-bold text-lg text-emerald-600 dark:text-emerald-400">
                       {activeManageEntry.deed.ownershipStatus === 'mortgaged'
-                        ? 'Mortgaged'
+                        ? t('common.mortgaged')
                         : activeManageEntry.deed.colorGroup === 'utility'
-                          ? `${getGroupOwnedCount(activeManageEntry.deed) >= 2 ? '100×' : '40×'} Dice`
+                          ? t('playerDeeds.diceRate', {
+                              mult: getGroupOwnedCount(activeManageEntry.deed) >= 2 ? 100 : 40,
+                            })
                           : formatDeedPrice(
                               activeManageEntry.deed,
                               getCurrentDeedRent(
@@ -1069,18 +1089,22 @@ export function BankDeedStack() {
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                     <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
-                      {boardEnabled ? 'Development' : 'Mortgage Value'}
+                      {boardEnabled ? t('bankDeedStack.development') : t('bankDeedStack.mortgageValue')}
                     </p>
                     <p className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
                       {!boardEnabled
                         ? formatDeedPrice(activeManageEntry.deed, activeManageEntry.deed.mortgageValue)
                         : activeManageEntry.deed.ownershipStatus === 'mortgaged'
-                          ? 'Mortgaged'
+                          ? t('common.mortgaged')
                           : activeManageEntry.deed.hasHotel
-                            ? '1 Hotel'
+                            ? t('playerDeeds.oneHotel')
                             : activeManageEntry.deed.houses > 0
-                              ? `${activeManageEntry.deed.houses} ${activeManageEntry.deed.houses === 1 ? 'House' : 'Houses'}`
-                              : 'No Buildings'}
+                              ? `${activeManageEntry.deed.houses} ${
+                                  activeManageEntry.deed.houses === 1
+                                    ? t('playerDeeds.houseSingle')
+                                    : t('playerDeeds.housePlural')
+                                }`
+                              : t('bankDeedStack.noBuildings')}
                     </p>
                   </div>
                 </div>
@@ -1090,7 +1114,12 @@ export function BankDeedStack() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
                         <Home size={14} className="text-emerald-600 dark:text-emerald-400" />
-                        Houses &amp; Hotel ({bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES}H · {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS} Hotel left)
+                        {t('bankDeedStack.housesAndHotelSupply', {
+                          houses: bankSupply.remainingHouses,
+                          totalHouses: BANK_TOTAL_HOUSES,
+                          hotels: bankSupply.remainingHotels,
+                          totalHotels: BANK_TOTAL_HOTELS,
+                        })}
                       </span>
                       <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 cursor-pointer">
                         <input
@@ -1099,7 +1128,7 @@ export function BankDeedStack() {
                           onChange={(e) => setChargeForBuilding(e.target.checked)}
                           className="accent-emerald-600 rounded"
                         />
-                        Charge owner if cost &gt; 0
+                        {t('bankDeedStack.chargeOwnerIfCost')}
                       </label>
                     </div>
 
@@ -1143,7 +1172,13 @@ export function BankDeedStack() {
                                 : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
                             }`}
                           >
-                            {count === 0 ? '0 Houses' : `${count} ${count === 1 ? 'House' : 'Houses'}`}
+                            {count === 0
+                              ? t('bankDeedStack.zeroHouses')
+                              : `${count} ${
+                                  count === 1
+                                    ? t('playerDeeds.houseSingle')
+                                    : t('playerDeeds.housePlural')
+                                }`}
                           </button>
                         );
                       })}
@@ -1177,7 +1212,7 @@ export function BankDeedStack() {
                             : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-rose-400'
                         }`}
                       >
-                        1 Hotel
+                        {t('playerDeeds.oneHotel')}
                       </button>
                     </div>
                   </div>
@@ -1199,11 +1234,11 @@ export function BankDeedStack() {
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
                         <ArrowRightLeft size={14} className="text-blue-600 dark:text-blue-400" />
-                        Transfer Deed to Another Player
+                        {t('bankDeedStack.transferDeedToPlayer')}
                       </span>
                       {hasBuildings && (
                         <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                          Clear houses or hotels before transferring this deed.
+                          {t('bankDeedStack.clearBeforeTransfer')}
                         </p>
                       )}
                       <div className="flex gap-2">
@@ -1211,8 +1246,8 @@ export function BankDeedStack() {
                           <ModernSelect
                             size="sm"
                             accent="blue"
-                            sheetTitle="Transfer Deed To"
-                            placeholder="Choose player..."
+                            sheetTitle={t('bankDeedStack.transferDeedToSheet')}
+                            placeholder={t('playerDeeds.choosePlayer')}
                             value={resolvedTarget}
                             disabled={updatingBuilding || hasBuildings}
                             onChange={(val) => setTransferTargetId(val)}
@@ -1236,7 +1271,7 @@ export function BankDeedStack() {
                           }
                           className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
                         >
-                          Transfer
+                          {t('bankDeedStack.transfer')}
                         </button>
                       </div>
                     </div>
@@ -1253,12 +1288,12 @@ export function BankDeedStack() {
                         className="accent-emerald-600 rounded"
                       />
                       <span className="font-num tabular-nums">
-                        Charge owner{' '}
-                        {formatMoney(
-                          getUnmortgageCost(activeManageEntry.deed.mortgageValue),
-                          currency
-                        )}{' '}
-                        (incl. 10% interest)
+                        {t('bankDeedStack.chargeUnmortgage', {
+                          amount: formatMoney(
+                            getUnmortgageCost(activeManageEntry.deed.mortgageValue),
+                            currency
+                          ),
+                        })}
                       </span>
                     </label>
                   )}
@@ -1286,8 +1321,13 @@ export function BankDeedStack() {
                     className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 transition-colors"
                   >
                     {activeManageEntry.deed.ownershipStatus === 'mortgaged'
-                      ? `Unmortgage Property (+10% interest · ${formatMoney(getUnmortgageCost(activeManageEntry.deed.mortgageValue), currency)})`
-                      : 'Mark as Mortgaged'}
+                      ? t('bankDeedStack.unmortgageBtn', {
+                          amount: formatMoney(
+                            getUnmortgageCost(activeManageEntry.deed.mortgageValue),
+                            currency
+                          ),
+                        })
+                      : t('bankDeedStack.markMortgaged')}
                   </button>
 
                   <button
@@ -1297,7 +1337,7 @@ export function BankDeedStack() {
                     className="w-full min-h-[44px] px-4 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/70 text-xs sm:text-sm font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center justify-center gap-2 transition-colors"
                   >
                     <RotateCcw size={15} />
-                    Return Deed to Bank Stack
+                    {t('bankDeedStack.returnToBankStack')}
                   </button>
                 </div>
               </div>
@@ -1313,7 +1353,7 @@ export function BankDeedStack() {
             className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
             role="dialog"
             aria-modal="true"
-            aria-label={`Auction ${auctionEntry.deed.propertyName}`}
+            aria-label={t('bankDeedStack.auctionAria', { name: auctionEntry.deed.propertyName })}
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -1342,7 +1382,7 @@ export function BankDeedStack() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider opacity-85">
-                      Live Bank Auction
+                      {t('bankDeedStack.liveBankAuction')}
                     </p>
                     <h3 className="font-display font-bold text-base sm:text-lg truncate">
                       {auctionEntry.deed.propertyName}
@@ -1354,7 +1394,7 @@ export function BankDeedStack() {
                   disabled={startingAuction}
                   onClick={() => setAuctionEntry(null)}
                   className="min-w-[36px] min-h-[36px] rounded-lg bg-black/15 hover:bg-black/25 inline-flex items-center justify-center transition-colors shrink-0"
-                  aria-label="Close auction setup"
+                  aria-label={t('bankDeedStack.closeAuctionSetup')}
                 >
                   <X size={18} />
                 </button>
@@ -1363,7 +1403,7 @@ export function BankDeedStack() {
               <form onSubmit={handleConfirmStartAuction} className="p-5 space-y-4 overflow-y-auto">
                 <div className="rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
                   <span className="text-amber-900 dark:text-amber-200 font-medium">
-                    Face Value
+                    {t('bankDeedStack.faceValue')}
                   </span>
                   <span className="font-num font-bold text-amber-950 dark:text-amber-100 tabular-nums">
                     {formatDeedPrice(auctionEntry.deed, auctionEntry.deed.purchasePrice)}
@@ -1372,7 +1412,7 @@ export function BankDeedStack() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
-                    Auction Timer
+                    {t('bankDeedStack.auctionTimer')}
                   </label>
                   <div className="grid grid-cols-4 gap-2">
                     {[15, 25, 45, 60].map((sec) => {
@@ -1400,7 +1440,7 @@ export function BankDeedStack() {
                     htmlFor="bank-auction-start-bid"
                     className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
                   >
-                    Opening Bid ({currency})
+                    {t('bankDeedStack.openingBid', { currency })}
                   </label>
                   <input
                     id="bank-auction-start-bid"
@@ -1414,13 +1454,13 @@ export function BankDeedStack() {
                     required
                   />
                   <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    All seated players will immediately receive the live bidding window on their screen.
+                    {t('bankDeedStack.auctionBroadcastHint')}
                   </p>
                 </div>
 
                 {hasActiveAuction && (
                   <p className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-200">
-                    Another live auction is currently running. Wait for it to finish before opening a new one.
+                    {t('bankDeedStack.auctionActiveWarning')}
                   </p>
                 )}
 
@@ -1431,7 +1471,7 @@ export function BankDeedStack() {
                     onClick={() => setAuctionEntry(null)}
                     className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <motion.button
                     whileTap={{ scale: 0.97 }}
@@ -1445,7 +1485,7 @@ export function BankDeedStack() {
                     className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Gavel size={15} />
-                    {startingAuction ? 'Opening...' : 'Start Auction'}
+                    {startingAuction ? t('bankDeedStack.opening') : t('bankDeedStack.startAuction')}
                   </motion.button>
                 </div>
               </form>

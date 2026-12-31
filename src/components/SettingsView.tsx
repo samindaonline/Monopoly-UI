@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -8,6 +9,7 @@ import {
   Download,
   Edit3,
   FileJson,
+  Globe,
   GripVertical,
   HandCoins,
   Landmark,
@@ -38,6 +40,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView, setTheme, toggleSoundEnabled } from '../store/slices/uiSlice';
 import type { Player, PropertyColorGroup } from '../types/monopoly';
@@ -63,6 +66,7 @@ import { CardDeckManagerModal } from './BoardCardModal';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { ColorSwatchFilter } from './ColorSwatchFilter';
 import { DeedCardModal } from './DeedCardModal';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
@@ -88,6 +92,7 @@ function DraggableOrderRow({
   onMoveUp,
   onMoveDown,
 }: DraggableOrderRowProps) {
+  const { t } = useTranslation();
   const dragControls = useDragControls();
   const isFirst = index === 0;
   const isLast = index === total - 1;
@@ -109,7 +114,7 @@ function DraggableOrderRow({
         <button
           type="button"
           onPointerDown={(e) => dragControls.start(e)}
-          aria-label={`Drag to reorder ${player.name}`}
+          aria-label={t('settings.dragReorderAria', { name: player.name })}
           className="touch-none cursor-grab active:cursor-grabbing p-1.5 -ml-1 rounded-lg text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
         >
           <GripVertical size={17} />
@@ -140,13 +145,13 @@ function DraggableOrderRow({
           </p>
           <p className="text-[11px] text-slate-400 dark:text-slate-500 leading-tight">
             {isFirst && total > 1
-              ? 'Rolls first'
+              ? t('settings.rollsFirst')
               : isLast && total > 1
-                ? 'Rolls last'
+                ? t('settings.rollsLast')
                 : total === 1
-                  ? 'Only player'
-                  : `Position #${index + 1}`}
-            {isCurrentTurn ? ' · Up next' : ''}
+                  ? t('settings.onlyPlayer')
+                  : t('settings.positionNum', { num: index + 1 })}
+            {isCurrentTurn ? ` · ${t('settings.upNext')}` : ''}
           </p>
         </div>
       </div>
@@ -156,7 +161,7 @@ function DraggableOrderRow({
           type="button"
           disabled={isFirst}
           onClick={onMoveUp}
-          aria-label={`Move ${player.name} up`}
+          aria-label={t('settings.moveUpAria', { name: player.name })}
           className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center transition-colors"
         >
           <ChevronUp size={15} />
@@ -165,7 +170,7 @@ function DraggableOrderRow({
           type="button"
           disabled={isLast}
           onClick={onMoveDown}
-          aria-label={`Move ${player.name} down`}
+          aria-label={t('settings.moveDownAria', { name: player.name })}
           className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center transition-colors"
         >
           <ChevronDown size={15} />
@@ -176,6 +181,7 @@ function DraggableOrderRow({
 }
 
 export function SettingsView() {
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
@@ -203,6 +209,7 @@ export function SettingsView() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [togglingBoard, setTogglingBoard] = useState(false);
   const [togglingDice, setTogglingDice] = useState(false);
+  const [togglingAgreements, setTogglingAgreements] = useState(false);
   const [togglingLoans, setTogglingLoans] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -357,7 +364,9 @@ export function SettingsView() {
     try {
       const ok = await roomService.setDiceTurnOrder(true, draftOrderIds, resetToFirst);
       if (ok) {
-        setOrderSavedNotice(resetToFirst ? 'Order saved & restarted at #1' : 'Roll order saved');
+        setOrderSavedNotice(
+          resetToFirst ? t('settings.orderSavedRestarted') : t('settings.orderSaved')
+        );
         setTimeout(() => setOrderSavedNotice(null), 2600);
       }
     } finally {
@@ -373,7 +382,7 @@ export function SettingsView() {
     try {
       const ok = await roomService.setDiceTurnOrder(false, []);
       if (ok) {
-        setOrderSavedNotice('Free Roll enabled (no order)');
+        setOrderSavedNotice(t('settings.freeRollEnabled'));
         setTimeout(() => setOrderSavedNotice(null), 2600);
       }
     } finally {
@@ -549,7 +558,7 @@ export function SettingsView() {
     if (file.size > 2 * 1024 * 1024) {
       setImportErrors({
         filename: file.name,
-        errors: ['File is too large. Please upload a valid board setup JSON file under 2 MB.'],
+        errors: [t('settings.errFileTooLarge')],
       });
       return;
     }
@@ -562,7 +571,7 @@ export function SettingsView() {
       } catch {
         setImportErrors({
           filename: file.name,
-          errors: ['Invalid JSON syntax. Please check commas, quotes, and brackets in your file.'],
+          errors: [t('settings.errInvalidJson')],
         });
         return;
       }
@@ -584,7 +593,7 @@ export function SettingsView() {
     } catch {
       setImportErrors({
         filename: file.name,
-        errors: ['Could not read the selected file. Please try again with a valid .json file.'],
+        errors: [t('settings.errFileRead')],
       });
     }
   };
@@ -616,10 +625,10 @@ export function SettingsView() {
   };
 
   const settingsTabs: Array<{ id: SettingsSectionTab; label: string; icon: typeof Sliders }> = [
-    { id: 'modes', label: 'Modes & Dice', icon: Dices },
-    { id: 'table', label: 'Table Rules', icon: Landmark },
-    { id: 'board', label: 'Board Setup', icon: MapPin },
-    { id: 'device', label: 'My Device', icon: Sliders },
+    { id: 'modes', label: t('settings.tabModes'), icon: Dices },
+    { id: 'table', label: t('settings.tabTable'), icon: Landmark },
+    { id: 'board', label: t('settings.tabBoard'), icon: MapPin },
+    { id: 'device', label: t('settings.tabDevice'), icon: Sliders },
   ];
 
   const renderDeviceSettingsCard = () => (
@@ -630,10 +639,10 @@ export function SettingsView() {
         </span>
         <div>
           <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-            My Device Preferences
+            {t('settings.deviceTitle')}
           </h2>
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            Personal theme and sound settings saved only on this device.
+            {t('settings.deviceDesc')}
           </p>
         </div>
       </div>
@@ -641,15 +650,17 @@ export function SettingsView() {
       <div className="divide-y divide-slate-100 dark:divide-slate-800">
         <div className="pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">Appearance</p>
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {t('settings.appearance')}
+            </p>
             <p className="text-xs text-slate-400 dark:text-slate-500">
-              Switch between light and dark interface themes.
+              {t('settings.themeDesc')}
             </p>
           </div>
 
           <div
             role="group"
-            aria-label="Theme mode"
+            aria-label={t('settings.themeModeAria')}
             className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0 w-full sm:w-52"
           >
             <button
@@ -663,7 +674,7 @@ export function SettingsView() {
               }`}
             >
               <Sun size={15} />
-              <span>Light</span>
+              <span>{t('common.light')}</span>
             </button>
 
             <button
@@ -677,8 +688,28 @@ export function SettingsView() {
               }`}
             >
               <Moon size={15} />
-              <span>Dark</span>
+              <span>{t('common.dark')}</span>
             </button>
+          </div>
+        </div>
+
+        <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+              <Globe size={18} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {t('settings.languageLabel')}
+              </p>
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                {t('settings.languageDesc')}
+              </p>
+            </div>
+          </div>
+
+          <div className="shrink-0 self-start sm:self-center">
+            <LanguageSwitcher />
           </div>
         </div>
 
@@ -695,10 +726,10 @@ export function SettingsView() {
             </span>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Sound Effects &amp; Tones
+                {t('settings.soundLabel')}
               </p>
               <p className="text-xs text-slate-400 dark:text-slate-500">
-                Play chimes for dice rolls, cash received, QR scans, and alerts.
+                {t('settings.soundDesc')}
               </p>
             </div>
           </div>
@@ -707,7 +738,7 @@ export function SettingsView() {
             type="button"
             role="switch"
             aria-checked={soundEnabled}
-            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+            aria-label={soundEnabled ? t('settings.muteSoundsAria') : t('settings.enableSoundsAria')}
             onClick={handleToggleSound}
             className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
               soundEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
@@ -744,12 +775,18 @@ export function SettingsView() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Mortgage Default Rounds
+                  {t('settings.mortgageRoundsLabel')}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {activeMortgageRounds > 0
-                    ? `Mortgaged properties return to the Bank after ${activeMortgageRounds} ${activeMortgageRounds === 1 ? 'turn' : 'turns'} without being unmortgaged.`
-                    : 'Disabled by the Banker. Mortgaged properties stay with their owner until repaid.'}
+                    ? t('settings.mortgageDefaultDescActive', {
+                        count: activeMortgageRounds,
+                        unit:
+                          activeMortgageRounds === 1
+                            ? t('settings.turnSingle')
+                            : t('settings.turnPlural'),
+                      })
+                    : t('settings.mortgageDefaultDescOff')}
                 </p>
               </div>
             </div>
@@ -761,8 +798,12 @@ export function SettingsView() {
               }`}
             >
               {activeMortgageRounds > 0
-                ? `${activeMortgageRounds} ${activeMortgageRounds === 1 ? 'round' : 'rounds'}`
-                : 'Off'}
+                ? `${activeMortgageRounds} ${
+                    activeMortgageRounds === 1
+                      ? t('settings.roundSingle')
+                      : t('settings.roundPlural')
+                  }`
+                : t('common.off')}
             </span>
           </div>
         </section>
@@ -775,10 +816,13 @@ export function SettingsView() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Chance &amp; Community Chest Decks
+                  {t('settings.decksTitle')}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {activeChanceCount} Chance · {activeChestCount} Community Chest cards (read-only)
+                  {t('settings.decksReadOnlyDesc', {
+                    chance: activeChanceCount,
+                    chest: activeChestCount,
+                  })}
                 </p>
               </div>
             </div>
@@ -788,7 +832,7 @@ export function SettingsView() {
               className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 shrink-0"
             >
               <Layers size={14} />
-              View Card Decks
+              {t('settings.viewCardDecks')}
             </button>
           </div>
         </section>
@@ -808,7 +852,7 @@ export function SettingsView() {
     <div className="max-w-3xl space-y-5">
       {/* Clear Categorized Settings Tabs */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-1.5 overflow-x-auto scrollbar-subtle-x">
-        <div role="tablist" aria-label="Settings sections" className="flex items-center gap-1 min-w-max sm:min-w-0 sm:grid sm:grid-cols-4">
+        <div role="tablist" aria-label={t('settings.sectionsAria')} className="flex items-center gap-1 min-w-max sm:min-w-0 sm:grid sm:grid-cols-4">
           {settingsTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeSection === tab.id;
@@ -855,10 +899,10 @@ export function SettingsView() {
             <div className="space-y-3">
               <div className="px-1">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Play Mode · Choose one active dice mode
+                  {t('settings.playModeHeader')}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  The full Monopoly Board and the standalone Sidebar Roll Dice cannot both run at the same time.
+                  {t('settings.playModeDesc')}
                 </p>
               </div>
 
@@ -877,7 +921,7 @@ export function SettingsView() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                        Monopoly Board
+                        {t('settings.monopolyBoardTitle')}
                       </h2>
                       <span
                         className={`text-[10px] font-bold uppercase tracking-wider ${
@@ -886,15 +930,15 @@ export function SettingsView() {
                             : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
-                        {room.boardEnabled ? 'Active' : 'Off'}
+                        {room.boardEnabled ? t('common.active') : t('common.off')}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {room.boardEnabled
-                        ? '40-space interactive board with tokens, deeds, cards, and built-in turn dice.'
+                        ? t('settings.boardDescActive')
                         : room.diceEnabled
-                          ? 'Enabling this board will automatically turn off Sidebar Roll Dice.'
-                          : 'Turn on to play on the full 40-space digital board with built-in dice and cards.'}
+                          ? t('settings.boardDescWillDisableDice')
+                          : t('settings.boardDescOff')}
                     </p>
                   </div>
                 </div>
@@ -906,7 +950,7 @@ export function SettingsView() {
                       onClick={() => dispatch(setActiveView('board'))}
                       className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                     >
-                      Open Board
+                      {t('settings.openBoard')}
                     </button>
                   )}
                   <motion.button
@@ -932,10 +976,10 @@ export function SettingsView() {
                     }`}
                   >
                     {togglingBoard
-                      ? 'Updating...'
+                      ? t('settings.updating')
                       : room.boardEnabled
-                        ? 'Disable Board'
-                        : 'Enable Board'}
+                        ? t('settings.disableBoard')
+                        : t('settings.enableBoard')}
                   </motion.button>
                 </div>
               </section>
@@ -956,7 +1000,7 @@ export function SettingsView() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                          Sidebar Roll Dice
+                          {t('settings.sidebarDiceTitle')}
                         </h2>
                         <span
                           className={`text-[10px] font-bold uppercase tracking-wider ${
@@ -965,15 +1009,15 @@ export function SettingsView() {
                               : 'text-slate-400 dark:text-slate-500'
                           }`}
                         >
-                          {!room.boardEnabled && room.diceEnabled ? 'Active' : 'Off'}
+                          {!room.boardEnabled && room.diceEnabled ? t('common.active') : t('common.off')}
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         {room.boardEnabled
-                          ? 'Disable the Monopoly Board above first to turn on Sidebar Roll Dice.'
+                          ? t('settings.diceDescBoardOn')
                           : room.diceEnabled
-                            ? 'Shared 3D dice in the sidebar. No roll order is set by default — configure one below if needed.'
-                            : 'Use shared 3D dice from the sidebar when playing with a physical board.'}
+                            ? t('settings.diceDescActive')
+                            : t('settings.diceDescOff')}
                       </p>
                     </div>
                   </div>
@@ -985,7 +1029,7 @@ export function SettingsView() {
                         onClick={() => dispatch(setActiveView('dice'))}
                         className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                       >
-                        Open Dice
+                        {t('settings.openDice')}
                       </button>
                     )}
                     <motion.button
@@ -1008,10 +1052,10 @@ export function SettingsView() {
                       }`}
                     >
                       {togglingDice
-                        ? 'Updating...'
+                        ? t('settings.updating')
                         : room.diceEnabled && !room.boardEnabled
-                          ? 'Disable Roll Dice'
-                          : 'Enable Roll Dice'}
+                          ? t('settings.disableDice')
+                          : t('settings.enableDice')}
                     </motion.button>
                   </div>
                 </div>
@@ -1022,18 +1066,18 @@ export function SettingsView() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                          Player Roll Order
+                          {t('settings.playerRollOrder')}
                         </h3>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           {draftOrderMode === 'free'
-                            ? 'No order active — anyone in the room can roll anytime.'
-                            : 'Drag players (or use arrows) to pick who rolls first (#1) to last.'}
+                            ? t('settings.rollOrderFreeDesc')
+                            : t('settings.rollOrderCustomDesc')}
                         </p>
                       </div>
 
                       <div
                         role="group"
-                        aria-label="Roll order mode"
+                        aria-label={t('settings.rollOrderModeAria')}
                         className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shrink-0 w-full sm:w-auto"
                       >
                         <button
@@ -1046,7 +1090,7 @@ export function SettingsView() {
                               : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                           }`}
                         >
-                          No Order (Free)
+                          {t('settings.noOrderFree')}
                         </button>
                         <button
                           type="button"
@@ -1058,7 +1102,7 @@ export function SettingsView() {
                               : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                           }`}
                         >
-                          Custom Order
+                          {t('settings.customOrder')}
                         </button>
                       </div>
                     </div>
@@ -1104,7 +1148,7 @@ export function SettingsView() {
                                 </motion.span>
                               ) : savedOrderDirty ? (
                                 <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                                  Unsaved order changes
+                                  {t('settings.unsavedOrderChanges')}
                                 </span>
                               ) : null}
                             </AnimatePresence>
@@ -1118,7 +1162,7 @@ export function SettingsView() {
                               className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                             >
                               <RotateCcw size={13} />
-                              Save &amp; Start #1
+                              {t('settings.saveAndStart1')}
                             </button>
                             <motion.button
                               whileTap={{ scale: 0.97 }}
@@ -1128,7 +1172,7 @@ export function SettingsView() {
                               className="min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors"
                             >
                               <Check size={14} />
-                              {savingOrder ? 'Saving...' : 'Save Order'}
+                              {savingOrder ? t('common.saving') : t('settings.saveOrder')}
                             </motion.button>
                           </div>
                         </div>
@@ -1150,9 +1194,78 @@ export function SettingsView() {
             <div className="space-y-3 pt-1">
               <div className="px-1">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Optional Features
+                  {t('settings.optionalFeaturesHeader')}
                 </h3>
               </div>
+
+              <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-violet-600 text-white inline-flex items-center justify-center shrink-0">
+                    <ArrowLeftRight size={19} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
+                        {t('settings.tradesDeskTitle')}
+                      </h2>
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider ${
+                          room.agreementsEnabled
+                            ? 'text-violet-600 dark:text-violet-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        {room.agreementsEnabled ? t('common.active') : t('common.off')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {room.agreementsEnabled
+                        ? t('settings.tradesDescActive')
+                        : t('settings.tradesDescOff')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {room.agreementsEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => dispatch(setActiveView('agreements'))}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                    >
+                      {t('settings.openTrades')}
+                    </button>
+                  )}
+                  <motion.button
+                    whileTap={{ scale: 0.97 }}
+                    type="button"
+                    disabled={togglingAgreements}
+                    onClick={async () => {
+                      setTogglingAgreements(true);
+                      try {
+                        const next = !room.agreementsEnabled;
+                        const ok = await roomService.setAgreementsEnabled(next);
+                        if (ok && next) {
+                          dispatch(setActiveView('agreements'));
+                        }
+                      } finally {
+                        setTogglingAgreements(false);
+                      }
+                    }}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-60 ${
+                      room.agreementsEnabled
+                        ? 'bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                        : 'bg-violet-600 hover:bg-violet-700 text-white'
+                    }`}
+                  >
+                    {togglingAgreements
+                      ? t('settings.updating')
+                      : room.agreementsEnabled
+                        ? t('settings.disableTrades')
+                        : t('settings.enableTrades')}
+                  </motion.button>
+                </div>
+              </section>
 
               <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3 min-w-0">
@@ -1162,7 +1275,7 @@ export function SettingsView() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                        Loans &amp; Credit Desk
+                        {t('settings.loansDeskTitle')}
                       </h2>
                       <span
                         className={`text-[10px] font-bold uppercase tracking-wider ${
@@ -1171,13 +1284,13 @@ export function SettingsView() {
                             : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
-                        {room.loansEnabled ? 'Active' : 'Off'}
+                        {room.loansEnabled ? t('common.active') : t('common.off')}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {room.loansEnabled
-                        ? 'Bank and peer-to-peer collateral loans are open to all players.'
-                        : 'Hidden from the sidebar for everyone until enabled.'}
+                        ? t('settings.loansDescActive')
+                        : t('settings.loansDescOff')}
                     </p>
                   </div>
                 </div>
@@ -1189,7 +1302,7 @@ export function SettingsView() {
                       onClick={() => dispatch(setActiveView('loans'))}
                       className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                     >
-                      Open Loans
+                      {t('settings.openLoans')}
                     </button>
                   )}
                   <motion.button
@@ -1215,10 +1328,10 @@ export function SettingsView() {
                     }`}
                   >
                     {togglingLoans
-                      ? 'Updating...'
+                      ? t('settings.updating')
                       : room.loansEnabled
-                        ? 'Disable Loans'
-                        : 'Enable Loans'}
+                        ? t('settings.disableLoans')
+                        : t('settings.enableLoans')}
                   </motion.button>
                 </div>
               </section>
@@ -1243,10 +1356,10 @@ export function SettingsView() {
                 </span>
                 <div>
                   <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                    Table Banking Rules
+                    {t('settings.tableBankingRules')}
                   </h2>
                   <p className="text-xs text-slate-400 dark:text-slate-500">
-                    Configure table name, currency, Pass GO payout, starting cash, Jail bail, and bank reserve.
+                    {t('settings.tableBankingRulesDesc')}
                   </p>
                 </div>
               </div>
@@ -1257,7 +1370,7 @@ export function SettingsView() {
                     className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                     htmlFor="settings-table-name"
                   >
-                    Table Name
+                    {t('settings.tableNameLabel')}
                   </label>
                   <input
                     id="settings-table-name"
@@ -1276,12 +1389,12 @@ export function SettingsView() {
                       className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                       htmlFor="settings-currency"
                     >
-                      Currency
+                      {t('settings.currencyLabel')}
                     </label>
                     <ModernSelect
                       id="settings-currency"
                       accent="emerald"
-                      sheetTitle="Select Currency"
+                      sheetTitle={t('settings.selectCurrency')}
                       value={currencySymbol}
                       onChange={setCurrencySymbol}
                       options={[
@@ -1299,7 +1412,7 @@ export function SettingsView() {
                       className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                       htmlFor="settings-pass-go"
                     >
-                      Pass GO
+                      {t('settings.passGoShort')}
                     </label>
                     <input
                       id="settings-pass-go"
@@ -1317,7 +1430,7 @@ export function SettingsView() {
                       className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                       htmlFor="settings-start-cash"
                     >
-                      Start Cash
+                      {t('settings.startCashShort')}
                     </label>
                     <input
                       id="settings-start-cash"
@@ -1335,7 +1448,7 @@ export function SettingsView() {
                       className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                       htmlFor="settings-jail-fine"
                     >
-                      Jail Bail Fine
+                      {t('settings.jailBailFine')}
                     </label>
                     <input
                       id="settings-jail-fine"
@@ -1362,12 +1475,10 @@ export function SettingsView() {
                           className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
                           htmlFor="settings-mortgage-default-rounds"
                         >
-                          Mortgage Default Rounds
+                          {t('settings.mortgageRoundsLabel')}
                         </label>
                         <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                          Turns an owner has to unmortgage before the Bank reclaims the deed. Set to{' '}
-                          <span className="font-semibold text-slate-600 dark:text-slate-300">0</span>{' '}
-                          to disable.
+                          {t('settings.mortgageDefaultRoundsDesc')}
                         </p>
                       </div>
                     </div>
@@ -1391,10 +1502,10 @@ export function SettingsView() {
                   <label className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                        Unlimited Bank Reserve
+                        {t('settings.unlimitedBankReserve')}
                       </p>
                       <p className="text-xs text-slate-400 dark:text-slate-500">
-                        Allow the Bank to pay out without a fixed vault cap.
+                        {t('settings.unlimitedBankReserveDesc')}
                       </p>
                     </div>
                     <input
@@ -1411,7 +1522,7 @@ export function SettingsView() {
                         className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                         htmlFor="settings-bank-reserve"
                       >
-                        Bank Reserve ({currencySymbol})
+                        {t('settings.bankReserveCurrency', { currency: currencySymbol })}
                       </label>
                       <div className="relative">
                         <Landmark
@@ -1442,7 +1553,7 @@ export function SettingsView() {
                         className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
                       >
                         <Check size={15} />
-                        Settings updated
+                        {t('settings.settingsUpdated')}
                       </motion.span>
                     ) : (
                       <span />
@@ -1455,7 +1566,7 @@ export function SettingsView() {
                     disabled={saving}
                     className="min-h-[46px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
                   >
-                    {saving ? 'Saving...' : 'Save Settings'}
+                    {saving ? t('common.saving') : t('settings.saveSettings')}
                   </motion.button>
                 </div>
               </form>
@@ -1464,19 +1575,15 @@ export function SettingsView() {
             {/* Danger Zone */}
             <div className="space-y-2.5 pt-2">
               <h3 className="px-1 text-xs font-bold uppercase tracking-wider text-rose-500 dark:text-rose-400">
-                Danger Zone
+                {t('settings.dangerZone')}
               </h3>
               <section className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="min-w-0">
                   <h4 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-                    Delete Room &amp; Clear Data
+                    {t('settings.deleteRoomTitle')}
                   </h4>
                   <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Permanently erase room{' '}
-                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                      {room.code}
-                    </span>
-                    , all players, transactions, loans, agreements, and local store data.
+                    {t('settings.deleteRoomDesc', { code: room.code || '' })}
                   </p>
                 </div>
 
@@ -1487,7 +1594,7 @@ export function SettingsView() {
                   className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Trash2 size={16} />
-                  Delete Room &amp; Clear
+                  {t('settings.deleteRoomClear')}
                 </motion.button>
               </section>
             </div>
@@ -1516,10 +1623,10 @@ export function SettingsView() {
                   </span>
                   <div className="min-w-0">
                     <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                      Board Branding &amp; Color Theme
+                      {t('settings.brandingTitle')}
                     </h2>
                     <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                      Customize the board center title, edition label, accent bar, and surface tint for every player.
+                      {t('settings.brandingDesc')}
                     </p>
                   </div>
                 </div>
@@ -1554,7 +1661,7 @@ export function SettingsView() {
                       htmlFor="settings-board-name"
                       className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                     >
-                      Board Title / Name
+                      {t('settings.boardTitleLabel')}
                     </label>
                     <input
                       id="settings-board-name"
@@ -1572,7 +1679,7 @@ export function SettingsView() {
                       htmlFor="settings-board-edition"
                       className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                     >
-                      Edition / Version Label
+                      {t('settings.editionLabel')}
                     </label>
                     <input
                       id="settings-board-edition"
@@ -1591,7 +1698,7 @@ export function SettingsView() {
                     htmlFor="settings-newspaper-name"
                     className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
                   >
-                    Newspaper Masthead Name
+                    {t('settings.newspaperMastheadLabel')}
                   </label>
                   <input
                     id="settings-newspaper-name"
@@ -1607,7 +1714,7 @@ export function SettingsView() {
                 {/* Preset Color Themes */}
                 <div className="space-y-2">
                   <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    Theme Presets
+                    {t('settings.themePresetsLabel')}
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {BOARD_THEME_PRESETS.map((preset) => {
@@ -1652,7 +1759,7 @@ export function SettingsView() {
                   <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 cursor-pointer">
                     <span className="min-w-0">
                       <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Accent
+                        {t('settings.accentColorLabel')}
                       </span>
                       <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
                         {draftAccentColor}
@@ -1660,7 +1767,7 @@ export function SettingsView() {
                     </span>
                     <input
                       type="color"
-                      aria-label="Board accent color"
+                      aria-label={t('settings.accentColorAria')}
                       value={draftAccentColor}
                       onChange={(e) => setDraftAccentColor(e.target.value.toUpperCase())}
                       className="w-8 h-8 rounded-lg border-0 bg-transparent cursor-pointer shrink-0"
@@ -1670,7 +1777,7 @@ export function SettingsView() {
                   <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 cursor-pointer">
                     <span className="min-w-0">
                       <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Surface
+                        {t('settings.surfaceColorLabel')}
                       </span>
                       <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
                         {draftSurfaceColor}
@@ -1678,7 +1785,7 @@ export function SettingsView() {
                     </span>
                     <input
                       type="color"
-                      aria-label="Board surface color"
+                      aria-label={t('settings.surfaceColorAria')}
                       value={draftSurfaceColor}
                       onChange={(e) => setDraftSurfaceColor(e.target.value.toUpperCase())}
                       className="w-8 h-8 rounded-lg border-0 bg-transparent cursor-pointer shrink-0"
@@ -1699,7 +1806,7 @@ export function SettingsView() {
                       className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
                     >
                       <RotateCcw size={13} />
-                      Reset Defaults
+                      {t('settings.resetDefaults')}
                     </button>
                     <AnimatePresence>
                       {brandingSavedNotice && (
@@ -1710,7 +1817,7 @@ export function SettingsView() {
                           className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
                         >
                           <Check size={14} />
-                          Saved
+                          {t('settings.savedBadge')}
                         </motion.span>
                       )}
                     </AnimatePresence>
@@ -1722,7 +1829,7 @@ export function SettingsView() {
                     disabled={savingBranding}
                     className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
                   >
-                    {savingBranding ? 'Saving...' : 'Save Branding & Theme'}
+                    {savingBranding ? t('common.saving') : t('settings.saveBranding')}
                   </motion.button>
                 </div>
               </form>
@@ -1737,10 +1844,10 @@ export function SettingsView() {
                   </span>
                   <div className="min-w-0">
                     <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                      Board Setup / Theme (Import &amp; Export)
+                      {t('settings.boardSetupTitle')}
                     </h2>
                     <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                      Download a JSON template, customize board name, edition, colors, cities, prices, rents, taxes, and card decks, or import a saved theme.
+                      {t('settings.boardSetupDesc')}
                     </p>
                   </div>
                 </div>
@@ -1753,7 +1860,7 @@ export function SettingsView() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Currency
+                    {t('settings.currencyLabel')}
                   </p>
                   <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
                     {currency} ({activeCurrencyCode})
@@ -1761,26 +1868,26 @@ export function SettingsView() {
                 </div>
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Board Tiles
+                    {t('settings.boardTilesLabel')}
                   </p>
                   <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
-                    {MONOPOLY_GLOBAL_SPACES.length} Tiles
+                    {t('settings.tilesCount', { count: MONOPOLY_GLOBAL_SPACES.length })}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Chance Deck
+                    {t('settings.chanceDeckLabel')}
                   </p>
                   <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
-                    {chanceCardCount} Cards
+                    {t('settings.cardsCount', { count: chanceCardCount })}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Chest Deck
+                    {t('settings.chestDeckLabel')}
                   </p>
                   <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
-                    {chestCardCount} Cards
+                    {t('settings.cardsCount', { count: chestCardCount })}
                   </p>
                 </div>
               </div>
@@ -1791,7 +1898,7 @@ export function SettingsView() {
                 accept=".json,application/json"
                 onChange={(e) => void handleImportFileChange(e)}
                 className="hidden"
-                aria-label="Import board setup JSON file"
+                aria-label={t('settings.importBoardAria')}
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
@@ -1801,7 +1908,7 @@ export function SettingsView() {
                   className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <FileJson size={16} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                  Download Template
+                  {t('settings.downloadTemplate')}
                 </button>
                 <button
                   type="button"
@@ -1809,7 +1916,7 @@ export function SettingsView() {
                   className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <Download size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  Export Current Board
+                  {t('settings.exportBoard')}
                 </button>
                 <button
                   type="button"
@@ -1817,7 +1924,7 @@ export function SettingsView() {
                   className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <Upload size={16} className="shrink-0" />
-                  Import Board Setup
+                  {t('settings.importBoardSetup')}
                 </button>
                 <button
                   type="button"
@@ -1825,7 +1932,7 @@ export function SettingsView() {
                   className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/35 hover:bg-amber-100/80 dark:hover:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <RotateCcw size={15} className="shrink-0" />
-                  Reset to Default
+                  {t('settings.resetToDefault')}
                 </button>
               </div>
             </section>
@@ -1837,10 +1944,10 @@ export function SettingsView() {
                 </span>
                 <div className="min-w-0">
                   <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                    Chance &amp; Community Chest Decks
+                    {t('settings.decksTitle')}
                   </h2>
                   <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                    Customize Chance ({chanceCardCount}) and Community Chest ({chestCardCount}) cards drawn on the board.
+                    {t('settings.decksManageDesc', { chance: chanceCardCount, chest: chestCardCount })}
                   </p>
                 </div>
               </div>
@@ -1851,7 +1958,7 @@ export function SettingsView() {
                 className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
               >
                 <Layers size={15} className="text-amber-400" />
-                Manage Card Decks
+                {t('settings.manageCardDecks')}
               </button>
             </section>
 
@@ -1863,16 +1970,16 @@ export function SettingsView() {
                   </span>
                   <div className="min-w-0">
                     <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                      Properties &amp; Board Spaces
+                      {t('settings.propsSpacesTitle')}
                     </h2>
                     <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                      Edit names, purchase prices, mortgages, rents, house/hotel costs, and space labels.
+                      {t('settings.propsSpacesDesc')}
                     </p>
                   </div>
                 </div>
 
                 <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-num font-bold text-slate-700 dark:text-slate-200 self-start sm:self-center shrink-0">
-                  {configuredCount} / {MONOPOLY_GLOBAL_SPACES.length} Configured
+                  {t('settings.configuredCount', { configured: configuredCount, total: MONOPOLY_GLOBAL_SPACES.length })}
                 </span>
               </div>
 
@@ -1886,7 +1993,7 @@ export function SettingsView() {
                     type="text"
                     value={spaceSearch}
                     onChange={(e) => setSpaceSearch(e.target.value)}
-                    placeholder="Search space #0–39, city, transit, or group..."
+                    placeholder={t('settings.searchSpacesPlaceholder')}
                     className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -1898,15 +2005,15 @@ export function SettingsView() {
                   }
                   colorOverrides={groupColorOverrides}
                   extraOptions={[
-                    { id: 'deeds', label: 'Deeds (28)' },
-                    { id: 'special', label: 'Special (12)' },
+                    { id: 'deeds', label: t('settings.deedsFilter') },
+                    { id: 'special', label: t('settings.specialFilter') },
                   ]}
                 />
               </div>
 
               {filteredConfigSpaces.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No board spaces match your search or filter.
+                  {t('settings.noSpacesMatch')}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto scrollbar-thin-clean pr-1">
@@ -1916,7 +2023,7 @@ export function SettingsView() {
                     const priceLabel = deed
                       ? isConfigured || deed.purchasePrice > 0
                         ? formatMoney(deed.purchasePrice, currency)
-                        : 'Placeholder'
+                        : t('economy.placeholder')
                       : space.type.replace(/_/g, ' ');
 
                     return (
@@ -1961,7 +2068,7 @@ export function SettingsView() {
                                   : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                               }`}
                             >
-                              {isConfigured ? 'Configured' : 'Placeholder'}
+                              {isConfigured ? t('settings.configuredBadge') : t('settings.placeholderBadge')}
                             </span>
                           </div>
                         </div>
@@ -2019,10 +2126,10 @@ export function SettingsView() {
                 </span>
                 <div>
                   <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
-                    Delete Room {room.code}?
+                    {t('settings.deleteRoomConfirmTitle', { code: room.code || '' })}
                   </h3>
                   <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    This permanently deletes the room for all connected players and clears the local store. This action cannot be undone.
+                    {t('settings.deleteRoomConfirmDesc')}
                   </p>
                 </div>
               </div>
@@ -2034,7 +2141,7 @@ export function SettingsView() {
                   onClick={() => setConfirmDeleteOpen(false)}
                   className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -2043,7 +2150,7 @@ export function SettingsView() {
                   className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-sm font-semibold text-white inline-flex items-center justify-center gap-2"
                 >
                   <Trash2 size={15} />
-                  {deleting ? 'Deleting...' : 'Confirm Delete'}
+                  {deleting ? t('settings.deleting') : t('settings.confirmDelete')}
                 </button>
               </div>
             </motion.div>
@@ -2079,21 +2186,21 @@ export function SettingsView() {
           if (!importingBoard) setPendingImport(null);
         }}
         onConfirm={() => void handleConfirmImportBoard()}
-        title="Import Board Setup & Theme"
+        title={t('settings.importModalTitle')}
         propertyName={pendingImport?.filename}
         icon={ownedPropertiesCount > 0 ? <AlertTriangle size={18} /> : <Upload size={18} />}
         tone={ownedPropertiesCount > 0 ? 'amber' : 'emerald'}
-        confirmLabel="Apply Theme"
-        busyLabel="Applying..."
+        confirmLabel={t('settings.applyTheme')}
+        busyLabel={t('settings.applying')}
         busy={importingBoard}
-        description="This will update all 40 board tiles, currency symbol, Title Deeds, tax amounts, and both Chance & Community Chest decks for every connected player in real time."
+        description={t('settings.importModalDesc')}
       >
         {pendingImport && (
           <div className="space-y-3">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 grid grid-cols-2 gap-2.5 text-xs">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Board Name
+                  {t('settings.boardNameLabel')}
                 </p>
                 <p className="font-display font-bold text-slate-900 dark:text-slate-100 truncate">
                   {pendingImport.summary.boardName}
@@ -2101,7 +2208,7 @@ export function SettingsView() {
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Edition / Theme
+                  {t('settings.editionThemeLabel')}
                 </p>
                 <p className="font-semibold text-slate-900 dark:text-slate-100 truncate inline-flex items-center gap-1.5 max-w-full">
                   {pendingImport.summary.accentColor && (
@@ -2115,7 +2222,7 @@ export function SettingsView() {
               </div>
               <div className="col-span-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Newspaper Name
+                  {t('settings.newspaperNameLabel')}
                 </p>
                 <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {pendingImport.summary.newspaperName}
@@ -2123,7 +2230,7 @@ export function SettingsView() {
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Currency
+                  {t('settings.currencyLabel')}
                 </p>
                 <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
                   {pendingImport.summary.currencySymbol} ({pendingImport.summary.currencyCode})
@@ -2131,15 +2238,18 @@ export function SettingsView() {
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Tiles
+                  {t('settings.tilesLabel')}
                 </p>
                 <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
-                  {pendingImport.summary.tileCount} ({pendingImport.summary.propertyCount} deeds)
+                  {t('settings.tilesWithDeeds', {
+                    tiles: pendingImport.summary.tileCount,
+                    deeds: pendingImport.summary.propertyCount,
+                  })}
                 </p>
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Pass GO Salary
+                  {t('settings.passGoSalaryLabel')}
                 </p>
                 <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
                   {formatMoney(
@@ -2150,7 +2260,7 @@ export function SettingsView() {
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Chance Cards
+                  {t('settings.chanceCardsLabel')}
                 </p>
                 <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
                   {pendingImport.summary.chanceCount}
@@ -2158,7 +2268,7 @@ export function SettingsView() {
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Chest Cards
+                  {t('settings.chestCardsLabel')}
                 </p>
                 <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
                   {pendingImport.summary.communityChestCount}
@@ -2168,13 +2278,14 @@ export function SettingsView() {
 
             {pendingImport.summary.mortgageDefaultRounds !== undefined && (
               <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/60 rounded-lg px-3 py-2">
-                Rule override included: Mortgage Default Rounds set to{' '}
-                <strong className="font-num">
-                  {pendingImport.summary.mortgageDefaultRounds === 0
-                    ? 'Disabled (0)'
-                    : `${pendingImport.summary.mortgageDefaultRounds} rounds`}
-                </strong>
-                .
+                {t('settings.ruleOverrideMortgage', {
+                  value:
+                    pendingImport.summary.mortgageDefaultRounds === 0
+                      ? t('settings.disabledZero')
+                      : t('settings.roundsValue', {
+                          count: pendingImport.summary.mortgageDefaultRounds,
+                        }),
+                })}
               </p>
             )}
 
@@ -2182,10 +2293,13 @@ export function SettingsView() {
               <div className="rounded-xl border border-amber-300/80 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/50 px-3 py-2.5 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
                 <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                 <p>
-                  A game is already in progress ({ownedPropertiesCount} owned{' '}
-                  {ownedPropertiesCount === 1 ? 'property' : 'properties'}). Active ownership,
-                  houses, hotels, and mortgage timers will be preserved while names, colors,
-                  prices, rents, and card decks update immediately.
+                  {t('settings.gameInProgressWarn', {
+                    count: ownedPropertiesCount,
+                    unit:
+                      ownedPropertiesCount === 1
+                        ? t('settings.propertySingle')
+                        : t('settings.propertyPlural'),
+                  })}
                 </p>
               </div>
             )}
@@ -2198,13 +2312,13 @@ export function SettingsView() {
         open={importErrors !== null}
         onClose={() => setImportErrors(null)}
         onConfirm={() => setImportErrors(null)}
-        title="Board Setup Validation Failed"
+        title={t('settings.importFailedTitle')}
         propertyName={importErrors?.filename}
         icon={<AlertTriangle size={18} />}
         tone="rose"
-        confirmLabel="Got It"
-        cancelLabel="Close"
-        description="No changes were applied to your game. Fix the issues below and try importing again:"
+        confirmLabel={t('settings.gotIt')}
+        cancelLabel={t('common.close')}
+        description={t('settings.importFailedDesc')}
       >
         {importErrors && (
           <ul className="space-y-1.5 max-h-56 overflow-y-auto pr-1 text-xs text-rose-800 dark:text-rose-200">
@@ -2227,17 +2341,21 @@ export function SettingsView() {
           if (!resettingBoard) setConfirmResetBoardOpen(false);
         }}
         onConfirm={() => void handleConfirmResetBoard()}
-        title="Reset to Default Board"
+        title={t('settings.resetBoardTitle')}
         icon={<RotateCcw size={18} />}
         tone="amber"
-        confirmLabel="Reset Board"
-        busyLabel="Resetting..."
+        confirmLabel={t('settings.resetBoardBtn')}
+        busyLabel={t('settings.resetting')}
         busy={resettingBoard}
-        description={`Restore all 40 tiles, default colors, prices, rents, and both Chance & Community Chest decks back to ${DEFAULT_THEME_NAME} for all players?${
+        description={`${t('settings.resetBoardDesc', { theme: DEFAULT_THEME_NAME })}${
           ownedPropertiesCount > 0
-            ? ` Active ownership on ${ownedPropertiesCount} ${
-                ownedPropertiesCount === 1 ? 'property' : 'properties'
-              } and existing buildings will be preserved.`
+            ? ` ${t('settings.resetBoardPreserveWarn', {
+                count: ownedPropertiesCount,
+                unit:
+                  ownedPropertiesCount === 1
+                    ? t('settings.propertySingle')
+                    : t('settings.propertyPlural'),
+              })}`
             : ''
         }`}
       />

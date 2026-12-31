@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from '../i18n';
 import { PlayerAvatar } from './PlayerAvatar';
 
 export interface ModernSelectOption {
@@ -79,15 +80,19 @@ export function ModernSelect({
   onChange,
   options,
   disabled = false,
-  placeholder = 'Select...',
-  sheetTitle = 'Choose an option',
-  searchPlaceholder = 'Search options...',
+  placeholder,
+  sheetTitle,
+  searchPlaceholder,
   searchable,
   size = 'md',
   align = 'left',
   accent = 'emerald',
   className = '',
 }: ModernSelectProps) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('modernSelect.placeholder');
+  const resolvedSheetTitle = sheetTitle ?? t('modernSelect.sheetTitle');
+  const resolvedSearchPlaceholder = searchPlaceholder ?? t('modernSelect.searchPlaceholder');
   const generatedId = useId();
   const controlId = id || generatedId;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -330,14 +335,14 @@ export function ModernSelect({
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={searchPlaceholder}
+          placeholder={resolvedSearchPlaceholder}
           className="w-full pl-8 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
         />
         {query && (
           <button
             type="button"
             onClick={() => setQuery('')}
-            aria-label="Clear search"
+            aria-label={t('modernSelect.clearSearch')}
             className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
           >
             <X size={13} />
@@ -350,7 +355,7 @@ export function ModernSelect({
     if (filteredOptions.length === 0) {
       return (
         <div className="py-6 px-3 text-center text-xs text-slate-400 dark:text-slate-500">
-          No matching options
+          {t('modernSelect.noMatches')}
         </div>
       );
     }
@@ -455,7 +460,7 @@ export function ModernSelect({
                 size === 'sm' ? 'text-xs' : 'text-sm'
               }`}
             >
-              {placeholder}
+              {resolvedPlaceholder}
             </span>
           )}
         </span>
@@ -490,7 +495,7 @@ export function ModernSelect({
                   <motion.div
                     ref={mobileSheetRef}
                     role="listbox"
-                    aria-label={sheetTitle}
+                    aria-label={resolvedSheetTitle}
                     initial={{ y: '100%' }}
                     animate={{ y: 0 }}
                     exit={{ y: '100%' }}
@@ -500,13 +505,13 @@ export function ModernSelect({
                     <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-3 shrink-0" />
                     <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
                       <span className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-                        {sheetTitle}
+                        {resolvedSheetTitle}
                       </span>
                       <button
                         type="button"
                         onClick={() => setOpen(false)}
                         className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        aria-label="Close"
+                        aria-label={t('common.close')}
                       >
                         <X size={18} />
                       </button>
@@ -526,7 +531,7 @@ export function ModernSelect({
                   <motion.div
                     ref={popoverRef}
                     role="listbox"
-                    aria-label={sheetTitle}
+                    aria-label={resolvedSheetTitle}
                     initial={{
                       opacity: 0,
                       y: coords.openUpward ? 6 : -6,

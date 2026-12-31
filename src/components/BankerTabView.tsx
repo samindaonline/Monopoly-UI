@@ -18,6 +18,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView, setBankerTab } from '../store/slices/uiSlice';
 import { MAX_JAIL_ATTEMPTS, type Player } from '../types/monopoly';
@@ -26,9 +27,15 @@ import { BankDeedStack } from './BankDeedStack';
 import { PlayerAvatar } from './PlayerAvatar';
 
 const QUICK_AMOUNTS = [100, 250, 500, 1000, 2000];
-const BANK_REQUEST_REASONS = ['Tax', 'Fine', 'Fee', 'Building Repair'];
+const BANK_REQUEST_REASONS: Array<{ value: string; labelKey: string }> = [
+  { value: 'Tax', labelKey: 'bank.reasonTax' },
+  { value: 'Fine', labelKey: 'bank.reasonFine' },
+  { value: 'Fee', labelKey: 'bank.reasonFee' },
+  { value: 'Building Repair', labelKey: 'bank.reasonRepair' },
+];
 
 export function BankerTabView() {
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
   const rentRequests = useAppSelector((s) => s.transactions.rentRequests);
@@ -194,14 +201,14 @@ export function BankerTabView() {
           </span>
           <div className="min-w-0">
             <p className="text-xs font-medium text-slate-400 dark:text-slate-500 truncate">
-              Bank Vault · GO{' '}
+              {t('bank.vaultLabel')} · GO{' '}
               <span className="font-num font-semibold text-emerald-600 dark:text-emerald-400">
                 {formatMoney(passGoAmount, currency)}
               </span>
             </p>
             <p className="font-num text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
               {room.settings?.unlimitedBank
-                ? 'Unlimited'
+                ? t('bank.unlimited')
                 : formatMoney(room.bankBalance, currency)}
             </p>
           </div>
@@ -216,7 +223,7 @@ export function BankerTabView() {
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
             >
               <LayoutGrid size={16} />
-              <span>Open Board</span>
+              <span>{t('bank.openBoard')}</span>
             </motion.button>
           )}
           {!room.boardEnabled && room.diceEnabled && (
@@ -227,7 +234,7 @@ export function BankerTabView() {
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
             >
               <Dices size={16} />
-              <span>Open Dice</span>
+              <span>{t('bank.openDice')}</span>
             </motion.button>
           )}
 
@@ -238,7 +245,7 @@ export function BankerTabView() {
             className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
           >
             <Settings2 size={16} />
-            <span>Settings</span>
+            <span>{t('nav.settings')}</span>
           </motion.button>
         </div>
       </section>
@@ -267,7 +274,7 @@ export function BankerTabView() {
                 />
               )}
               <ArrowUpRight size={15} />
-              Pay
+              {t('bank.tabPay')}
             </button>
             <button
               type="button"
@@ -289,7 +296,7 @@ export function BankerTabView() {
                 />
               )}
               <ArrowDownLeft size={15} />
-              Collect
+              {t('bank.tabCollect')}
             </button>
             <button
               type="button"
@@ -308,7 +315,7 @@ export function BankerTabView() {
                 />
               )}
               <ReceiptText size={15} />
-              Request
+              {t('bank.tabRequest')}
             </button>
           </div>
 
@@ -316,7 +323,7 @@ export function BankerTabView() {
             <div>
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
-                  {direction === 'request' ? 'Request From' : 'Player'}
+                  {direction === 'request' ? t('bank.requestFrom') : t('common.player')}
                 </span>
                 {direction === 'request' && activeRequestTargets.length > 0 && (
                   <button
@@ -333,7 +340,7 @@ export function BankerTabView() {
                     }`}
                   >
                     <Users size={13} />
-                    All Players ({activeRequestTargets.length})
+                    {t('bank.allPlayersCount', { count: activeRequestTargets.length })}
                   </button>
                 )}
               </div>
@@ -371,7 +378,7 @@ export function BankerTabView() {
                           {p.name}
                         </p>
                         <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
-                          {p.isBanker ? 'Banker' : 'Player'}
+                          {p.isBanker ? t('common.banker') : t('common.player')}
                         </p>
                       </div>
                     </motion.button>
@@ -380,7 +387,7 @@ export function BankerTabView() {
               </div>
               {direction === 'request' && activeRequestTargets.length === 0 && (
                 <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                  No other active players available to request payment from.
+                  {t('bank.noOtherActivePlayers')}
                 </p>
               )}
             </div>
@@ -390,7 +397,7 @@ export function BankerTabView() {
                 className="block text-xs font-semibold text-slate-400 dark:text-slate-500 mb-1.5"
                 htmlFor="bank-amount"
               >
-                Amount
+                {t('common.amount')}
               </label>
               <div className="relative">
                 <input
@@ -414,7 +421,7 @@ export function BankerTabView() {
                       transition={{ duration: 0.14 }}
                       type="button"
                       onClick={() => setAmountInput('')}
-                      aria-label="Clear amount"
+                      aria-label={t('bank.clearAmount')}
                       className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg bg-slate-200/80 dark:bg-slate-700/80 hover:bg-rose-100 dark:hover:bg-rose-950/70 text-slate-600 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-300 inline-flex items-center justify-center transition-colors"
                     >
                       <X size={18} />
@@ -452,21 +459,21 @@ export function BankerTabView() {
                   htmlFor="bank-request-reason"
                   className="block text-xs font-semibold text-slate-400 dark:text-slate-500"
                 >
-                  Reason
+                  {t('bank.reasonLabel')}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {BANK_REQUEST_REASONS.map((preset) => (
                     <button
-                      key={preset}
+                      key={preset.value}
                       type="button"
-                      onClick={() => setReasonInput(preset)}
+                      onClick={() => setReasonInput(preset.value)}
                       className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold border transition-colors ${
-                        reasonInput.trim().toLowerCase() === preset.toLowerCase()
+                        reasonInput.trim().toLowerCase() === preset.value.toLowerCase()
                           ? 'border-amber-500 bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200'
                           : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
-                      {preset}
+                      {t(preset.labelKey)}
                     </button>
                   ))}
                 </div>
@@ -475,7 +482,7 @@ export function BankerTabView() {
                   type="text"
                   value={reasonInput}
                   onChange={(e) => setReasonInput(e.target.value)}
-                  placeholder="e.g. Tax, Fine, Fee"
+                  placeholder={t('bank.reasonPlaceholder')}
                   maxLength={48}
                   className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500"
                 />
@@ -488,7 +495,7 @@ export function BankerTabView() {
                 type="text"
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
-                placeholder="Note (optional)"
+                placeholder={t('bank.noteOptional')}
                 maxLength={direction === 'request' ? 120 : 80}
                 className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
               />
@@ -511,35 +518,49 @@ export function BankerTabView() {
               }`}
             >
               {submitting
-                ? 'Processing...'
+                ? t('bank.processing')
                 : direction === 'request'
                   ? requestAllPlayers
-                    ? `Request Payment (${formatMoney(parsedAmount, currency)}) from ${activeRequestTargets.length} Players`
+                    ? t('bank.requestFromManyBtn', {
+                        amount: formatMoney(parsedAmount, currency),
+                        count: activeRequestTargets.length,
+                      })
                     : !selectedPlayer
-                      ? 'Select a player to request'
-                      : `Request Payment (${formatMoney(parsedAmount, currency)}) from ${selectedPlayer.name}`
+                      ? t('bank.selectPlayerToRequest')
+                      : t('bank.requestFromOneBtn', {
+                          amount: formatMoney(parsedAmount, currency),
+                          name: selectedPlayer.name,
+                        })
                   : !selectedPlayer
                     ? direction === 'pay'
-                      ? 'Select a player to pay'
-                      : 'Select a player to collect'
+                      ? t('bank.selectPlayerToPay')
+                      : t('bank.selectPlayerToCollect')
                     : direction === 'pay'
-                      ? `Pay ${formatMoney(parsedAmount, currency)} to ${selectedPlayer.name}`
-                      : `Collect ${formatMoney(parsedAmount, currency)} from ${selectedPlayer.name}`}
+                      ? t('bank.payToBtn', {
+                          amount: formatMoney(parsedAmount, currency),
+                          name: selectedPlayer.name,
+                        })
+                      : t('bank.collectFromBtn', {
+                          amount: formatMoney(parsedAmount, currency),
+                          name: selectedPlayer.name,
+                        })}
             </motion.button>
 
             {direction === 'request' && (
               <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                 <span>
                   {openBankRequestsCount > 0
-                    ? `${openBankRequestsCount} open Bank ${openBankRequestsCount === 1 ? 'request' : 'requests'} awaiting payment`
-                    : 'Appears in target Pending Requests'}
+                    ? openBankRequestsCount === 1
+                      ? t('bank.openBankReqCount', { count: openBankRequestsCount })
+                      : t('bank.openBankReqCountPlural', { count: openBankRequestsCount })
+                    : t('bank.appearsInPending')}
                 </span>
                 <button
                   type="button"
                   onClick={() => dispatch(setBankerTab('money'))}
                   className="font-semibold text-amber-700 dark:text-amber-300 hover:underline whitespace-nowrap"
                 >
-                  View Pending Requests
+                  {t('bank.viewPendingRequests')}
                 </button>
               </div>
             )}
@@ -550,13 +571,13 @@ export function BankerTabView() {
         <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
           <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-              Players
+              {t('common.players')}
             </h2>
             <span className="font-num text-xs font-semibold text-slate-400 dark:text-slate-500">
-              {room.players.length} at table
+              {t('bank.atTableCount', { count: room.players.length })}
               {jailedCount > 0 ? (
                 <span className="text-amber-600 dark:text-amber-400">
-                  {` · ${jailedCount} in Jail`}
+                  {` · ${t('bank.inJailCount', { count: jailedCount })}`}
                 </span>
               ) : null}
             </span>
@@ -589,10 +610,10 @@ export function BankerTabView() {
                       <div className="min-w-0">
                         <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
                           {player.name}
-                          {player.id === room.currentPlayerId ? ' (You)' : ''}
+                          {player.id === room.currentPlayerId ? ` (${t('common.you')})` : ''}
                         </p>
                         <p className="text-xs text-slate-400 dark:text-slate-500">
-                          {player.isBanker ? 'Banker' : 'Player'}
+                          {player.isBanker ? t('common.banker') : t('common.player')}
                           {inJail ? (
                             <span
                               className={`font-semibold ${
@@ -601,15 +622,15 @@ export function BankerTabView() {
                                   : 'text-amber-600 dark:text-amber-400'
                               }`}
                             >
-                              {` · In Jail (${jailAttempts}/${MAX_JAIL_ATTEMPTS})`}
+                              {` · ${t('common.inJail')} (${jailAttempts}/${MAX_JAIL_ATTEMPTS})`}
                             </span>
                           ) : (
                             ''
                           )}
                           {(player.jailFreeCards ?? 0) > 0
-                            ? ` · ${player.jailFreeCards} Escape ${player.jailFreeCards === 1 ? 'Card' : 'Cards'}`
+                            ? ` · ${player.jailFreeCards} ${player.jailFreeCards === 1 ? t('bank.escapeCardSingle') : t('bank.escapeCardPlural')}`
                             : ''}
-                          {player.isBankrupt ? ' · Bankrupt' : ''}
+                          {player.isBankrupt ? ` · ${t('common.bankrupt')}` : ''}
                         </p>
                       </div>
                     </div>
@@ -631,7 +652,7 @@ export function BankerTabView() {
                         onClick={() => openManagePlayer(player)}
                         className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm inline-flex items-center justify-center transition-colors whitespace-nowrap shrink-0"
                       >
-                        Manage
+                        {t('bank.manage')}
                       </motion.button>
                     </div>
                   </div>
@@ -650,10 +671,10 @@ export function BankerTabView() {
                           <div className="flex flex-col min-[420px]:flex-row min-[420px]:items-center gap-2.5">
                             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 whitespace-nowrap">
                               <Dices size={14} className={allAttemptsUsed ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'} />
-                              <span>Dice Tries</span>
+                              <span>{t('bank.diceTries')}</span>
                             </span>
 
-                            <div className="flex items-center gap-2" role="group" aria-label={`Jail dice attempts for ${player.name}`}>
+                            <div className="flex items-center gap-2" role="group" aria-label={t('bank.diceTries')}>
                               {[1, 2, 3].map((mark) => {
                                 const marked = jailAttempts >= mark;
                                 return (
@@ -663,7 +684,7 @@ export function BankerTabView() {
                                     whileTap={{ scale: 0.9 }}
                                     onClick={() => handleMarkJailAttempt(player, mark)}
                                     aria-pressed={marked}
-                                    aria-label={`Mark dice attempt ${mark} of 3 for ${player.name}`}
+                                    aria-label={t('bank.markDiceAttemptAria', { mark, name: player.name })}
                                     className={`min-h-[40px] min-w-[44px] px-2.5 rounded-xl border text-xs font-num font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                                       marked
                                         ? allAttemptsUsed
@@ -687,8 +708,8 @@ export function BankerTabView() {
                               }`}
                             >
                               {allAttemptsUsed
-                                ? `Fine due: ${formatMoney(jailBailFine, currency)}`
-                                : `Bail: ${formatMoney(jailBailFine, currency)}`}
+                                ? t('bank.fineDue', { amount: formatMoney(jailBailFine, currency) })
+                                : t('bank.bailLabel', { amount: formatMoney(jailBailFine, currency) })}
                             </span>
                           </div>
 
@@ -699,7 +720,7 @@ export function BankerTabView() {
                             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                           >
                             <Unlock size={14} />
-                            Release (No Fine)
+                            {t('bank.releaseNoFine')}
                           </motion.button>
                         </div>
                       </motion.div>
@@ -721,15 +742,15 @@ export function BankerTabView() {
             </span>
             <div className="min-w-0">
               <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100 truncate">
-                All Pending Requests
+                {t('bank.allPendingRequestsTitle')}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Live oversight for every player rent and Bank payment request
+                {t('bank.allPendingRequestsDesc')}
               </p>
             </div>
           </div>
           <span className="font-num text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-            {allPendingRequests.length} open
+            {allPendingRequests.length}
           </span>
         </div>
 
@@ -737,10 +758,10 @@ export function BankerTabView() {
           {allPendingRequests.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 px-4 py-6 text-center">
               <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                No pending requests at the table
+                {t('bank.noPendingAtTable')}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                When players request rent or the Bank issues payment requests, they appear here for review or cancellation.
+                {t('bank.noPendingAtTableDesc')}
               </p>
             </div>
           ) : (
@@ -787,7 +808,7 @@ export function BankerTabView() {
                                   : 'bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-200'
                               }`}
                             >
-                              {isBankReq ? 'Bank Request' : 'Rent'}
+                              {isBankReq ? t('bank.bankRequestBadge') : t('bank.rentBadge')}
                             </span>
                           </div>
                           <p className="text-xs text-slate-600 dark:text-slate-400 truncate mt-0.5">
@@ -815,7 +836,7 @@ export function BankerTabView() {
                           className="min-h-[40px] px-3.5 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 disabled:opacity-50 text-xs font-bold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
                           <X size={14} />
-                          {decliningReqId === req.id ? 'Declining...' : 'Decline'}
+                          {decliningReqId === req.id ? t('bank.declining') : t('common.decline')}
                         </button>
                       </div>
                     </motion.div>
@@ -865,9 +886,9 @@ export function BankerTabView() {
                       {managedPlayer.name}
                     </h3>
                     <p className="text-xs text-slate-400 dark:text-slate-500">
-                      {managedPlayer.isBanker ? 'Banker' : 'Player'}
+                      {managedPlayer.isBanker ? t('common.banker') : t('common.player')}
                       {managedPlayer.inJail
-                        ? ` · In Jail (${clampJailAttempts(managedPlayer.jailAttempts)}/${MAX_JAIL_ATTEMPTS})`
+                        ? ` · ${t('common.inJail')} (${clampJailAttempts(managedPlayer.jailAttempts)}/${MAX_JAIL_ATTEMPTS})`
                         : ''}
                       {managedPlayer.id === room.currentPlayerId && (
                         <>
@@ -884,7 +905,7 @@ export function BankerTabView() {
                   type="button"
                   onClick={() => setManagedPlayerId(null)}
                   className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  aria-label="Close"
+                  aria-label={t('common.close')}
                 >
                   <X size={20} />
                 </button>
@@ -909,7 +930,7 @@ export function BankerTabView() {
                   className="block text-xs font-semibold text-slate-500 dark:text-slate-400"
                   htmlFor="adjust-balance"
                 >
-                  Set Balance
+                  {t('bank.setBalance')}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -919,7 +940,7 @@ export function BankerTabView() {
                     min={0}
                     value={adjustBalanceInput}
                     onChange={(e) => setAdjustBalanceInput(e.target.value)}
-                    placeholder="Enter amount"
+                    placeholder={t('bank.enterAmount')}
                     className="flex-1 min-h-[44px] px-3.5 py-2 text-lg font-num font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <button
@@ -927,7 +948,7 @@ export function BankerTabView() {
                     disabled={adjustBalanceInput === ''}
                     className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
                   >
-                    Apply
+                    {t('bank.apply')}
                   </button>
                 </div>
               </form>
@@ -938,10 +959,10 @@ export function BankerTabView() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
                         <Dices size={15} />
-                        Dice Roll Marks
+                        {t('bank.diceRollMarks')}
                       </span>
                       <span className="font-num text-xs font-semibold text-amber-700 dark:text-amber-300">
-                        Bail: {formatMoney(jailBailFine, currency)}
+                        {t('bank.bailLabel', { amount: formatMoney(jailBailFine, currency) })}
                       </span>
                     </div>
 
@@ -966,7 +987,7 @@ export function BankerTabView() {
                             }`}
                           >
                             {marked ? <Check size={13} strokeWidth={3} /> : null}
-                            <span>Try {mark}</span>
+                            <span>{t('bank.tryMark', { mark })}</span>
                           </motion.button>
                         );
                       })}
@@ -981,7 +1002,7 @@ export function BankerTabView() {
                       className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                     >
                       <Unlock size={16} />
-                      Release from Jail (No Fine)
+                      {t('bank.releaseFromJailNoFine')}
                     </button>
                   </div>
                 ) : (
@@ -994,7 +1015,7 @@ export function BankerTabView() {
                     className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-sm font-semibold inline-flex items-center gap-2.5 transition-colors"
                   >
                     <Lock size={17} />
-                    Send to Jail
+                    {t('bank.sendToJail')}
                   </button>
                 )}
 
@@ -1013,17 +1034,17 @@ export function BankerTabView() {
                 >
                   <span className="inline-flex items-center gap-2.5">
                     <KeyRound size={17} className="text-amber-500" />
-                    Give Get Out of Jail Free Card
+                    {t('bank.grantJailFreeCard')}
                   </span>
                   {(managedPlayer.jailFreeCards ?? 0) > 0 && (
                     <span className="font-num text-xs font-bold text-amber-600 dark:text-amber-400">
-                      {managedPlayer.jailFreeCards} held
+                      {t('bank.heldCount', { count: managedPlayer.jailFreeCards ?? 0 })}
                     </span>
                   )}
                 </button>
 
                 <p className="px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                  Bankruptcy is strictly self-declared by the player when their maximum liquidatable wealth cannot cover active obligations.
+                  {t('bank.selfBankruptcyRule')}
                 </p>
 
                 {!managedPlayer.isBanker && managedPlayer.id !== room.ownerUid && (
@@ -1041,7 +1062,7 @@ export function BankerTabView() {
                     className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-sm font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-2.5 transition-colors"
                   >
                     <UserX size={17} />
-                    Remove Player
+                    {t('bank.kickPlayer')}
                   </button>
                 )}
               </div>

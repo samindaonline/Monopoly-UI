@@ -1,4 +1,5 @@
 import { MONOPOLY_GLOBAL_SPACES, resolveSpaceDeed } from '../config/monopolyBoardConfig';
+import { t } from '../i18n/core';
 import type {
   BankLoanRiskTier,
   BoardSpaceOverride,
@@ -206,13 +207,13 @@ export function calculatePlayerCreditProfile(params: {
 export function getRiskTierLabel(tier: BankLoanRiskTier): string {
   switch (tier) {
     case 'low':
-      return 'Low Risk';
+      return t('riskTier.low');
     case 'moderate':
-      return 'Moderate Risk';
+      return t('riskTier.moderate');
     case 'elevated':
-      return 'Elevated Risk';
+      return t('riskTier.elevated');
     case 'high':
-      return 'High Risk';
+      return t('riskTier.high');
   }
 }
 

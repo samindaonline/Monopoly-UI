@@ -1,3 +1,4 @@
+import { t } from '../i18n/core';
 import type { Player, RoomSettings, Transaction } from '../types/monopoly';
 import { formatMoney } from './format';
 
@@ -263,25 +264,25 @@ export function evaluateGdpNewsAlert(
 export function getGdpRegimeLabel(regime: GdpRegime): string {
   switch (regime) {
     case 'high':
-      return 'Higher GDP';
+      return t('gdp.regimeHigh');
     case 'low':
-      return 'Low GDP';
+      return t('gdp.regimeLow');
     case 'steady':
-      return 'Steady';
+      return t('gdp.regimeSteady');
     case 'awaiting':
-      return 'Awaiting 1st Round';
+      return t('gdp.regimeAwaiting');
   }
 }
 
 export function getGdpGrowthTrendLabel(trend: GdpGrowthTrend): string {
   switch (trend) {
     case 'accelerating':
-      return 'Expanding';
+      return t('gdp.trendAccelerating');
     case 'cooling':
-      return 'Cooling';
+      return t('gdp.trendCooling');
     case 'stable':
-      return 'Stable';
+      return t('gdp.trendStable');
     case 'awaiting':
-      return 'Awaiting Round';
+      return t('gdp.trendAwaiting');
   }
 }

@@ -10,6 +10,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { MONOPOLY_GLOBAL_SPACES, resolveSpaceDeed } from '../config/monopolyBoardConfig';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import { formatMoney } from '../utils/format';
 import { formatGrowthRate, getGdpRegimeLabel } from '../utils/gdpCalculator';
@@ -22,11 +23,11 @@ import {
 import { DeedCardModal } from './DeedCardModal';
 import { MONIVO_OWL_SRC } from './MonivoBrand';
 
-const BEAT_TABS: Array<{ id: NewspaperBeat; label: string }> = [
-  { id: 'all', label: 'Front Page' },
-  { id: 'real_estate', label: 'Real Estate' },
-  { id: 'transfers_treasury', label: 'Treasury & Transfers' },
-  { id: 'civic_jail', label: 'Jail & Civic' },
+const BEAT_TABS: Array<{ id: NewspaperBeat; labelKey: string }> = [
+  { id: 'all', labelKey: 'newspaper.sectionAll' },
+  { id: 'real_estate', labelKey: 'newspaper.sectionRealEstate' },
+  { id: 'transfers_treasury', labelKey: 'newspaper.sectionTreasury' },
+  { id: 'civic_jail', labelKey: 'newspaper.sectionCivic' },
 ];
 
 type RailTab = 'rankings' | 'cities' | 'brief';
@@ -86,6 +87,7 @@ function isBoundaryChar(ch: string | undefined): boolean {
 }
 
 export function NewspaperView() {
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const transactions = useAppSelector((s) => s.transactions.items);
   const loans = useAppSelector((s) => s.loans.items);
@@ -332,22 +334,22 @@ export function NewspaperView() {
   const pulse = edition.marketPulse;
 
   const renderRankingsSection = () => (
-    <section aria-label="Market wealth rankings">
+    <section aria-label={t('newspaper.rankingsAria')}>
       <div className="border-b-2 border-[#1C1917] dark:border-stone-300 pb-1.5 mb-2 flex items-baseline justify-between gap-2">
         <h3 className="font-editorial-display text-lg font-bold tracking-tight">
-          Market Wealth Rankings
+          {t('newspaper.rankingsTitle')}
         </h3>
         <span className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-          Total Wealth
+          {t('newspaper.totalWealth')}
         </span>
       </div>
       <p className="text-[10.5px] leading-snug text-[#57534E] dark:text-stone-400 mb-3 font-editorial-serif italic">
-        Total Wealth = Cash + Property Equity + Building Value − Active Debt
+        {t('newspaper.wealthFormula')}
       </p>
 
       {edition.wealthRankings.length === 0 ? (
         <p className="text-sm font-editorial-serif italic text-[#57534E] dark:text-stone-400">
-          No active players seated yet.
+          {t('newspaper.noActivePlayersYet')}
         </p>
       ) : (
         <div className="divide-y divide-[#D6CEBE] dark:divide-stone-800">
@@ -368,12 +370,12 @@ export function NewspaperView() {
                   </span>
                   {standing.isBanker && (
                     <span className="text-[11px] text-[#57534E] dark:text-stone-400 shrink-0">
-                      · Banker
+                      · {t('common.banker')}
                     </span>
                   )}
                   {standing.isBankrupt && (
                     <span className="text-[11px] font-semibold text-[#9A3412] dark:text-rose-400 shrink-0">
-                      · Bankrupt
+                      · {t('common.bankrupt')}
                     </span>
                   )}
                 </div>
@@ -390,7 +392,7 @@ export function NewspaperView() {
 
               <div className="mt-1 pl-6 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#57534E] dark:text-stone-400 font-mono tabular-nums">
                 <span>
-                  {standing.deedsCount} {standing.deedsCount === 1 ? 'deed' : 'deeds'}
+                  {standing.deedsCount} {standing.deedsCount === 1 ? t('newspaper.deedSingle') : t('newspaper.deedPlural')}
                 </span>
                 {(standing.housesCount > 0 || standing.hotelsCount > 0) && (
                   <>
@@ -403,20 +405,20 @@ export function NewspaperView() {
                 {standing.propertyEquity > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>Eq {formatMoney(standing.propertyEquity, edition.currency)}</span>
+                    <span>{t('newspaper.eqShort', { amount: formatMoney(standing.propertyEquity, edition.currency) })}</span>
                   </>
                 )}
                 {standing.buildingValue > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>Bldg {formatMoney(standing.buildingValue, edition.currency)}</span>
+                    <span>{t('newspaper.bldgShort', { amount: formatMoney(standing.buildingValue, edition.currency) })}</span>
                   </>
                 )}
                 {standing.activeDebt > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="text-[#9A3412] dark:text-amber-400">
-                      Debt {formatMoney(standing.activeDebt, edition.currency)}
+                      {t('newspaper.debtShort', { amount: formatMoney(standing.activeDebt, edition.currency) })}
                     </span>
                   </>
                 )}
@@ -424,7 +426,7 @@ export function NewspaperView() {
 
               {standing.monopolies.length > 0 && (
                 <p className="mt-0.5 pl-6 text-[11px] font-editorial-serif italic text-[#1E3A8A] dark:text-sky-400">
-                  Monopoly: {standing.monopolies.join(', ')}
+                  {t('newspaper.monopolyPrefix')} {standing.monopolies.join(', ')}
                 </p>
               )}
             </button>
@@ -435,39 +437,41 @@ export function NewspaperView() {
   );
 
   const renderTopCitiesSection = () => (
-    <section aria-label="Top developed cities and holdings">
+    <section aria-label={t('newspaper.topCitiesAria')}>
       <div className="border-b-2 border-[#1C1917] dark:border-stone-300 pb-1.5 mb-3 flex items-baseline justify-between gap-2">
         <h3 className="font-editorial-display text-lg font-bold tracking-tight">
-          Top Cities &amp; Deeds
+          {t('newspaper.topCitiesTitle')}
         </h3>
         <span className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-          Active Rent
+          {t('newspaper.activeRent')}
         </span>
       </div>
 
       {edition.topAssets.length === 0 ? (
         <p className="text-sm font-editorial-serif italic text-[#57534E] dark:text-stone-400">
-          All 28 title deeds remain in the Bank stack.
+          {t('newspaper.allDeedsInBank')}
         </p>
       ) : (
         <div className="divide-y divide-[#D6CEBE] dark:divide-stone-800">
           {edition.topAssets.map((asset) => {
             const buildingText =
               asset.ownershipStatus === 'mortgaged'
-                ? 'Mortgaged'
+                ? t('newspaper.mortgaged')
                 : asset.hasHotel
-                  ? 'Hotel'
+                  ? t('newspaper.hotel')
                   : asset.houses > 0
-                    ? `${asset.houses} ${asset.houses === 1 ? 'House' : 'Houses'}`
+                    ? asset.houses === 1
+                      ? t('economy.houseCount', { count: asset.houses })
+                      : t('economy.housesCount', { count: asset.houses })
                     : asset.ownsFullGroup
-                      ? 'Full Set 2x'
+                      ? t('newspaper.fullSet2x')
                       : asset.groupLabel.replace(' Group', '');
 
             const rentLabel =
               asset.ownershipStatus === 'mortgaged'
-                ? 'MORT'
+                ? t('newspaper.mortShort')
                 : asset.groupLabel === 'Utility'
-                  ? `${asset.activeRent}x Roll`
+                  ? t('newspaper.rollMult', { mult: asset.activeRent })
                   : formatMoney(asset.activeRent, edition.currency);
 
             return (
@@ -505,17 +509,14 @@ export function NewspaperView() {
 
   const renderExchangeBriefSection = () => (
     <section
-      aria-label="Exchange desk summary"
+      aria-label={t('newspaper.exchangeBriefAria')}
       className="bg-[#F7F4EE] dark:bg-[#1C1A17] border border-[#D6CEBE] dark:border-stone-800 p-4 space-y-2"
     >
       <h4 className="text-xs font-semibold uppercase tracking-widest text-[#57534E] dark:text-stone-400">
-        Exchange Desk Brief
+        {t('newspaper.exchangeBriefTitle')}
       </h4>
       <p className="font-editorial-serif text-xs sm:text-sm leading-relaxed text-[#44403C] dark:text-stone-300">
-        Click any underlined player or property name inside dispatches to inspect their
-        live profile or Title Deed. Exporting downloads a complete A4 edition covering
-        Front Page, Real Estate &amp; Auctions, Treasury &amp; Bankruptcy filings, and
-        Jail &amp; Civic dispatches.
+        {t('newspaper.exchangeBriefBody')}
       </p>
     </section>
   );
@@ -530,13 +531,13 @@ export function NewspaperView() {
       {/* Top Action & Edition Header Strip */}
       <div className="px-4 sm:px-7 lg:px-9 pt-4 pb-3 border-b border-[#D6CEBE] dark:border-stone-800 flex flex-wrap items-center justify-between gap-3 bg-[#F7F4EE] dark:bg-[#1C1A17]">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[#57534E] dark:text-stone-400">
-          <span>Room {edition.roomCode}</span>
+          <span>{t('newspaper.roomLabel', { code: edition.roomCode })}</span>
           <span aria-hidden="true">·</span>
           <span>{edition.roomName}</span>
           <span aria-hidden="true">·</span>
-          <span>Edition No. {edition.editionNumber}</span>
+          <span>{t('newspaper.editionNo', { num: edition.editionNumber })}</span>
           <span aria-hidden="true">·</span>
-          <span>Banker: {edition.bankerName}</span>
+          <span>{t('newspaper.bankerLabel', { name: edition.bankerName })}</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -547,7 +548,7 @@ export function NewspaperView() {
               className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 border border-[#D6CEBE] dark:border-stone-700 hover:bg-[#EBE6DF] dark:hover:bg-stone-800 text-xs font-semibold text-[#1C1917] dark:text-stone-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#9A3412] dark:bg-amber-400" />
-              <span>Mark {unreadCount} Read</span>
+              <span>{t('newspaper.markCountRead', { count: unreadCount })}</span>
             </button>
           )}
 
@@ -561,22 +562,22 @@ export function NewspaperView() {
             {pdfFeedback === 'exporting' ? (
               <>
                 <Loader2 size={15} className="animate-spin" />
-                <span>Preparing A4 PDF...</span>
+                <span>{t('newspaper.preparingPdf')}</span>
               </>
             ) : pdfFeedback === 'exported' ? (
               <>
                 <Check size={15} />
-                <span>Full Edition Downloaded</span>
+                <span>{t('newspaper.fullEditionDownloaded')}</span>
               </>
             ) : pdfFeedback === 'error' ? (
               <>
                 <AlertCircle size={15} />
-                <span>Export Failed · Retry</span>
+                <span>{t('newspaper.exportFailedRetry')}</span>
               </>
             ) : (
               <>
                 <Download size={15} />
-                <span>Export Full PDF</span>
+                <span>{t('newspaper.exportFullPdf')}</span>
               </>
             )}
           </motion.button>
@@ -589,7 +590,7 @@ export function NewspaperView() {
           <div className="inline-flex items-center justify-center gap-2.5 sm:gap-4 max-w-full">
             <img
               src={MONIVO_OWL_SRC}
-              alt="Monivo by Lazarus owl emblem"
+              alt="Monivo"
               className="w-10 h-10 sm:w-14 sm:h-14 lg:w-16 lg:h-16 object-contain shrink-0 select-none pointer-events-none grayscale contrast-125 dark:invert dark:brightness-95"
               decoding="async"
             />
@@ -598,7 +599,7 @@ export function NewspaperView() {
             </h2>
           </div>
           <p className="font-editorial-serif italic text-xs sm:text-sm text-[#57534E] dark:text-stone-400 mt-2.5">
-            Real Estate · Treasury &amp; Transfers · Jail &amp; Civic Dispatch
+            {t('newspaper.mastheadTagline')}
           </p>
         </div>
 
@@ -607,18 +608,18 @@ export function NewspaperView() {
           <span>{formatPublishedDate(edition.publishedAt)}</span>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono tabular-nums">
             <span>
-              Treasury:{' '}
+              {t('newspaper.treasuryLabel')}{' '}
               {edition.unlimitedBank
-                ? 'Unlimited'
+                ? t('newspaper.unlimited')
                 : formatMoney(edition.bankBalance, edition.currency)}
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Deeds: {pulse.ownedDeedsCount}/{pulse.totalDeedsCount}
+              {t('newspaper.deedsRatio', { owned: pulse.ownedDeedsCount, total: pulse.totalDeedsCount })}
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Bank Stock: {pulse.remainingHouses}H / {pulse.remainingHotels} HTL
+              {t('newspaper.bankStock', { houses: pulse.remainingHouses, hotels: pulse.remainingHotels })}
             </span>
           </div>
         </div>
@@ -626,12 +627,12 @@ export function NewspaperView() {
 
       {/* Market Pulse Strip */}
       <section
-        aria-label="Market summary figures"
+        aria-label={t('newspaper.marketPulse')}
         className="mx-4 sm:mx-7 lg:mx-9 border-b border-[#D6CEBE] dark:border-stone-800 pb-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4"
       >
         <div>
           <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-            Total Net Worth
+            {t('newspaper.totalNetWorth')}
           </p>
           <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-[#14532D] dark:text-emerald-400 mt-0.5">
             {formatMoney(pulse.totalMarketNetWorth, edition.currency)}
@@ -639,7 +640,7 @@ export function NewspaperView() {
         </div>
         <div>
           <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-            Average GDP
+            {t('newspaper.averageGdp')}
           </p>
           <p
             className={`font-mono tabular-nums text-sm sm:text-base font-bold mt-0.5 ${
@@ -661,7 +662,7 @@ export function NewspaperView() {
         </div>
         <div>
           <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-            Cash in Flow
+            {t('newspaper.cashInFlow')}
           </p>
           <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-[#1C1917] dark:text-[#F5F2EB] mt-0.5">
             {formatMoney(pulse.totalCashInFlow, edition.currency)}
@@ -669,7 +670,7 @@ export function NewspaperView() {
         </div>
         <div>
           <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-            Active Debt
+            {t('newspaper.activeDebt')}
           </p>
           <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-[#9A3412] dark:text-amber-400 mt-0.5">
             {formatMoney(pulse.totalActiveDebt, edition.currency)}
@@ -677,10 +678,10 @@ export function NewspaperView() {
         </div>
         <div>
           <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-            Mortgaged Deeds
+            {t('newspaper.mortgagedDeeds')}
           </p>
           <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-[#1C1917] dark:text-[#F5F2EB] mt-0.5">
-            {pulse.mortgagedDeedsCount} active
+            {t('newspaper.activeCount', { count: pulse.mortgagedDeedsCount })}
           </p>
         </div>
       </section>
@@ -693,7 +694,7 @@ export function NewspaperView() {
           aria-expanded={mobileRailOpen}
           className="w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-[#1C1917] dark:text-[#F5F2EB]"
         >
-          <span>Market Desk · Rankings, Top Deeds &amp; Brief</span>
+          <span>{t('newspaper.marketDeskToggle')}</span>
           <ChevronDown
             size={16}
             className={`transition-transform ${mobileRailOpen ? 'rotate-180' : ''}`}
@@ -711,9 +712,9 @@ export function NewspaperView() {
               <div className="px-3 pt-2.5 flex items-center gap-1 border-b border-[#D6CEBE] dark:border-stone-800">
                 {(
                   [
-                    { id: 'rankings', label: 'Rankings' },
-                    { id: 'cities', label: 'Top Deeds' },
-                    { id: 'brief', label: 'Brief' },
+                    { id: 'rankings', labelKey: 'newspaper.tabRankings' },
+                    { id: 'cities', labelKey: 'newspaper.tabTopDeeds' },
+                    { id: 'brief', labelKey: 'newspaper.tabBrief' },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -726,7 +727,7 @@ export function NewspaperView() {
                         : 'border-transparent text-[#57534E] dark:text-stone-400'
                     }`}
                   >
-                    {tab.label}
+                    {t(tab.labelKey)}
                   </button>
                 ))}
               </div>
@@ -745,7 +746,7 @@ export function NewspaperView() {
         <div
           className="inline-flex items-center gap-1 p-1 bg-[#EBE6DF] dark:bg-stone-900 rounded-md"
           role="tablist"
-          aria-label="Newspaper sections"
+          aria-label={t('newspaper.sectionsAria')}
         >
           {BEAT_TABS.map((tab) => {
             const active = activeBeat === tab.id;
@@ -762,7 +763,7 @@ export function NewspaperView() {
                     : 'text-[#57534E] dark:text-stone-400 hover:text-[#1C1917] dark:hover:text-stone-200'
                 }`}
               >
-                {tab.label}
+                {t(tab.labelKey)}
               </button>
             );
           })}
@@ -770,7 +771,7 @@ export function NewspaperView() {
 
         <span className="hidden sm:inline text-xs font-mono tabular-nums text-[#57534E] dark:text-stone-400 shrink-0">
           {visibleArticles.length}{' '}
-          {visibleArticles.length === 1 ? 'dispatch' : 'dispatches'}
+          {visibleArticles.length === 1 ? t('newspaper.dispatchSingle') : t('newspaper.dispatchPlural')}
         </span>
       </div>
 
@@ -794,25 +795,24 @@ export function NewspaperView() {
                     className="mx-auto text-[#78716C] dark:text-stone-500"
                   />
                   <h3 className="font-editorial-display text-xl font-bold">
-                    No Dispatches Filed in This Section Yet
+                    {t('newspaper.noDispatchesTitle')}
                   </h3>
                   <p className="font-editorial-serif text-sm text-[#57534E] dark:text-stone-400 max-w-md mx-auto">
-                    As players complete property trades, finish auctions, or hit major
-                    milestones, dispatches will appear here automatically.
+                    {t('newspaper.noDispatchesBody')}
                   </p>
                   <button
                     type="button"
                     onClick={() => setActiveBeat('all')}
                     className="min-h-[40px] px-4 py-2 text-xs font-semibold border border-[#1C1917] dark:border-stone-300 hover:bg-[#EBE6DF] dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
                   >
-                    Return to Front Page
+                    {t('newspaper.returnFrontPage')}
                   </button>
                 </div>
               ) : (
                 <>
                   {/* Tier 1: Lead Story */}
                   <section
-                    aria-label="Lead story"
+                    aria-label={t('newspaper.leadHeadline')}
                     className="pb-6 border-b border-[#1C1917] dark:border-stone-400 after:content-[''] after:block after:clear-both"
                   >
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold uppercase tracking-widest text-[#9A3412] dark:text-amber-400 mb-2">
@@ -823,7 +823,7 @@ export function NewspaperView() {
                       </span>
                       {isUnread(leadStory) && (
                         <span className="px-1.5 py-0.5 text-[10px] font-bold tracking-wider bg-[#9A3412] dark:bg-amber-500 text-[#FBF9F5] dark:text-[#1C1917]">
-                          NEW
+                          {t('newspaper.newBadge')}
                         </span>
                       )}
                     </div>
@@ -838,13 +838,13 @@ export function NewspaperView() {
 
                     <div className="mt-3 mb-4 text-xs text-[#57534E] dark:text-stone-400 flex flex-wrap items-center gap-x-2">
                       <span className="font-semibold text-[#1C1917] dark:text-stone-200">
-                        By {leadStory.byline}
+                        {t('newspaper.byLabel', { name: leadStory.byline })}
                       </span>
                       {leadStory.amount ? (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums">
-                            Value {formatMoney(leadStory.amount, edition.currency)}
+                            {t('newspaper.valueLabel', { amount: formatMoney(leadStory.amount, edition.currency) })}
                           </span>
                         </>
                       ) : null}
@@ -895,7 +895,7 @@ export function NewspaperView() {
                                   </span>
                                   {isUnread(story) && (
                                     <span className="px-1 py-0.5 text-[9px] font-bold tracking-wider bg-[#9A3412] dark:bg-amber-500 text-[#FBF9F5] dark:text-[#1C1917]">
-                                      NEW
+                                      {t('newspaper.newBadge')}
                                     </span>
                                   )}
                                 </div>
@@ -935,10 +935,10 @@ export function NewspaperView() {
                     <section aria-label="Business wire briefs" className="space-y-4">
                       <div className="flex items-baseline justify-between border-b border-[#1C1917] dark:border-stone-400 pb-1.5">
                         <h3 className="font-editorial-display text-lg font-bold tracking-tight">
-                          Business Wire &amp; Table Dispatches
+                          {t('newspaper.wireTitle')}
                         </h3>
                         <span className="text-xs font-mono tabular-nums text-[#57534E] dark:text-stone-400">
-                          Latest {wireBriefs.length}
+                          {t('newspaper.latestCount', { count: wireBriefs.length })}
                         </span>
                       </div>
 
@@ -952,7 +952,7 @@ export function NewspaperView() {
                                 </span>
                                 {isUnread(brief) && (
                                   <span className="px-1 py-0.5 text-[9px] font-bold tracking-wider bg-[#9A3412] dark:bg-amber-500 text-[#FBF9F5] dark:text-[#1C1917]">
-                                    NEW
+                                    {t('newspaper.newBadge')}
                                   </span>
                                 )}
                               </span>
@@ -996,10 +996,10 @@ export function NewspaperView() {
       <footer className="px-4 sm:px-7 lg:px-9 py-3 border-t border-[#D6CEBE] dark:border-stone-800 bg-[#F7F4EE] dark:bg-[#1C1A17] flex flex-wrap items-center justify-between gap-2 text-xs text-[#57534E] dark:text-stone-400">
         <span>
           {edition.newspaperName} · Monivo{' '}
-          <span className="font-semibold text-[#009E60]">by Lazarus</span>
+          <span className="font-semibold text-[#009E60]">{t('common.byLazarus')}</span>
         </span>
         <span className="font-mono tabular-nums">
-          Room {edition.roomCode} · Edition #{edition.editionNumber}
+          {t('newspaper.roomLabel', { code: edition.roomCode })} · {t('newspaper.editionHash', { num: edition.editionNumber })}
         </span>
       </footer>
 
@@ -1051,10 +1051,10 @@ export function NewspaperView() {
                       {selectedPlayerStanding.playerName}
                     </h4>
                     <p className="text-xs text-[#57534E] dark:text-stone-400">
-                      Rank #{selectedPlayerStanding.rank}
-                      {selectedPlayerStanding.isBanker ? ' · Banker' : ''}
-                      {selectedPlayerStanding.isBankrupt ? ' · Bankrupt' : ''}
-                      {selectedPlayerRaw?.inJail ? ' · In Jail' : ''}
+                      {t('newspaper.rankNumber', { rank: selectedPlayerStanding.rank })}
+                      {selectedPlayerStanding.isBanker ? ` · ${t('common.banker')}` : ''}
+                      {selectedPlayerStanding.isBankrupt ? ` · ${t('common.bankrupt')}` : ''}
+                      {selectedPlayerRaw?.inJail ? ` · ${t('common.inJail')}` : ''}
                     </p>
                   </div>
                 </div>
@@ -1062,7 +1062,7 @@ export function NewspaperView() {
                   type="button"
                   onClick={() => setSelectedPlayerId(null)}
                   className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#57534E] dark:text-stone-400 hover:text-[#1C1917] dark:hover:text-white"
-                  aria-label="Close player summary"
+                  aria-label={t('newspaper.closePlayerSummary')}
                 >
                   <X size={18} />
                 </button>
@@ -1071,7 +1071,7 @@ export function NewspaperView() {
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div className="p-2.5 bg-[#F3EFE8] dark:bg-stone-900/70">
                   <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-                    Net Worth
+                    {t('common.netWorth')}
                   </p>
                   <p className="font-mono tabular-nums font-bold text-[#14532D] dark:text-emerald-400 mt-0.5">
                     {formatMoney(selectedPlayerStanding.netWorth, edition.currency)}
@@ -1079,7 +1079,7 @@ export function NewspaperView() {
                 </div>
                 <div className="p-2.5 bg-[#F3EFE8] dark:bg-stone-900/70">
                   <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-                    Cash
+                    {t('common.cash')}
                   </p>
                   <p className="font-mono tabular-nums font-bold text-[#1C1917] dark:text-[#F5F2EB] mt-0.5">
                     {formatMoney(selectedPlayerStanding.cash, edition.currency)}
@@ -1087,16 +1087,19 @@ export function NewspaperView() {
                 </div>
                 <div className="p-2.5 bg-[#F3EFE8] dark:bg-stone-900/70">
                   <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-                    Portfolio
+                    {t('newspaper.portfolioLabel')}
                   </p>
                   <p className="font-mono tabular-nums font-semibold text-[#1C1917] dark:text-[#F5F2EB] mt-0.5">
-                    {selectedPlayerStanding.deedsCount} deeds ·{' '}
-                    {selectedPlayerStanding.housesCount}H/{selectedPlayerStanding.hotelsCount}HTL
+                    {selectedPlayerStanding.deedsCount}{' '}
+                    {selectedPlayerStanding.deedsCount === 1
+                      ? t('newspaper.deedSingle')
+                      : t('newspaper.deedPlural')}{' '}
+                    · {selectedPlayerStanding.housesCount}H/{selectedPlayerStanding.hotelsCount}HTL
                   </p>
                 </div>
                 <div className="p-2.5 bg-[#F3EFE8] dark:bg-stone-900/70">
                   <p className="text-[11px] uppercase tracking-wider text-[#57534E] dark:text-stone-400">
-                    Active Debt
+                    {t('newspaper.activeDebt')}
                   </p>
                   <p
                     className={`font-mono tabular-nums font-bold mt-0.5 ${
@@ -1112,13 +1115,18 @@ export function NewspaperView() {
 
               {selectedPlayerStanding.monopolies.length > 0 && (
                 <p className="text-xs font-editorial-serif italic text-[#1E3A8A] dark:text-sky-400">
-                  Full Monopolies: {selectedPlayerStanding.monopolies.join(', ')}
+                  {t('newspaper.fullMonopolies', { list: selectedPlayerStanding.monopolies.join(', ') })}
                 </p>
               )}
               {selectedPlayerStanding.mortgagedCount > 0 && (
                 <p className="text-xs text-[#9A3412] dark:text-amber-400">
-                  {selectedPlayerStanding.mortgagedCount} mortgaged{' '}
-                  {selectedPlayerStanding.mortgagedCount === 1 ? 'property' : 'properties'}
+                  {t('newspaper.mortgagedPropsCount', {
+                    count: selectedPlayerStanding.mortgagedCount,
+                    unit:
+                      selectedPlayerStanding.mortgagedCount === 1
+                        ? t('newspaper.propertySingle')
+                        : t('newspaper.propertyPlural'),
+                  })}
                 </p>
               )}
             </motion.div>

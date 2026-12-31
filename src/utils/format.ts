@@ -1,3 +1,4 @@
+import { t } from '../i18n/core';
 import {
   DEFAULT_JAIL_BAIL_FINE,
   DEFAULT_MORTGAGE_DEFAULT_ROUNDS,
@@ -32,9 +33,9 @@ export function formatMortgageCountdown(
     typeof roundsRemaining === 'number' && Number.isFinite(roundsRemaining)
       ? Math.max(0, Math.min(mortgageDefaultRounds, Math.round(roundsRemaining)))
       : mortgageDefaultRounds;
-  if (effective <= 0) return 'Defaults next turn';
-  if (effective === 1) return 'Default in 1 round';
-  return `${effective} rounds left`;
+  if (effective <= 0) return t('format.defaultsNextTurn');
+  if (effective === 1) return t('format.defaultInOneRound');
+  return t('format.roundsLeft', { count: effective });
 }
 
 export function clampJailAttempts(value: unknown): number {

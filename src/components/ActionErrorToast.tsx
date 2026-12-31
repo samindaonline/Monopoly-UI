@@ -1,6 +1,7 @@
 import { AlertCircle, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setActionBannerError } from '../store/slices/uiSlice';
 
@@ -11,10 +12,10 @@ interface ActionErrorToastProps {
 
 const AUTO_DISMISS_MS = 6500;
 
-function deriveErrorHeading(message: string): string {
+function deriveErrorHeadingKey(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('permission') || lower.includes('authorized') || lower.includes('only the banker')) {
-    return 'Permission Needed';
+    return 'errors.permissionNeeded';
   }
   if (
     lower.includes('insufficient') ||
@@ -23,22 +24,23 @@ function deriveErrorHeading(message: string): string {
     lower.includes('balance') ||
     lower.includes('reserved for your leading bid')
   ) {
-    return 'Balance Check';
+    return 'errors.balanceCheck';
   }
   if (lower.includes('auction') || lower.includes('bid')) {
-    return 'Auction Notice';
+    return 'errors.auctionNotice';
   }
   if (lower.includes('turn') || lower.includes('dice') || lower.includes('jail')) {
-    return 'Game Rule';
+    return 'errors.gameRule';
   }
   if (lower.includes('network') || lower.includes('offline') || lower.includes('sync')) {
-    return 'Connection Issue';
+    return 'errors.connectionIssue';
   }
-  return 'Action Failed';
+  return 'errors.actionFailed';
 }
 
 export function ActionErrorToast({ message: propMessage, onDismiss }: ActionErrorToastProps) {
   const dispatch = useAppDispatch();
+  const { t } = useTranslation();
   const storeMessage = useAppSelector((s) => s.ui.actionBannerError);
   const message = propMessage !== undefined ? propMessage : storeMessage;
   const [paused, setPaused] = useState(false);
@@ -63,7 +65,7 @@ export function ActionErrorToast({ message: propMessage, onDismiss }: ActionErro
     return () => window.clearTimeout(timer);
   }, [message, paused, onDismiss, dispatch]);
 
-  const heading = message ? deriveErrorHeading(message) : '';
+  const heading = message ? t(deriveErrorHeadingKey(message)) : '';
 
   return (
     <div
@@ -105,7 +107,7 @@ export function ActionErrorToast({ message: propMessage, onDismiss }: ActionErro
               type="button"
               onClick={handleDismiss}
               className="min-w-[36px] min-h-[36px] -mr-1 -mt-1 rounded-xl inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 transition-colors"
-              aria-label="Dismiss error message"
+              aria-label={t('errors.dismiss')}
             >
               <X size={16} />
             </button>

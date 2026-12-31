@@ -3,10 +3,12 @@ import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ActionErrorToast } from './components/ActionErrorToast';
 import { AppShell } from './components/AppShell';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { LobbyView } from './components/LobbyView';
 import { MonivoLogoMark, MonivoWordmark } from './components/MonivoBrand';
 import { MonivoLoadingScreen } from './components/MonivoLoadingScreen';
 import { MoneyTabView } from './components/MoneyTabView';
+import { useTranslation } from './i18n';
 import {
   NotificationSidebar,
   NotificationToastStack,
@@ -58,11 +60,13 @@ import {
 
 export default function App() {
   const dispatch = useAppDispatch();
+  const { t } = useTranslation();
   const roomCode = useAppSelector((s) => s.room.code);
   const ownerUid = useAppSelector((s) => s.room.ownerUid);
   const newspaperName = useAppSelector((s) => s.room.settings?.newspaperName);
   const boardEnabled = useAppSelector((s) => s.room.boardEnabled);
   const diceEnabled = useAppSelector((s) => s.room.diceEnabled);
+  const agreementsEnabled = useAppSelector((s) => s.room.agreementsEnabled);
   const loansEnabled = useAppSelector((s) => s.room.loansEnabled);
   const players = useAppSelector((s) => s.room.players);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
@@ -126,10 +130,22 @@ export default function App() {
     if (playersCount > 0 && (!diceEnabled || boardEnabled) && activeView === 'dice') {
       dispatch(setActiveView('workspace'));
     }
+    if (playersCount > 0 && !agreementsEnabled && activeView === 'agreements') {
+      dispatch(setActiveView('workspace'));
+    }
     if (playersCount > 0 && !loansEnabled && activeView === 'loans') {
       dispatch(setActiveView('workspace'));
     }
-  }, [activeView, boardEnabled, diceEnabled, dispatch, isBanker, loansEnabled, playersCount]);
+  }, [
+    activeView,
+    agreementsEnabled,
+    boardEnabled,
+    diceEnabled,
+    dispatch,
+    isBanker,
+    loansEnabled,
+    playersCount,
+  ]);
 
   // Global sound feedback for balance changes across any screen
   useEffect(() => {
@@ -170,11 +186,9 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Unable to sign in with Google.';
+      const msg = error instanceof Error ? error.message : t('auth.signInError');
       if (msg.includes('auth/unauthorized-domain')) {
-        setAuthError(
-          `Domain "${window.location.hostname}" is not authorized yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
-        );
+        setAuthError(t('auth.unauthorizedDomain', { hostname: window.location.hostname }));
       } else if (!msg.includes('popup-closed-by-user')) {
         setAuthError(msg);
       }
@@ -188,7 +202,7 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <MonivoLoadingScreen
           variant="fullscreen"
-          statusText={restoring ? 'Connecting to your table...' : 'Connecting to Monivo...'}
+          statusText={restoring ? t('loading.connectingTable') : t('loading.connecting')}
         />
       </MotionConfig>
     );
@@ -204,9 +218,12 @@ export default function App() {
                 <MonivoLogoMark size="md" />
                 <MonivoWordmark size="md" />
               </div>
-              <span className="text-xs font-medium text-slate-400 dark:text-slate-500 whitespace-nowrap">
-                Monopoly Banking
-              </span>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="hidden sm:inline text-xs font-medium text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                  {t('common.monopolyBanking')}
+                </span>
+                <LanguageSwitcher compact />
+              </div>
             </div>
           </header>
 
@@ -221,14 +238,14 @@ export default function App() {
                 <MonivoLogoMark size="xl" className="mx-auto shadow-md" />
                 <div className="space-y-1">
                   <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
-                    Sign in to Play
+                    {t('auth.signInTitle')}
                   </h1>
                   <p className="text-xs font-display font-semibold text-slate-500 dark:text-slate-400">
                     Monivo <span className="text-[#009E60]">by Lazarus</span>
                   </p>
                 </div>
                 <p className="text-sm text-slate-500 dark:text-slate-400">
-                  Sync your Monopoly bank, loans, and player deals in real time across devices.
+                  {t('auth.signInSubtitle')}
                 </p>
               </div>
 
@@ -257,7 +274,7 @@ export default function App() {
                     d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l4 3.1c.9-2.9 3.6-5 6.7-5Z"
                   />
                 </svg>
-                {signingIn ? 'Signing in...' : 'Continue with Google'}
+                {signingIn ? t('auth.signingIn') : t('auth.continueWithGoogle')}
               </motion.button>
             </motion.div>
           </main>
@@ -280,7 +297,7 @@ export default function App() {
       case 'history':
         return <TransactionHistoryView />;
       case 'agreements':
-        return <AgreementsView />;
+        return agreementsEnabled ? <AgreementsView /> : <MoneyTabView />;
       case 'loans':
         return loansEnabled ? <LoansView /> : <MoneyTabView />;
       case 'economy':
@@ -298,23 +315,25 @@ export default function App() {
   const getViewLoadingText = () => {
     switch (activeView) {
       case 'board':
-        return 'Preparing the board...';
+        return t('loading.preparingBoard');
       case 'bank':
-        return 'Opening Bank desk...';
+        return t('loading.openingBank');
       case 'newspaper':
-        return `Preparing ${newspaperName?.trim() || 'The Mono Chronicle'}...`;
+        return t('loading.preparingPaper', { name: newspaperName?.trim() || 'The Mono Chronicle' });
       case 'loans':
-        return 'Loading credit desk...';
+        return t('loading.loadingCredit');
       case 'agreements':
-        return 'Loading player agreements...';
+        return t('loading.loadingAgreements');
       case 'economy':
-        return 'Calculating market pulse...';
+        return t('loading.calculatingPulse');
       case 'history':
-        return 'Loading ledger history...';
+        return t('loading.loadingLedger');
       case 'settings':
-        return 'Loading table settings...';
+        return t('loading.loadingSettings');
+      case 'rules':
+        return t('loading.loadingRules');
       default:
-        return 'Connecting to Monivo...';
+        return t('loading.connecting');
     }
   };
 
@@ -330,7 +349,7 @@ export default function App() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
             >
-              <MonivoLoadingScreen variant="fullscreen" statusText="Loading room..." />
+              <MonivoLoadingScreen variant="fullscreen" statusText={t('loading.loadingRoom')} />
             </motion.div>
           ) : (
             <motion.div

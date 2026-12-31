@@ -1,5 +1,6 @@
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { t } from '../i18n';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -33,7 +34,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   public render() {
     if (this.state.hasError) {
-      let friendly = 'Something went wrong while syncing with Firebase.';
+      let friendly = t('errors.firebaseSyncError');
       try {
         const parsed = JSON.parse(this.state.message) as { error?: string };
         if (parsed?.error) friendly = parsed.error;
@@ -48,7 +49,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <AlertTriangle size={24} />
             </span>
             <h1 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
-              Connection Interrupted
+              {t('errors.connectionInterrupted')}
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 break-words">{friendly}</p>
             <button
@@ -57,7 +58,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
             >
               <RotateCcw size={16} />
-              Try Again
+              {t('errors.tryAgain')}
             </button>
           </div>
         </div>

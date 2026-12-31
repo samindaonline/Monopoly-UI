@@ -38,6 +38,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
   setActionBannerError,
@@ -72,6 +73,7 @@ import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
 import { ResolveFundsModal } from './ResolveFundsModal';
 
 export function MonopolyBoardView() {
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
   const board = useAppSelector((s) => s.board.gameState);
@@ -667,9 +669,9 @@ export function MonopolyBoardView() {
     if (Number(currentPlayer?.balance ?? 0) < jailBailAmount) {
       setResolveFundsState({
         open: true,
-        title: 'Insufficient Funds for Bail',
-        subtitle: 'Raise enough cash to pay your Jail bail fine.',
-        recipientLabel: 'Bank',
+        title: t('board.insufficientBailTitle'),
+        subtitle: t('board.insufficientBailSub'),
+        recipientLabel: t('common.bank'),
         amountOwed: jailBailAmount,
         kind: 'bail',
       });
@@ -695,15 +697,17 @@ export function MonopolyBoardView() {
         open: true,
         title:
           myPendingLanding.type === 'tax'
-            ? 'Insufficient Funds for Tax'
-            : 'Insufficient Funds for Rent',
+            ? t('board.insufficientTaxTitle')
+            : t('board.insufficientRentTitle'),
         subtitle: `${myPendingLanding.propertyName}${
-          myPendingLanding.ownerName ? ` · Owned by ${myPendingLanding.ownerName}` : ''
+          myPendingLanding.ownerName
+            ? t('board.ownedBySuffix', { name: myPendingLanding.ownerName })
+            : ''
         }`,
         recipientLabel:
           myPendingLanding.type === 'tax'
-            ? 'Bank'
-            : myPendingLanding.ownerName || 'Owner',
+            ? t('common.bank')
+            : myPendingLanding.ownerName || t('playerDeeds.ownerFallback'),
         amountOwed: myPendingLanding.amount,
         kind: 'landing',
       });
@@ -721,13 +725,13 @@ export function MonopolyBoardView() {
           open: true,
           title:
             myPendingLanding.type === 'tax'
-              ? 'Insufficient Funds for Tax'
-              : 'Insufficient Funds for Rent',
+              ? t('board.insufficientTaxTitle')
+              : t('board.insufficientRentTitle'),
           subtitle: myPendingLanding.propertyName,
           recipientLabel:
             myPendingLanding.type === 'tax'
-              ? 'Bank'
-              : myPendingLanding.ownerName || 'Owner',
+              ? t('common.bank')
+              : myPendingLanding.ownerName || t('playerDeeds.ownerFallback'),
           amountOwed: res.amountOwed,
           kind: 'landing',
         });
@@ -753,16 +757,19 @@ export function MonopolyBoardView() {
   const handleDrawCard = async (deck: CardDeckType, spaceIndex?: number) => {
     if (!isMyTurn || turnPhase !== 'awaiting_card') {
       dispatch(
-        setActionBannerError(
-          'Cards are drawn automatically when the active player lands on Chance or Community Chest.'
-        )
+        setActionBannerError(t('board.autoCardDrawErr'))
       );
       return;
     }
     if (awaitingCardDeck && awaitingCardDeck !== deck) {
       dispatch(
         setActionBannerError(
-          `Draw from the ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} deck.`
+          t('board.drawFromDeckErr', {
+            deck:
+              awaitingCardDeck === 'chance'
+                ? t('board.chanceTile')
+                : t('board.chestTile'),
+          })
         )
       );
       return;
@@ -838,34 +845,34 @@ export function MonopolyBoardView() {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs">
               <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                {isMyTurn ? 'Your Turn' : 'Active Turn'}
+                {isMyTurn ? t('board.yourTurn') : t('board.activeTurn')}
               </span>
               {board && (
                 <>
                   <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
                   <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    Turn {board.turnSeq}
+                    {t('board.turnSeq', { seq: board.turnSeq })}
                   </span>
                 </>
               )}
             </div>
             <p className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate">
-              {activeTurnPlayer ? activeTurnPlayer.name : 'Initializing board...'}
-              {activeTurnPlayer?.inJail ? ' · In Jail' : ''}
+              {activeTurnPlayer ? activeTurnPlayer.name : t('board.initializingBoard')}
+              {activeTurnPlayer?.inJail ? ` · ${t('common.inJail')}` : ''}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 min-h-[38px] text-xs">
-            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title="Remaining Houses in Bank">
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title={t('board.remainingHousesTitle')}>
               <Home size={13} className="text-emerald-600 dark:text-emerald-400" />
               <span className="font-num font-bold">
                 {bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES}
               </span>
             </span>
             <span className="text-slate-300 dark:text-slate-600">·</span>
-            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title="Remaining Hotels in Bank">
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title={t('board.remainingHotelsTitle')}>
               <Building2 size={13} className="text-rose-600 dark:text-rose-400" />
               <span className="font-num font-bold">
                 {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS}
@@ -973,9 +980,12 @@ export function MonopolyBoardView() {
                         }}
                         title={`${space.index}. ${spaceName}${
                           deed && deed.ownershipStatus !== 'unowned'
-                            ? ` · Owned by ${deed.ownerName || 'Player'}${isMortgaged ? ' (Mortgaged)' : ''}`
+                            ? t('board.tileTitleOwned', {
+                                name: deed.ownerName || t('common.player'),
+                                mortgaged: isMortgaged ? ` (${t('common.mortgaged')})` : '',
+                              })
                             : ''
-                        }${isPledged ? ' · Loan Collateral' : ''}`}
+                        }${isPledged ? ` · ${t('board.loanCollateral')}` : ''}`}
                         className={`relative z-[1] flex flex-col justify-between overflow-hidden text-left select-none transition-colors duration-150 focus:outline-none focus:z-20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
                           isActiveSpot
                             ? 'bg-emerald-50/90 dark:bg-emerald-950/50 ring-2 ring-inset ring-emerald-500 dark:ring-emerald-400 z-10'
@@ -1025,7 +1035,7 @@ export function MonopolyBoardView() {
                               deed.hasHotel && (
                                 <MiniHotel
                                   size={pos.side === 'left' || pos.side === 'right' ? 13 : 16}
-                                  title="Hotel"
+                                  title={t('playerDeeds.hotel')}
                                 />
                               )}
                             {isCityProperty &&
@@ -1037,7 +1047,7 @@ export function MonopolyBoardView() {
                                 <MiniHouse
                                   key={idx}
                                   size={pos.side === 'left' || pos.side === 'right' ? 10 : 12}
-                                  title={`${deed.houses} ${deed.houses === 1 ? 'House' : 'Houses'}`}
+                                  title={`${deed.houses} ${deed.houses === 1 ? t('playerDeeds.houseSingle') : t('playerDeeds.housePlural')}`}
                                 />
                               ))}
                           </div>
@@ -1050,7 +1060,7 @@ export function MonopolyBoardView() {
                             className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-slate-100/45 dark:bg-slate-950/50"
                           >
                             <span className="px-1.5 py-[2px] rounded-[4px] border border-rose-300/90 dark:border-rose-700/80 bg-white/95 dark:bg-slate-900/95 text-[6px] sm:text-[6.5px] font-bold tracking-wide text-rose-700 dark:text-rose-400 shadow-2xs leading-none">
-                              Mortgaged
+                              {t('common.mortgaged')}
                             </span>
                           </span>
                         )}
@@ -1101,13 +1111,13 @@ export function MonopolyBoardView() {
                                     size={7}
                                     strokeWidth={2}
                                     className="text-amber-600 dark:text-amber-400 shrink-0"
-                                    aria-label="Loan collateral"
+                                    aria-label={t('board.loanCollateral')}
                                   />
                                 )}
                                 <span className="font-mono text-[6.5px] sm:text-[7.5px] font-medium tabular-nums text-slate-600 dark:text-slate-400 truncate">
                                   {deed.purchasePrice > 0
                                     ? formatMoney(deed.purchasePrice, currency)
-                                    : 'Deed'}
+                                    : t('board.tileDeedFallback')}
                                 </span>
                               </div>
                             ) : space.type === 'tax' ? (
@@ -1143,7 +1153,7 @@ export function MonopolyBoardView() {
                                   key={p.id}
                                   layout
                                   transition={{ type: 'spring', stiffness: 460, damping: 28 }}
-                                  title={`${p.name}${isTurnOwner ? ' (Active Turn)' : ''}`}
+                                  title={`${p.name}${isTurnOwner ? t('board.activeTurnParen') : ''}`}
                                   className="rounded-full"
                                 >
                                   <BoardTokenIcon
@@ -1207,7 +1217,7 @@ export function MonopolyBoardView() {
                         {room.settings?.name?.trim() || customEdition}
                       </span>
                       <span className="font-mono text-[10px] tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                        40 Spaces · Turn {board?.turnSeq ?? 1}
+                        {t('board.spacesTurnMeta', { seq: board?.turnSeq ?? 1 })}
                       </span>
                     </div>
 
@@ -1244,34 +1254,46 @@ export function MonopolyBoardView() {
                           rolledByName={board?.lastRoll?.rolledByName}
                           helperText={
                             currentPlayer?.isBankrupt
-                              ? 'Your account is bankrupt and cannot roll'
+                              ? t('board.helperBankrupt')
                               : activePendingCard
                                 ? activePendingCard.drawnById === currentPlayer?.id
-                                  ? 'Pending action card — apply it to continue'
-                                  : `Waiting for ${activePendingCard.drawnByName} to apply card`
+                                  ? t('board.helperPendingCardSelf')
+                                  : t('board.helperPendingCardOther', { name: activePendingCard.drawnByName })
                                 : myPendingLanding
                                   ? myPendingLanding.type === 'tax'
-                                    ? `Pay ${formatMoney(myPendingLanding.amount, currency)} tax to Bank`
-                                    : `Pay ${formatMoney(myPendingLanding.amount, currency)} rent to ${myPendingLanding.ownerName || 'owner'}`
+                                    ? t('board.helperPayTax', { amount: formatMoney(myPendingLanding.amount, currency) })
+                                    : t('board.helperPayRent', {
+                                        amount: formatMoney(myPendingLanding.amount, currency),
+                                        owner: myPendingLanding.ownerName || t('playerDeeds.ownerFallback'),
+                                      })
                                   : turnPhase === 'auction_active' && activeAuction
-                                    ? `Live auction: ${activeAuction.propertyName} (${auctionSecondsLeft}s)`
+                                    ? t('board.helperLiveAuction', { name: activeAuction.propertyName, sec: auctionSecondsLeft })
                                     : turnPhase === 'awaiting_purchase_decision'
                                       ? isMyTurn
-                                        ? `Buy ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'property'} or start auction`
-                                        : `${activeTurnPlayer?.name || 'Active player'} is deciding to buy or auction`
+                                        ? t('board.helperBuyOrAuctionSelf', {
+                                            name: landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : t('board.propSingle'),
+                                          })
+                                        : t('board.helperBuyOrAuctionOther', {
+                                            name: activeTurnPlayer?.name || t('common.player'),
+                                          })
                                       : !isMyTurn
-                                        ? `Waiting for ${activeTurnPlayer?.name || 'active player'}`
+                                        ? t('board.waitingFor', { name: activeTurnPlayer?.name || t('common.player') })
                                         : currentPlayer?.inJail && turnPhase === 'awaiting_roll'
-                                          ? 'In Jail — roll doubles, pay bail, or use an escape card'
+                                          ? t('board.helperInJail')
                                           : turnPhase === 'awaiting_card'
-                                            ? `Draw a ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'} card`
+                                            ? t('board.helperDrawCard', {
+                                                deck:
+                                                  awaitingCardDeck === 'chance'
+                                                    ? t('board.chanceTile')
+                                                    : t('board.chestTile'),
+                                              })
                                             : turnPhase === 'ready_to_end'
-                                              ? 'Move complete — click End Turn when ready'
+                                              ? t('board.helperMoveComplete')
                                               : hasDoublesBonus
                                                 ? consecutiveDoubles === 2
-                                                  ? 'Doubles ×2! Roll again (3rd sends to Jail)'
-                                                  : 'Doubles! Roll again'
-                                                : 'Your turn — roll both dice to move'
+                                                  ? t('board.helperDoubles2')
+                                                  : t('board.doublesRollAgain')
+                                                : t('board.helperRollMove')
                           }
                         />
 
@@ -1285,7 +1307,7 @@ export function MonopolyBoardView() {
                                 className="w-full min-h-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-display font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                               >
                                 <KeyRound size={14} />
-                                Use Jail Card
+                                {t('board.useJailCard')}
                               </button>
                             )}
                             <button
@@ -1295,8 +1317,8 @@ export function MonopolyBoardView() {
                               className="w-full min-h-[38px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/80 disabled:opacity-45 text-amber-900 dark:text-amber-200 font-num font-bold text-xs transition-colors"
                             >
                               {Number(currentPlayer.balance ?? 0) < jailBailAmount
-                                ? `Raise Funds for Bail (${formatMoney(jailBailAmount, currency)})`
-                                : `Bail ${formatMoney(jailBailAmount, currency)}`}
+                                ? t('board.raiseFundsBail', { amount: formatMoney(jailBailAmount, currency) })
+                                : t('board.bailShort', { amount: formatMoney(jailBailAmount, currency) })}
                             </button>
                           </div>
                         )}
@@ -1312,7 +1334,7 @@ export function MonopolyBoardView() {
                             }`}
                           >
                             <Sparkles size={14} />
-                            View Pending Action Card
+                            {t('board.viewPendingCard')}
                           </button>
                         )}
 
@@ -1324,8 +1346,8 @@ export function MonopolyBoardView() {
                           >
                             <ReceiptText size={14} />
                             {myPendingLanding.type === 'tax'
-                              ? `Pay Tax (${formatMoney(myPendingLanding.amount, currency)})`
-                              : `Pay Rent (${formatMoney(myPendingLanding.amount, currency)})`}
+                              ? t('board.payTaxAmount', { amount: formatMoney(myPendingLanding.amount, currency) })
+                              : t('board.payRentAmount', { amount: formatMoney(myPendingLanding.amount, currency) })}
                           </button>
                         )}
 
@@ -1341,8 +1363,13 @@ export function MonopolyBoardView() {
                             }`}
                           >
                             {drawingCard
-                              ? 'Drawing...'
-                              : `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`}
+                              ? t('board.drawing')
+                              : t('board.drawDeckBtn', {
+                                  deck:
+                                    awaitingCardDeck === 'chance'
+                                      ? t('board.chanceTile')
+                                      : t('board.chestTile'),
+                                })}
                           </button>
                         )}
 
@@ -1353,7 +1380,7 @@ export function MonopolyBoardView() {
                             className="w-full max-w-[230px] min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-1.5 transition-colors"
                           >
                             <Gavel size={14} />
-                            Buy or Auction
+                            {t('board.buyOrAuction')}
                           </button>
                         )}
 
@@ -1364,7 +1391,7 @@ export function MonopolyBoardView() {
                             className="w-full max-w-[230px] min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs tracking-wide inline-flex items-center justify-center gap-1.5 font-num tabular-nums transition-colors"
                           >
                             <Gavel size={14} />
-                            Live Auction · {auctionSecondsLeft}s
+                            {t('board.liveAuctionSec', { sec: auctionSecondsLeft })}
                           </button>
                         )}
 
@@ -1375,7 +1402,7 @@ export function MonopolyBoardView() {
                             onClick={() => void handleEndTurn(false)}
                             className="w-full max-w-[230px] min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-display font-bold text-xs tracking-wide transition-colors"
                           >
-                            {endingTurn ? 'Ending Turn...' : 'End Turn'}
+                            {endingTurn ? t('board.endingTurn') : t('board.endTurn')}
                           </button>
                         )}
                       </div>
@@ -1398,7 +1425,7 @@ export function MonopolyBoardView() {
                         />
                       </div>
                       <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 text-center leading-snug">
-                        Tap any tile for details · Double-tap or pinch to zoom
+                        {t('board.tapTileHint')}
                       </p>
                     </div>
                   </div>
@@ -1412,21 +1439,21 @@ export function MonopolyBoardView() {
             <div className="absolute bottom-2 inset-x-2 sm:bottom-2.5 sm:inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
               <p className="hidden sm:block text-[11px] font-medium text-slate-600 dark:text-slate-400 truncate pl-1 transition-opacity duration-150">
                 {zoom > 1.02
-                  ? 'Drag or pinch to pan · Click % or Reset to fit'
-                  : 'Double-tap or pinch board to zoom'}
+                  ? t('board.zoomPanHint')
+                  : t('board.zoomDefaultHint')}
               </p>
 
               <div
                 role="toolbar"
-                aria-label="Board zoom controls"
+                aria-label={t('board.zoomToolbarAria')}
                 className="ml-auto pointer-events-auto select-none inline-flex items-center gap-0.5 rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/88 dark:bg-slate-900/88 backdrop-blur-md p-1 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.22)] dark:shadow-[0_8px_24px_-6px_rgba(0,0,0,0.65)]"
               >
                 <button
                   type="button"
                   onClick={handleZoomOut}
                   disabled={zoom <= MIN_ZOOM}
-                  aria-label="Zoom out board"
-                  title={zoom <= MIN_ZOOM ? 'Minimum zoom reached' : 'Zoom out'}
+                  aria-label={t('board.zoomOut')}
+                  title={zoom <= MIN_ZOOM ? t('board.zoomMinTitle') : t('board.zoomOut')}
                   className="w-10 h-10 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150"
                 >
                   <ZoomOut size={16} />
@@ -1438,10 +1465,10 @@ export function MonopolyBoardView() {
                   disabled={isDefaultZoom}
                   aria-label={
                     isDefaultZoom
-                      ? `Current zoom ${zoomPercent}%`
-                      : `Reset zoom from ${zoomPercent}% to 100%`
+                      ? t('board.zoomResetAriaCur', { pct: zoomPercent })
+                      : t('board.zoomResetAriaFrom', { pct: zoomPercent })
                   }
-                  title={isDefaultZoom ? 'Board is fitted to screen (100%)' : 'Click to reset zoom to 100%'}
+                  title={isDefaultZoom ? t('board.zoomFittedTitle') : t('board.zoomResetTitle')}
                   className={`min-w-[54px] h-10 sm:h-9 px-2 inline-flex items-center justify-center rounded-full text-xs font-num tabular-nums font-bold transition-[background-color,color,opacity,transform] duration-150 active:scale-95 disabled:active:scale-100 ${
                     isDefaultZoom
                       ? 'text-slate-600 dark:text-slate-300 cursor-default'
@@ -1455,8 +1482,8 @@ export function MonopolyBoardView() {
                   type="button"
                   onClick={handleZoomIn}
                   disabled={zoom >= MAX_ZOOM}
-                  aria-label="Zoom in board"
-                  title={zoom >= MAX_ZOOM ? 'Maximum zoom reached' : 'Zoom in'}
+                  aria-label={t('board.zoomIn')}
+                  title={zoom >= MAX_ZOOM ? t('board.zoomMaxTitle') : t('board.zoomIn')}
                   className="w-10 h-10 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150"
                 >
                   <ZoomIn size={16} />
@@ -1471,8 +1498,8 @@ export function MonopolyBoardView() {
                   type="button"
                   onClick={handleZoomReset}
                   disabled={isDefaultZoom}
-                  aria-label="Reset zoom to 100%"
-                  title={isDefaultZoom ? 'Already at 100%' : 'Reset zoom to 100%'}
+                  aria-label={t('board.zoomResetAria100')}
+                  title={isDefaultZoom ? t('board.zoomAlready100') : t('board.zoomResetAria100')}
                   className="w-10 h-10 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 active:scale-95 disabled:text-slate-400 dark:disabled:text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150"
                 >
                   <RotateCcw size={15} />
@@ -1507,12 +1534,12 @@ export function MonopolyBoardView() {
                     <Dices size={15} className="shrink-0" />
                     <span className="truncate">
                       {rolling
-                        ? 'Rolling...'
+                        ? t('board.rolling')
                         : currentPlayer?.inJail
-                          ? 'Roll Doubles'
+                          ? t('board.rollForDoubles')
                           : hasDoublesBonus
-                            ? 'Roll Again'
-                            : 'Roll Dice'}
+                            ? t('board.rollAgain')
+                            : t('board.rollDice')}
                     </span>
                   </button>
                 ),
@@ -1531,7 +1558,7 @@ export function MonopolyBoardView() {
                   >
                     <ReceiptText size={14} className="shrink-0" />
                     <span className="truncate">
-                      {myPendingLanding.type === 'tax' ? 'Pay Tax' : 'Pay Rent'}
+                      {myPendingLanding.type === 'tax' ? t('board.payTax') : t('board.payRent')}
                     </span>
                   </button>
                 ),
@@ -1554,7 +1581,7 @@ export function MonopolyBoardView() {
                     }`}
                   >
                     <Sparkles size={14} className="shrink-0" />
-                    <span className="truncate">{drawingCard ? 'Drawing...' : 'Draw Card'}</span>
+                    <span className="truncate">{drawingCard ? t('board.drawing') : t('board.drawCard')}</span>
                   </button>
                 ),
               });
@@ -1575,7 +1602,7 @@ export function MonopolyBoardView() {
                     }`}
                   >
                     <Sparkles size={14} className="shrink-0" />
-                    <span className="truncate">View Card</span>
+                    <span className="truncate">{t('board.viewCard')}</span>
                   </button>
                 ),
               });
@@ -1592,7 +1619,7 @@ export function MonopolyBoardView() {
                     className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors"
                   >
                     <Gavel size={14} className="shrink-0" />
-                    <span className="truncate">Decide</span>
+                    <span className="truncate">{t('board.decide')}</span>
                   </button>
                 ),
               });
@@ -1609,7 +1636,7 @@ export function MonopolyBoardView() {
                     className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs leading-tight font-num tabular-nums inline-flex items-center justify-center gap-1.5 text-center transition-colors"
                   >
                     <Gavel size={14} className="shrink-0" />
-                    <span className="truncate">Auction · {auctionSecondsLeft}s</span>
+                    <span className="truncate">{t('board.auctionShortSec', { sec: auctionSecondsLeft })}</span>
                   </button>
                 ),
               });
@@ -1626,7 +1653,7 @@ export function MonopolyBoardView() {
                     onClick={() => void handleEndTurn(false)}
                     className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50 text-white dark:text-slate-950 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors"
                   >
-                    <span className="truncate">{endingTurn ? 'Ending...' : 'End Turn'}</span>
+                    <span className="truncate">{endingTurn ? t('board.ending') : t('board.endTurn')}</span>
                   </button>
                 ),
               });
@@ -1647,22 +1674,27 @@ export function MonopolyBoardView() {
                     }`}
                   >
                     {activeAuction
-                      ? `Auction: ${activeAuction.propertyName} · ${auctionSecondsLeft}s`
+                      ? t('board.mobileAuctionStatus', { name: activeAuction.propertyName, sec: auctionSecondsLeft })
                       : isMyTurn
                         ? turnPhase === 'awaiting_purchase_decision'
-                          ? `Decide: ${landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : 'Property'}`
+                          ? t('board.mobileDecideStatus', { name: landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : t('board.propSingle') })
                           : turnPhase === 'awaiting_card'
-                            ? `Draw ${awaitingCardDeck === 'chance' ? 'Chance' : 'Community Chest'}`
+                            ? t('board.drawDeckBtn', {
+                                deck:
+                                  awaitingCardDeck === 'chance'
+                                    ? t('board.chanceTile')
+                                    : t('board.chestTile'),
+                              })
                             : turnPhase === 'ready_to_end'
-                              ? 'Move complete'
+                              ? t('board.mobileMoveComplete')
                               : currentPlayer?.inJail
-                                ? 'In Jail · Roll or bail'
+                                ? t('board.mobileInJail')
                                 : hasDoublesBonus
                                   ? consecutiveDoubles === 2
-                                    ? 'Doubles ×2! Next jails'
-                                    : 'Doubles! Roll again'
-                                  : 'Your turn to roll'
-                        : `Waiting · ${activeTurnPlayer?.name || 'Player'}`}
+                                    ? t('board.mobileDoubles2')
+                                    : t('board.doublesRollAgain')
+                                  : t('board.mobileYourTurnRoll')
+                        : t('board.mobileWaiting', { name: activeTurnPlayer?.name || t('common.player') })}
                   </p>
                   {board?.lastRoll && (
                     <span className="shrink-0 max-w-full font-num tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100">
@@ -1702,9 +1734,9 @@ export function MonopolyBoardView() {
           <div className="md:hidden w-full max-w-full box-border overflow-hidden grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
             {(
               [
-                { id: 'controls', label: 'Controls' },
-                { id: 'players', label: `Players (${orderedPlayers.length})` },
-                { id: 'activity', label: 'Activity' },
+                { id: 'controls', label: t('board.tabControls') },
+                { id: 'players', label: t('board.tabPlayersCount', { count: orderedPlayers.length }) },
+                { id: 'activity', label: t('board.tabActivity') },
               ] as const
             ).map((tab) => {
               const active = mobilePanelTab === tab.id;
@@ -1733,7 +1765,7 @@ export function MonopolyBoardView() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-                Turn & Controls
+                {t('board.turnControlsTitle')}
               </h2>
               <span
                 className={`max-w-full truncate px-2 py-0.5 rounded-md text-[11px] font-bold uppercase ${
@@ -1749,29 +1781,31 @@ export function MonopolyBoardView() {
             {hasDoublesBonus && (
               <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-800/70 px-3 py-2 text-xs font-bold text-amber-900 dark:text-amber-200">
                 {consecutiveDoubles === 2
-                  ? 'Doubles ×2! Roll again — a 3rd double sends you to Jail.'
-                  : 'Doubles! Roll again.'}
+                  ? t('board.doubles2Warn')
+                  : t('board.doublesRollAgain')}
               </div>
             )}
 
             {board?.lastRoll ? (
               <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 text-xs space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Latest Dice</span>
+                  <span className="text-slate-500 dark:text-slate-400">{t('board.latestDice')}</span>
                   <span className="font-num font-bold text-slate-900 dark:text-slate-100">
                     {board.lastRoll.die1} + {board.lastRoll.die2} = {board.lastRoll.total}
-                    {board.lastRoll.isDoubles && !board.lastRoll.sentToJail ? ' · Doubles' : ''}
+                    {board.lastRoll.isDoubles && !board.lastRoll.sentToJail ? t('board.doublesDot') : ''}
                   </span>
                 </div>
                 <p className="text-slate-700 dark:text-slate-300">
-                  <span className="font-semibold">{board.lastRoll.rolledByName}</span> landed on{' '}
-                  <span className="font-semibold">{board.lastRoll.landedSpaceName}</span>
-                  {board.lastRoll.passedGo ? ' · Passed GO' : ''}
+                  {t('board.landedOnSummary', {
+                    player: board.lastRoll.rolledByName,
+                    space: board.lastRoll.landedSpaceName,
+                  })}
+                  {board.lastRoll.passedGo ? t('board.passedGoDot') : ''}
                 </p>
               </div>
             ) : (
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                No dice rolled yet on this board.
+                {t('board.noDiceYet')}
               </p>
             )}
 
@@ -1787,7 +1821,7 @@ export function MonopolyBoardView() {
                   }`}
                 >
                   <Sparkles size={15} />
-                  View Pending Action Card
+                  {t('board.viewPendingCard')}
                 </button>
               )}
 
@@ -1799,8 +1833,8 @@ export function MonopolyBoardView() {
                 >
                   <ReceiptText size={15} />
                   {myPendingLanding.type === 'tax'
-                    ? `Pay Tax (${formatMoney(myPendingLanding.amount, currency)})`
-                    : `Pay Rent (${formatMoney(myPendingLanding.amount, currency)})`}
+                    ? t('board.payTaxAmount', { amount: formatMoney(myPendingLanding.amount, currency) })
+                    : t('board.payRentAmount', { amount: formatMoney(myPendingLanding.amount, currency) })}
                 </button>
               )}
 
@@ -1811,7 +1845,7 @@ export function MonopolyBoardView() {
                   className="w-full min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <Gavel size={15} />
-                  Buy or Auction Property
+                  {t('board.buyOrAuctionProperty')}
                 </button>
               )}
 
@@ -1822,7 +1856,7 @@ export function MonopolyBoardView() {
                   className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-sm font-num tabular-nums inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <Gavel size={15} />
-                  Open Live Auction · {auctionSecondsLeft}s
+                  {t('board.openLiveAuctionSec', { sec: auctionSecondsLeft })}
                 </button>
               )}
 
@@ -1833,7 +1867,7 @@ export function MonopolyBoardView() {
                   onClick={() => void handleEndTurn(false)}
                   className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white font-semibold text-sm transition-colors"
                 >
-                  {endingTurn ? 'Ending Turn...' : 'End My Turn'}
+                  {endingTurn ? t('board.endingTurn') : t('board.endMyTurn')}
                 </button>
               )}
 
@@ -1844,7 +1878,7 @@ export function MonopolyBoardView() {
                   onClick={() => void handleEndTurn(true)}
                   className="w-full min-h-[42px] px-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70 text-amber-900 dark:text-amber-200 font-semibold text-xs transition-colors"
                 >
-                  {endingTurn ? 'Advancing...' : 'Banker Override: Advance Turn'}
+                  {endingTurn ? t('board.advancing') : t('board.bankerOverrideAdvance')}
                 </button>
               )}
 
@@ -1853,18 +1887,18 @@ export function MonopolyBoardView() {
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5">
                       {currentPlayer?.inJail ? <Lock size={13} /> : <KeyRound size={13} />}
-                      {currentPlayer?.inJail ? 'You are in Jail' : 'Jail Escape Cards'}
+                      {currentPlayer?.inJail ? t('board.youAreInJail') : t('board.jailEscapeCards')}
                     </span>
                     {myJailFreeCards > 0 && (
                       <span className="font-num font-bold text-amber-700 dark:text-amber-300">
-                        {myJailFreeCards} {myJailFreeCards === 1 ? 'Card' : 'Cards'}
+                        {myJailFreeCards} {myJailFreeCards === 1 ? t('board.jailCardSingle') : t('board.jailCardPlural')}
                       </span>
                     )}
                   </div>
 
                   {currentPlayer?.inJail && (
                     <p className="text-[11px] text-amber-900/80 dark:text-amber-200/80 leading-snug">
-                      Roll doubles on your turn, pay {formatMoney(jailBailAmount, currency)} bail, or use a Get Out of Jail Free card.
+                      {t('board.jailPanelDesc', { amount: formatMoney(jailBailAmount, currency) })}
                     </p>
                   )}
 
@@ -1877,7 +1911,7 @@ export function MonopolyBoardView() {
                         className="w-full min-h-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <KeyRound size={14} />
-                        Use Get Out of Jail Free Card
+                        {t('playerDeeds.useJailCard')}
                       </button>
                     )}
 
@@ -1888,7 +1922,7 @@ export function MonopolyBoardView() {
                         onClick={() => void handlePayJailBail()}
                         className="w-full min-h-[40px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-950/60 disabled:opacity-50 text-amber-900 dark:text-amber-200 text-xs font-num font-bold transition-colors"
                       >
-                        Pay {formatMoney(jailBailAmount, currency)} Bail &amp; Leave Jail
+                        {t('board.payBailAndLeave', { amount: formatMoney(jailBailAmount, currency) })}
                       </button>
                     )}
 
@@ -1903,7 +1937,7 @@ export function MonopolyBoardView() {
                         className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Send size={13} />
-                        Send Jail Card to Player
+                        {t('board.sendJailCardToPlayer')}
                       </button>
                     )}
                   </div>
@@ -1919,8 +1953,8 @@ export function MonopolyBoardView() {
                         <ModernSelect
                           size="sm"
                           accent="amber"
-                          sheetTitle="Send Get Out of Jail Free Card"
-                          placeholder="Choose player..."
+                          sheetTitle={t('playerDeeds.sendCardSheetTitle')}
+                          placeholder={t('playerDeeds.choosePlayer')}
                           value={jailTransferTargetId}
                           onChange={(val) => setJailTransferTargetId(val)}
                           options={otherTransferPlayers.map((tp) => ({
@@ -1940,7 +1974,7 @@ export function MonopolyBoardView() {
                             onClick={() => setJailTransferOpen(false)}
                             className="min-h-[34px] px-3 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300"
                           >
-                            Cancel
+                            {t('common.cancel')}
                           </button>
                           <button
                             type="button"
@@ -1948,7 +1982,7 @@ export function MonopolyBoardView() {
                             onClick={() => void handleTransferJailCard()}
                             className="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold"
                           >
-                            Send Card
+                            {t('playerDeeds.sendCard')}
                           </button>
                         </div>
                       </motion.div>
@@ -1967,10 +2001,10 @@ export function MonopolyBoardView() {
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-                Players ({orderedPlayers.length})
+                {t('board.playersCount', { count: orderedPlayers.length })}
               </h2>
               <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                Tap player for properties
+                {t('board.tapPlayerForProps')}
               </span>
             </div>
 
@@ -1980,7 +2014,7 @@ export function MonopolyBoardView() {
                 const posIdx = visualPositions[p.id] ?? p.boardPosition ?? 0;
                 const safePos = ((posIdx % 40) + 40) % 40;
                 const space = MONOPOLY_GLOBAL_SPACES[safePos];
-                const spaceTitle = space ? getSpaceName(space) : `Space ${safePos}`;
+                const spaceTitle = space ? getSpaceName(space) : t('board.spaceShort', { index: safePos });
                 const propCount = (ownedPropertiesByPlayer.get(p.id) || []).length;
 
                 return (
@@ -2010,24 +2044,27 @@ export function MonopolyBoardView() {
                         <div className="flex items-center gap-1.5">
                           <span className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
                             {p.name}
-                            {p.id === currentPlayer?.id ? ' (You)' : ''}
+                            {p.id === currentPlayer?.id ? t('playerDeeds.youSuffix') : ''}
                           </span>
                           {p.isBanker && (
                             <Crown
                               size={13}
                               className="text-amber-500 shrink-0"
-                              aria-label="Banker"
+                              aria-label={t('common.banker')}
                             />
                           )}
                         </div>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                           #{safePos} · {spaceTitle} · {propCount}{' '}
-                          {propCount === 1 ? 'deed' : 'deeds'}
-                          {p.inJail ? ' · In Jail' : ''}
+                          {propCount === 1 ? t('playerDeeds.deedSingle') : t('playerDeeds.deedPlural')}
+                          {p.inJail ? ` · ${t('common.inJail')}` : ''}
                           {(p.jailFreeCards ?? 0) > 0
-                            ? ` · ${p.jailFreeCards} Jail ${p.jailFreeCards === 1 ? 'Card' : 'Cards'}`
+                            ? t('board.jailCardsDot', {
+                                count: p.jailFreeCards ?? 0,
+                                unit: (p.jailFreeCards ?? 0) === 1 ? t('board.jailCardSingle') : t('board.jailCardPlural'),
+                              })
                             : ''}
-                          {p.isBankrupt ? ' · Bankrupt' : ''}
+                          {p.isBankrupt ? ` · ${t('common.bankrupt')}` : ''}
                         </p>
                       </div>
                     </div>
@@ -2041,7 +2078,7 @@ export function MonopolyBoardView() {
                         )}
                         {activeTurn && (
                           <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
-                            Turn
+                            {t('board.turnShort')}
                           </span>
                         )}
                       </div>
@@ -2061,19 +2098,19 @@ export function MonopolyBoardView() {
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-                Board Activity
+                {t('board.boardActivityTitle')}
               </h2>
               {board && board.activityLog.length > 0 && (
                 <div className="w-full sm:w-40">
                   <ModernSelect
                     size="sm"
                     align="right"
-                    sheetTitle="Filter Activity by Player"
-                    searchPlaceholder="Search players..."
+                    sheetTitle={t('board.filterActivityByPlayer')}
+                    searchPlaceholder={t('playerDeeds.searchPlayers')}
                     value={activityPlayerFilter}
                     onChange={(val) => setActivityPlayerFilter(val)}
                     options={[
-                      { value: 'all', label: 'All Players' },
+                      { value: 'all', label: t('playerDeeds.allPlayers') },
                       ...room.players.map((p) => ({
                         value: p.id,
                         label: p.name,
@@ -2109,8 +2146,8 @@ export function MonopolyBoardView() {
             ) : (
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {activityPlayerFilter !== 'all'
-                  ? 'No activity recorded for this player yet.'
-                  : 'Board events will appear here as players roll, move, and draw cards.'}
+                  ? t('board.noPlayerActivity')
+                  : t('board.noBoardActivity')}
               </p>
             )}
           </div>
@@ -2150,9 +2187,9 @@ export function MonopolyBoardView() {
       <ResolveFundsModal
         open={Boolean(resolveFundsState?.open)}
         onClose={() => setResolveFundsState(null)}
-        title={resolveFundsState?.title || 'Insufficient Funds'}
+        title={resolveFundsState?.title || t('board.insufficientFunds')}
         subtitle={resolveFundsState?.subtitle}
-        recipientLabel={resolveFundsState?.recipientLabel || 'Bank'}
+        recipientLabel={resolveFundsState?.recipientLabel || t('common.bank')}
         amountOwed={resolveFundsState?.amountOwed ?? 0}
         paying={payingLanding || jailBusy}
         onPayNow={async () => {
@@ -2171,7 +2208,7 @@ export function MonopolyBoardView() {
             className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
             role="dialog"
             aria-modal="true"
-            aria-label={`${inspectedPlayer.name} Properties`}
+            aria-label={t('board.playerPropsAria', { name: inspectedPlayer.name })}
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -2198,11 +2235,11 @@ export function MonopolyBoardView() {
                   <div className="min-w-0">
                     <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100 truncate">
                       {inspectedPlayer.name}
-                      {inspectedPlayer.id === currentPlayer?.id ? ' (You)' : ''}
+                      {inspectedPlayer.id === currentPlayer?.id ? t('playerDeeds.youSuffix') : ''}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {inspectedPlayerProperties.length}{' '}
-                      {inspectedPlayerProperties.length === 1 ? 'property' : 'properties'}
+                      {inspectedPlayerProperties.length === 1 ? t('board.propSingle') : t('board.propPlural')}
                       {inspectedPlayer.balance !== undefined
                         ? ` · ${formatMoney(inspectedPlayer.balance, currency)}`
                         : ''}
@@ -2214,7 +2251,7 @@ export function MonopolyBoardView() {
                   disabled={propActionBusy}
                   onClick={() => setInspectedPlayerId(null)}
                   className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center shrink-0"
-                  aria-label="Close player properties"
+                  aria-label={t('board.closePlayerPropsAria')}
                 >
                   <X size={19} />
                 </button>
@@ -2223,7 +2260,7 @@ export function MonopolyBoardView() {
               <div className="p-5 overflow-y-auto space-y-3">
                 {inspectedPlayerProperties.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                    {inspectedPlayer.name} does not own any properties yet.
+                    {t('board.noPropsOwned', { name: inspectedPlayer.name })}
                   </div>
                 ) : (
                   inspectedPlayerProperties.map(({ space, deed, activeRent, ownsFullGroup }) => {
@@ -2260,31 +2297,31 @@ export function MonopolyBoardView() {
 
                           <span className="px-2 py-0.5 rounded-md bg-black/20 text-[11px] font-bold shrink-0">
                             {deed.ownershipStatus === 'mortgaged'
-                              ? 'Mortgaged'
+                              ? t('common.mortgaged')
                               : deed.hasHotel
-                                ? '1 Hotel'
+                                ? t('playerDeeds.oneHotel')
                                 : deed.houses > 0
-                                  ? `${deed.houses} ${deed.houses === 1 ? 'House' : 'Houses'}`
+                                  ? `${deed.houses} ${deed.houses === 1 ? t('playerDeeds.houseSingle') : t('playerDeeds.housePlural')}`
                                   : ownsFullGroup
-                                    ? 'Full Set (2×)'
-                                    : 'Owned'}
+                                    ? t('board.fullSet2x')
+                                    : t('playerDeeds.owned')}
                           </span>
                         </div>
 
                         <div className="p-3.5 space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <span className="text-slate-600 dark:text-slate-300">
-                              Active Rent:{' '}
+                              {t('playerDeeds.activeRent')}:{' '}
                               <strong className="font-num text-emerald-600 dark:text-emerald-400">
                                 {deed.ownershipStatus === 'mortgaged'
-                                  ? 'Mortgaged'
+                                  ? t('common.mortgaged')
                                   : isUtility
-                                    ? '40× / 100× Dice'
+                                    ? t('bankDeedStack.diceRuleRange')
                                     : formatMoney(activeRent, currency)}
                               </strong>
                             </span>
                             <span className="text-slate-500 dark:text-slate-400">
-                              Mortgage:{' '}
+                              {t('playerDeeds.mortgageLabel')}:{' '}
                               <strong className="font-num text-slate-800 dark:text-slate-200">
                                 {formatMoney(deed.mortgageValue, currency)}
                               </strong>
@@ -2313,7 +2350,7 @@ export function MonopolyBoardView() {
 
                           {isSelf && hasBuildings && (
                             <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                              Sell or transfer houses/hotels in Deed View before mortgaging or transferring this property.
+                              {t('board.sellTransferBuildingsHint')}
                             </p>
                           )}
 
@@ -2332,7 +2369,7 @@ export function MonopolyBoardView() {
                                   className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors"
                                 >
                                   <ShieldCheck size={14} className="text-amber-600 dark:text-amber-400" />
-                                  {deed.ownershipStatus === 'mortgaged' ? 'Unmortgage' : 'Mortgage'}
+                                  {deed.ownershipStatus === 'mortgaged' ? t('board.unmortgage') : t('board.mortgage')}
                                 </button>
 
                                 <button
@@ -2352,7 +2389,7 @@ export function MonopolyBoardView() {
                                   className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors"
                                 >
                                   <ArrowRightLeft size={14} className="text-blue-600 dark:text-blue-400" />
-                                  Transfer
+                                  {t('deed.transfer')}
                                 </button>
 
                                 <button
@@ -2367,7 +2404,7 @@ export function MonopolyBoardView() {
                                   className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 disabled:opacity-45 text-xs font-bold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5 transition-colors"
                                 >
                                   <Landmark size={14} />
-                                  Sell to Bank
+                                  {t('board.sellToBank')}
                                 </button>
                               </>
                             )}
@@ -2381,7 +2418,7 @@ export function MonopolyBoardView() {
                               className="ml-auto min-h-[44px] sm:min-h-[38px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                             >
                               <Eye size={13} />
-                              Deed &amp; Houses
+                              {t('board.deedAndHouses')}
                             </button>
                           </div>
 
@@ -2426,7 +2463,7 @@ export function MonopolyBoardView() {
               open
               onClose={() => setPlayerPropAction(null)}
               onConfirm={() => void handleConfirmPlayerPropertyAction()}
-              title={isMortgaged ? 'Unmortgage Property' : 'Mortgage Property'}
+              title={isMortgaged ? t('deed.unmortgageProperty') : t('deed.mortgageProperty')}
               propertyName={deed.propertyName}
               propertyColorHex={getDeedColorHex(deed)}
               icon={<ShieldCheck size={18} />}
@@ -2434,27 +2471,36 @@ export function MonopolyBoardView() {
               amountSummary={
                 isMortgaged
                   ? {
-                      label: 'Total Cost to Unmortgage',
+                      label: t('deed.totalCostUnmortgage'),
                       amount: `-${formatMoney(unmortgageCost, currency)}`,
                       direction: 'pay',
-                      detail: `Principal ${formatMoney(deed.mortgageValue, currency)} + 10% interest ${formatMoney(unmortgageInterest, currency)}`,
+                      detail: t('deed.unmortgageDetail', {
+                        principal: formatMoney(deed.mortgageValue, currency),
+                        interest: formatMoney(unmortgageInterest, currency),
+                      }),
                     }
                   : {
-                      label: 'Payout from Bank',
+                      label: t('deed.payoutFromBank'),
                       amount: `+${formatMoney(deed.mortgageValue, currency)}`,
                       direction: 'receive',
-                      detail: 'Rent is paused while mortgaged',
+                      detail: t('deed.rentPausedMortgaged'),
                     }
               }
               description={
                 isMortgaged
-                  ? 'Restores rent collection immediately and clears any active foreclosure countdown.'
+                  ? t('deed.unmortgageDesc')
                   : mortgageDefaultRounds > 0
-                    ? `You will have ${mortgageDefaultRounds} ${mortgageDefaultRounds === 1 ? 'round' : 'rounds'} to unmortgage before foreclosure returns this deed to the Bank.`
-                    : 'You can unmortgage later by paying the mortgage value plus 10% interest.'
+                    ? t('deed.mortgageDescTimer', {
+                        count: mortgageDefaultRounds,
+                        unit:
+                          mortgageDefaultRounds === 1
+                            ? t('settings.roundSingle')
+                            : t('settings.roundPlural'),
+                      })
+                    : t('deed.mortgageDescNoTimer')
               }
-              confirmLabel={isMortgaged ? 'Unmortgage' : 'Mortgage'}
-              busyLabel="Processing..."
+              confirmLabel={isMortgaged ? t('board.unmortgage') : t('board.mortgage')}
+              busyLabel={t('playerDeeds.processing')}
               busy={propActionBusy}
               confirmDisabled={isMortgaged && Number(currentPlayer?.balance ?? 0) < unmortgageCost}
             />
@@ -2467,24 +2513,24 @@ export function MonopolyBoardView() {
               open
               onClose={() => setPlayerPropAction(null)}
               onConfirm={() => void handleConfirmPlayerPropertyAction()}
-              title="Sell Property to Bank"
+              title={t('deed.sellToBankTitle')}
               propertyName={deed.propertyName}
               propertyColorHex={getDeedColorHex(deed)}
               icon={<Landmark size={18} />}
               tone="rose"
               amountSummary={{
-                label: isMortgaged ? 'Bank Payout' : 'Payout from Bank',
+                label: isMortgaged ? t('deed.bankPayout') : t('deed.payoutFromBank'),
                 amount: isMortgaged
                   ? formatMoney(0, currency)
                   : `+${formatMoney(deed.mortgageValue, currency)}`,
                 direction: isMortgaged ? 'neutral' : 'receive',
                 detail: isMortgaged
-                  ? 'No payout since deed is already mortgaged'
-                  : 'Equal to mortgage value',
+                  ? t('deed.noPayoutMortgaged')
+                  : t('deed.equalMortgageValue'),
               }}
-              description="Returns this Title Deed to the Bank Stack as an unowned property so any player can purchase or auction it."
-              confirmLabel="Sell to Bank"
-              busyLabel="Selling..."
+              description={t('deed.sellToBankDesc')}
+              confirmLabel={t('board.sellToBank')}
+              busyLabel={t('deed.selling')}
               busy={propActionBusy}
             />
           );
@@ -2495,26 +2541,26 @@ export function MonopolyBoardView() {
             open
             onClose={() => setPlayerPropAction(null)}
             onConfirm={() => void handleConfirmPlayerPropertyAction()}
-            title="Transfer Title Deed"
+            title={t('deed.transferTitleDeed')}
             propertyName={deed.propertyName}
             propertyColorHex={getDeedColorHex(deed)}
             icon={<ArrowRightLeft size={18} />}
             tone="blue"
-            description="Collect any agreed cash payment separately, then choose the player to receive this Title Deed."
-            confirmLabel="Transfer Deed"
-            busyLabel="Transferring..."
+            description={t('deed.transferDeedDesc')}
+            confirmLabel={t('deed.transferDeedBtn')}
+            busyLabel={t('deed.transferring')}
             busy={propActionBusy}
             confirmDisabled={!propTransferTargetId}
           >
             <div className="space-y-1">
               <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Recipient Player
+                {t('deed.recipientPlayer')}
               </span>
               <ModernSelect
                 size="sm"
                 accent="blue"
-                sheetTitle="Transfer Deed To"
-                placeholder="Choose player..."
+                sheetTitle={t('deed.transferDeedToSheet')}
+                placeholder={t('playerDeeds.choosePlayer')}
                 value={propTransferTargetId}
                 onChange={(val) => setPropTransferTargetId(val)}
                 options={otherTransferPlayers.map((tp) => ({

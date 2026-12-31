@@ -1,4 +1,5 @@
 import { MONOPOLY_GLOBAL_SPACES, resolveSpaceDeed } from '../config/monopolyBoardConfig';
+import { t } from '../i18n/core';
 import type {
   Agreement,
   BoardGameState,
@@ -63,7 +64,7 @@ export function calculateBankruptcyEligibility({
       shortfallVsMaxAssets: 0,
       hasActiveObligation: false,
       isEligible: false,
-      reason: 'Player seat not found.',
+      reason: t('bankruptcy.seatNotFound'),
     };
   }
 
@@ -153,7 +154,7 @@ export function calculateBankruptcyEligibility({
       shortfallVsMaxAssets,
       hasActiveObligation,
       isEligible: false,
-      reason: 'You have already declared bankruptcy.',
+      reason: t('bankruptcy.alreadyDeclared'),
     };
   }
 
@@ -174,8 +175,8 @@ export function calculateBankruptcyEligibility({
       isEligible: false,
       reason:
         totalAmountOwed === 0
-          ? 'No active unpaid bill exceeds your available cash.'
-          : 'Your current cash covers all active obligations.',
+          ? t('bankruptcy.noUnpaidBill')
+          : t('bankruptcy.cashCoversAll'),
     };
   }
 
@@ -194,8 +195,7 @@ export function calculateBankruptcyEligibility({
       shortfallVsMaxAssets,
       hasActiveObligation,
       isEligible: false,
-      reason:
-        'You can still cover what you owe by selling buildings, mortgaging deeds, or collecting active agreements.',
+      reason: t('bankruptcy.canStillCover'),
     };
   }
 
@@ -213,6 +213,6 @@ export function calculateBankruptcyEligibility({
     shortfallVsMaxAssets,
     hasActiveObligation,
     isEligible: true,
-    reason: 'Maximum liquidatable wealth cannot cover your active obligations.',
+    reason: t('bankruptcy.eligibleReason'),
   };
 }

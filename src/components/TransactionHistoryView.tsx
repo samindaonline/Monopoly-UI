@@ -1,20 +1,21 @@
 import { ArrowRight, History, Landmark } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useMemo, useState } from 'react';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import type { TransactionType } from '../types/monopoly';
 import { formatMoney, formatTimeShort } from '../utils/format';
 import { ModernSelect } from './ModernSelect';
 
-const TYPE_LABELS: Record<TransactionType, string> = {
-  bank_pay: 'Bank Payout',
-  pass_go: 'Pass GO',
-  bank_collect: 'Bank Fee',
-  peer_transfer: 'Transfer',
-  loan_disburse: 'Loan Issued',
-  loan_repay: 'Loan Repaid',
-  agreement_settle: 'Agreement',
-  bank_adjust: 'Adjustment',
+const TYPE_LABEL_KEYS: Record<TransactionType, string> = {
+  bank_pay: 'history.typeBankPay',
+  pass_go: 'history.typePassGo',
+  bank_collect: 'history.typeBankCollect',
+  peer_transfer: 'history.typePeerTransfer',
+  loan_disburse: 'history.typeLoanDisburse',
+  loan_repay: 'history.typeLoanRepay',
+  agreement_settle: 'history.typeAgreementSettle',
+  bank_adjust: 'history.typeBankAdjust',
 };
 
 const TYPE_COLORS: Record<TransactionType, string> = {
@@ -29,6 +30,7 @@ const TYPE_COLORS: Record<TransactionType, string> = {
 };
 
 export function TransactionHistoryView() {
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const items = useAppSelector((s) => s.transactions.items);
   const currency = room.settings?.currencySymbol || '$';
@@ -46,7 +48,7 @@ export function TransactionHistoryView() {
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
         <History size={28} className="mx-auto text-slate-300 dark:text-slate-600" />
         <p className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
-          No transactions yet
+          {t('history.noTransactionsYet')}
         </p>
       </div>
     );
@@ -57,22 +59,25 @@ export function TransactionHistoryView() {
       {/* Player Filter Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400 font-num tabular-nums">
-          Showing {filteredItems.length} of {items.length}{' '}
-          {items.length === 1 ? 'transaction' : 'transactions'}
+          {t('history.showingOf', {
+            filtered: filteredItems.length,
+            total: items.length,
+            unit: items.length === 1 ? t('history.txSingle') : t('history.txPlural'),
+          })}
         </p>
         <div className="sm:w-56">
           <ModernSelect
             size="sm"
             align="right"
-            sheetTitle="Filter by Player"
-            searchPlaceholder="Search players..."
+            sheetTitle={t('history.filterByPlayer')}
+            searchPlaceholder={t('history.searchPlayers')}
             value={playerFilterId}
             onChange={(val) => setPlayerFilterId(val)}
             options={[
-              { value: 'all', label: 'All Players' },
+              { value: 'all', label: t('history.allPlayers') },
               {
                 value: 'BANK',
-                label: 'Bank',
+                label: t('common.bank'),
                 icon: (
                   <span className="w-6 h-6 rounded-md bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
                     <Landmark size={13} />
@@ -98,14 +103,14 @@ export function TransactionHistoryView() {
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
           <History size={26} className="mx-auto text-slate-300 dark:text-slate-600" />
           <p className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-            No transactions for this player
+            {t('history.noTxForPlayer')}
           </p>
           <button
             type="button"
             onClick={() => setPlayerFilterId('all')}
             className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
           >
-            Show All Players
+            {t('history.showAllPlayers')}
           </button>
         </div>
       ) : (
@@ -115,12 +120,12 @@ export function TransactionHistoryView() {
             <table className="w-full table-fixed text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-400 dark:text-slate-500">
-                  <th className="py-3 px-4 w-[84px]">Time</th>
-                  <th className="py-3 px-4 w-[124px]">Type</th>
-                  <th className="py-3 px-4 w-[18%]">From</th>
-                  <th className="py-3 px-4 w-[18%]">To</th>
-                  <th className="py-3 px-4">Note</th>
-                  <th className="py-3 px-4 w-[120px] text-right">Amount</th>
+                  <th className="py-3 px-4 w-[84px]">{t('history.colTime')}</th>
+                  <th className="py-3 px-4 w-[124px]">{t('history.colType')}</th>
+                  <th className="py-3 px-4 w-[18%]">{t('history.colFrom')}</th>
+                  <th className="py-3 px-4 w-[18%]">{t('history.colTo')}</th>
+                  <th className="py-3 px-4">{t('history.colNote')}</th>
+                  <th className="py-3 px-4 w-[120px] text-right">{t('history.colAmount')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
@@ -136,7 +141,7 @@ export function TransactionHistoryView() {
                       {formatTimeShort(tx.createdAt)}
                     </td>
                     <td className={`py-3 px-4 text-xs font-semibold truncate ${TYPE_COLORS[tx.type]}`}>
-                      {TYPE_LABELS[tx.type]}
+                      {t(TYPE_LABEL_KEYS[tx.type])}
                     </td>
                     <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100 truncate">
                       {tx.fromName}
@@ -177,7 +182,7 @@ export function TransactionHistoryView() {
                     </p>
                     <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
                       <span className={`font-semibold ${TYPE_COLORS[tx.type]}`}>
-                        {TYPE_LABELS[tx.type]}
+                        {t(TYPE_LABEL_KEYS[tx.type])}
                       </span>
                       {' · '}
                       <span className="font-num">{formatTimeShort(tx.createdAt)}</span>

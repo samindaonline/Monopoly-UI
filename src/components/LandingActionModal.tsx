@@ -6,6 +6,7 @@ import {
   getDeedHeaderText,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import type { PendingLandingAction } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
@@ -25,6 +26,7 @@ export function LandingActionModal({
   onPay,
   paying = false,
 }: LandingActionModalProps) {
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const currency = room.settings?.currencySymbol || '$';
@@ -50,7 +52,7 @@ export function LandingActionModal({
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={isTax ? 'Tax Due' : 'Rent Due'}
+          aria-label={isTax ? t('landing.taxDue') : t('landing.rentDue')}
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -85,7 +87,7 @@ export function LandingActionModal({
                       </div>
                       <div className="min-w-0">
                         <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
-                          Bank Assessment
+                          {t('landing.bankAssessment')}
                         </p>
                         <h2 className="font-display font-extrabold text-lg leading-tight truncate">
                           {action.propertyName}
@@ -95,7 +97,7 @@ export function LandingActionModal({
                   ) : (
                     <div className="min-w-0 text-center flex-1 pl-7">
                       <p className="text-[10px] font-bold uppercase tracking-[0.22em] opacity-85">
-                        Title Deed · Rent Due
+                        {t('landing.titleDeedRentDue')}
                       </p>
                       <h2 className="font-display font-extrabold text-lg leading-tight truncate mt-0.5">
                         {action.propertyName}
@@ -111,8 +113,8 @@ export function LandingActionModal({
                         ? 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                         : 'hover:bg-black/15'
                     }`}
-                    aria-label="Minimize payment popup"
-                    title="Minimize — reopen from the Board"
+                    aria-label={t('landing.minimizePopupAria')}
+                    title={t('landing.minimizePopupTitle')}
                   >
                     <X size={16} />
                   </button>
@@ -122,24 +124,24 @@ export function LandingActionModal({
                   {!isTax && action.ownerName && (
                     <div className="space-y-1">
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Owned by{' '}
-                        <span className="font-bold text-slate-900 dark:text-slate-100">
-                          {action.ownerName}
-                        </span>
+                        {t('landing.ownedBy', { name: action.ownerName })}
                       </p>
                       {deed && (
                         <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center justify-center gap-1.5">
                           {deed.hasHotel ? (
                             <>
-                              <Building2 size={13} className="text-rose-500" /> Hotel on property
+                              <Building2 size={13} className="text-rose-500" /> {t('landing.hotelOnProperty')}
                             </>
                           ) : deed.houses > 0 ? (
                             <>
-                              <Home size={13} className="text-emerald-600" /> {deed.houses}{' '}
-                              {deed.houses === 1 ? 'house' : 'houses'} built
+                              <Home size={13} className="text-emerald-600" />{' '}
+                              {t('landing.housesBuilt', {
+                                count: deed.houses,
+                                unit: deed.houses === 1 ? t('landing.houseSingle') : t('landing.housePlural'),
+                              })}
                             </>
                           ) : (
-                            'Current rent due'
+                            t('landing.currentRentDue')
                           )}
                         </p>
                       )}
@@ -148,26 +150,26 @@ export function LandingActionModal({
 
                   {isTax && (
                     <p className="text-xs text-slate-600 dark:text-slate-400">
-                      Pay this required tax directly to the Bank to complete your move.
+                      {t('landing.taxInstruction')}
                     </p>
                   )}
 
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-3 space-y-1">
                     <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                      Amount Owed
+                      {t('landing.amountOwed')}
                     </p>
                     <p className="font-num font-extrabold text-2xl sm:text-3xl text-slate-900 dark:text-slate-100">
                       {formatMoney(action.amount, currency)}
                     </p>
                     <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
                       <Wallet size={12} />
-                      Your balance: {formatMoney(myBalance, currency)}
+                      {t('landing.yourBalance', { amount: formatMoney(myBalance, currency) })}
                     </p>
                   </div>
 
                   {!canAfford && (
                     <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-                      Short by {formatMoney(shortfall, currency)} — tap below to raise funds.
+                      {t('landing.shortByHint', { amount: formatMoney(shortfall, currency) })}
                     </p>
                   )}
 
@@ -186,12 +188,12 @@ export function LandingActionModal({
                   >
                     {isTax ? <Landmark size={16} /> : <Wallet size={16} />}
                     {paying
-                      ? 'Processing...'
+                      ? t('landing.processing')
                       : !canAfford
-                        ? 'Raise Funds to Pay'
+                        ? t('landing.raiseFundsToPay')
                         : isTax
-                          ? `Pay Tax to Bank (${formatMoney(action.amount, currency)})`
-                          : `Pay Rent (${formatMoney(action.amount, currency)})`}
+                          ? t('landing.payTaxToBank', { amount: formatMoney(action.amount, currency) })
+                          : t('landing.payRent', { amount: formatMoney(action.amount, currency) })}
                   </motion.button>
                 </div>
               </div>

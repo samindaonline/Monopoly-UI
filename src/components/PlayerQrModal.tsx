@@ -2,6 +2,7 @@ import { Check, Download, QrCode, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from '../i18n';
 import type { Player } from '../types/monopoly';
 import { downloadPlayerQrPng, encodePlayerPaymentQr } from '../utils/qrPayment';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -15,6 +16,7 @@ interface PlayerQrModalProps {
 }
 
 export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModalProps) {
+  const { t } = useTranslation();
   const [savedPng, setSavedPng] = useState(false);
 
   useEffect(() => {
@@ -81,10 +83,11 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                     id="player-qr-title"
                     className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate"
                   >
-                    My Payment QR
+                    {t('qr.myQrTitle')}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                    Monivo <span className="text-[#009E60] font-semibold">by Lazarus</span> · Room {roomCode}
+                    Monivo <span className="text-[#009E60] font-semibold">{t('common.byLazarus')}</span> ·{' '}
+                    {t('qr.roomMeta', { code: roomCode })}
                   </p>
                 </div>
               </div>
@@ -93,7 +96,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                 type="button"
                 onClick={onClose}
                 className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-                aria-label="Close payment QR"
+                aria-label={t('qr.closeMyQrAria')}
               >
                 <X size={20} />
               </button>
@@ -110,7 +113,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                   />
                 </div>
                 <p className="mt-3 text-[11px] font-mono font-semibold tracking-wider text-slate-500 dark:text-slate-400">
-                  SCAN TO PAY {player.name.toUpperCase()}
+                  {t('qr.scanToPayName', { name: player.name.toUpperCase() })}
                 </p>
               </div>
 
@@ -130,7 +133,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                         {player.name}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                        <span>{player.isBanker ? 'Banker' : 'Player'}</span>
+                        <span>{player.isBanker ? t('common.banker') : t('common.player')}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
                           {roomCode}
@@ -140,15 +143,15 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                   </div>
 
                   <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Have another player open{' '}
+                    {t('qr.instructionPrefix')}{' '}
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      Send Money
+                      {t('money.sendMoney')}
                     </span>
-                    , tap{' '}
+                    {t('qr.instructionMid')}{' '}
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      Scan QR
+                      {t('money.scanQr')}
                     </span>
-                    , and enter the payment amount.
+                    {t('qr.instructionSuffix')}
                   </p>
                 </div>
 
@@ -161,12 +164,12 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                     {savedPng ? (
                       <>
                         <Check size={16} className="text-emerald-600 dark:text-emerald-400" />
-                        <span>Saved QR</span>
+                        <span>{t('qr.savedQr')}</span>
                       </>
                     ) : (
                       <>
                         <Download size={16} />
-                        <span>Save QR Image</span>
+                        <span>{t('qr.saveQrImage')}</span>
                       </>
                     )}
                   </button>
@@ -176,7 +179,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                     onClick={onClose}
                     className="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white font-semibold text-sm transition-colors"
                   >
-                    Done
+                    {t('common.done')}
                   </button>
                 </div>
               </div>

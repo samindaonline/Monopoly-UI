@@ -13,6 +13,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import type { Player } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
 import { decodeQrFromImageFile, parsePlayerPaymentQr } from '../utils/qrPayment';
@@ -44,6 +45,7 @@ export function QrScanPayModal({
   initialAmount,
   onPaymentSuccess,
 }: QrScanPayModalProps) {
+  const { t } = useTranslation();
   const [step, setStep] = useState<'scan' | 'confirm'>('scan');
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('initializing');
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -93,23 +95,23 @@ export function QrScanPayModal({
       };
 
       if (!parsed) {
-        reject('Not a valid Monivo by Lazarus player QR code.');
+        reject(t('qr.errInvalidQr'));
         return;
       }
 
       if (parsed.roomCode !== roomCode.trim().toUpperCase()) {
-        reject(`QR code belongs to room ${parsed.roomCode}, not ${roomCode}.`);
+        reject(t('qr.errWrongRoom', { qrRoom: parsed.roomCode, room: roomCode }));
         return;
       }
 
       if (parsed.playerId === currentPlayer.id) {
-        reject("You scanned your own card. Scan another player's card to pay them.");
+        reject(t('qr.errSelfScan'));
         return;
       }
 
       const recipient = players.find((p) => p.id === parsed.playerId);
       if (!recipient) {
-        reject('That player is no longer seated at this table.');
+        reject(t('qr.errPlayerGone'));
         return;
       }
 
@@ -123,7 +125,7 @@ export function QrScanPayModal({
       setConfirmNote('');
       setStep('confirm');
     },
-    [roomCode, currentPlayer.id, players, initialAmount, stopCameraTracks]
+    [roomCode, currentPlayer.id, players, initialAmount, stopCameraTracks, t]
   );
 
   // Reset state whenever modal opens/closes
@@ -273,13 +275,13 @@ export function QrScanPayModal({
     try {
       const decoded = await decodeQrFromImageFile(file);
       if (!decoded) {
-        setScanError('No QR code detected in that image. Try a clearer photo.');
+        setScanError(t('qr.errNoQrDetected'));
         playErrorTone();
         return;
       }
       handleDecodedString(decoded);
     } catch {
-      setScanError('Could not read that image file.');
+      setScanError(t('qr.errReadFile'));
       playErrorTone();
     } finally {
       setDecodingImage(false);
@@ -300,7 +302,7 @@ export function QrScanPayModal({
     if (file && file.type.startsWith('image/')) {
       void processQrFile(file);
     } else if (file) {
-      setScanError('Please drop an image file containing a Monivo by Lazarus QR code.');
+      setScanError(t('qr.errDropImage'));
       playErrorTone();
     }
   };
@@ -379,12 +381,12 @@ export function QrScanPayModal({
                     id="qr-scan-pay-title"
                     className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate"
                   >
-                    {step === 'scan' ? 'Scan Player QR' : 'Confirm QR Payment'}
+                    {step === 'scan' ? t('qr.scanTitle') : t('qr.confirmQrTitle')}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {step === 'scan'
-                      ? "Point camera at a player's card QR or upload an image"
-                      : 'Enter amount and confirm transfer'}
+                      ? t('qr.scanSubtitle')
+                      : t('qr.confirmSubtitle')}
                   </p>
                 </div>
               </div>
@@ -394,7 +396,7 @@ export function QrScanPayModal({
                 disabled={submitting}
                 onClick={onClose}
                 className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 shrink-0"
-                aria-label="Close QR scanner"
+                aria-label={t('qr.closeScannerAria')}
               >
                 <X size={20} />
               </button>
@@ -434,8 +436,8 @@ export function QrScanPayModal({
                             setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))
                           }
                           className="absolute bottom-3 right-3 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl bg-slate-900/75 hover:bg-slate-900 text-white backdrop-blur-xs border border-white/15 transition-colors"
-                          aria-label="Switch camera"
-                          title="Switch camera"
+                          aria-label={t('qr.switchCamera')}
+                          title={t('qr.switchCamera')}
                         >
                           <SwitchCamera size={18} />
                         </button>
@@ -445,9 +447,9 @@ export function QrScanPayModal({
                     {cameraStatus === 'initializing' && (
                       <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-slate-200 p-6 text-center">
                         <Camera size={28} className="text-slate-400" />
-                        <p className="text-sm font-semibold">Starting camera...</p>
+                        <p className="text-sm font-semibold">{t('qr.startingCamera')}</p>
                         <p className="text-xs text-slate-400">
-                          Allow camera permission if prompted.
+                          {t('qr.allowCameraHint')}
                         </p>
                       </div>
                     )}
@@ -460,13 +462,13 @@ export function QrScanPayModal({
                         <div>
                           <p className="text-sm font-semibold">
                             {cameraStatus === 'permission_denied'
-                              ? 'Camera access blocked'
-                              : 'Camera not available'}
+                              ? t('qr.cameraBlocked')
+                              : t('qr.cameraUnavailable')}
                           </p>
                           <p className="text-xs text-slate-400 mt-1 leading-relaxed">
                             {cameraStatus === 'permission_denied'
-                              ? 'Allow camera access in browser settings or upload a QR image.'
-                              : 'No camera stream detected. Upload or drop a QR image.'}
+                              ? t('qr.cameraBlockedHint')
+                              : t('qr.cameraUnavailableHint')}
                           </p>
                         </div>
                         <button
@@ -475,7 +477,7 @@ export function QrScanPayModal({
                           className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                         >
                           <RotateCcw size={14} />
-                          Retry Camera
+                          {t('qr.retryCamera')}
                         </button>
                       </div>
                     )}
@@ -524,10 +526,10 @@ export function QrScanPayModal({
                         <ImageUp size={18} />
                       </span>
                       <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                        {decodingImage ? 'Reading QR image...' : 'Drop a QR image here'}
+                        {decodingImage ? t('qr.readingQrImage') : t('qr.dropQrHere')}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-3">
-                        Or choose a screenshot or photo from your device
+                        {t('qr.chooseScreenshot')}
                       </p>
                       <button
                         type="button"
@@ -536,13 +538,12 @@ export function QrScanPayModal({
                         className="min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
                       >
                         <ImageUp size={15} />
-                        Browse Image
+                        {t('qr.browseImage')}
                       </button>
                     </div>
 
                     <div className="hidden md:block text-xs text-slate-500 dark:text-slate-400 leading-relaxed px-1">
-                      Align the QR code inside the green corners. Once recognized, you can enter the
-                      exact amount before sending.
+                      {t('qr.alignHint')}
                     </div>
                   </div>
 
@@ -554,7 +555,7 @@ export function QrScanPayModal({
                       className="md:hidden flex-1 min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                     >
                       <ImageUp size={16} />
-                      {decodingImage ? 'Reading image...' : 'Upload QR Image'}
+                      {decodingImage ? t('qr.readingImage') : t('qr.uploadQrImage')}
                     </button>
 
                     <button
@@ -562,7 +563,7 @@ export function QrScanPayModal({
                       onClick={onClose}
                       className="min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 md:border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition-colors"
                     >
-                      Cancel
+                      {t('common.cancel')}
                     </button>
                   </div>
                 </div>
@@ -585,14 +586,14 @@ export function QrScanPayModal({
                       />
                       <div className="min-w-0">
                         <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                          Paying via QR
+                          {t('qr.payingViaQr')}
                         </p>
                         <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
                           {targetPlayer.name}
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {targetPlayer.isBanker ? 'Banker' : 'Player'}
-                          {targetPlayer.isBankrupt ? ' · Bankrupt' : ''}
+                          {targetPlayer.isBanker ? t('common.banker') : t('common.player')}
+                          {targetPlayer.isBankrupt ? ` · ${t('common.bankrupt')}` : ''}
                         </p>
                       </div>
                     </div>
@@ -607,13 +608,13 @@ export function QrScanPayModal({
                       }}
                       className="min-h-[40px] md:w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 transition-colors"
                     >
-                      Scan Another QR
+                      {t('qr.scanAnotherQr')}
                     </button>
                   </div>
 
                   <div className="hidden md:block rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-3.5 space-y-1">
                     <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                      Your Available Balance
+                      {t('qr.availableBalance')}
                     </p>
                     <p className="font-num text-xl font-bold text-slate-900 dark:text-slate-100">
                       {formatMoney(myBalance, currency)}
@@ -629,14 +630,14 @@ export function QrScanPayModal({
                         className="text-xs font-semibold text-slate-500 dark:text-slate-400"
                         htmlFor="qr-confirm-amount"
                       >
-                        Amount to send ({currency})
+                        {t('qr.amountToSend', { currency })}
                       </label>
                       <button
                         type="button"
                         onClick={() => setConfirmAmount('0')}
                         className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                       >
-                        Clear
+                        {t('common.clear')}
                       </button>
                     </div>
 
@@ -671,18 +672,18 @@ export function QrScanPayModal({
 
                     <div className="mt-1.5 flex items-center justify-between text-xs">
                       <span className="md:hidden text-slate-400 dark:text-slate-500 font-num">
-                        Available: {formatMoney(myBalance, currency)}
+                        {t('qr.availableShort', { amount: formatMoney(myBalance, currency) })}
                       </span>
                       {parsedAmount > myBalance && (
                         <span className="text-rose-600 dark:text-rose-400 font-semibold font-num">
-                          Exceeds {formatMoney(myBalance, currency)} balance
+                          {t('qr.exceedsBalance', { amount: formatMoney(myBalance, currency) })}
                         </span>
                       )}
                     </div>
 
                     {currentPlayer.isBankrupt && (
                       <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400 font-semibold">
-                        Your account is bankrupt · Transfers are paused
+                        {t('qr.bankruptPaused')}
                       </p>
                     )}
                   </div>
@@ -692,7 +693,7 @@ export function QrScanPayModal({
                     type="text"
                     value={confirmNote}
                     onChange={(e) => setConfirmNote(e.target.value)}
-                    placeholder="Note (optional, e.g. Rent)"
+                    placeholder={t('qr.notePlaceholder')}
                     maxLength={80}
                     className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
                   />
@@ -706,8 +707,8 @@ export function QrScanPayModal({
                     >
                       <Send size={17} />
                       {submitting
-                        ? 'Sending...'
-                        : `Confirm & Send ${formatMoney(parsedAmount, currency)}`}
+                        ? t('qr.sending')
+                        : t('qr.confirmAndSend', { amount: formatMoney(parsedAmount, currency) })}
                     </motion.button>
 
                     <button
@@ -716,7 +717,7 @@ export function QrScanPayModal({
                       onClick={onClose}
                       className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-sm transition-colors disabled:opacity-50"
                     >
-                      Cancel
+                      {t('common.cancel')}
                     </button>
                   </div>
                 </div>

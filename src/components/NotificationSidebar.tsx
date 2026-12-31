@@ -2,6 +2,7 @@ import { Bell, CheckCheck, Landmark, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect } from 'react';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
   dismissToast,
@@ -13,6 +14,7 @@ import { formatMoney, formatTimeShort } from '../utils/format';
 
 export function NotificationSidebar() {
   const dispatch = useAppDispatch();
+  const { t } = useTranslation();
   const roomCode = useAppSelector((s) => s.room.code);
   const currency = useAppSelector((s) => s.room.settings?.currencySymbol || '$');
   const { items, readIds } = useAppSelector((s) => s.notifications);
@@ -51,18 +53,18 @@ export function NotificationSidebar() {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            aria-label="Notifications sidebar"
+            aria-label={t('notifications.title')}
             className="relative z-10 w-full sm:w-96 max-w-full h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col"
           >
             <div className="h-14 px-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
                 <Bell size={18} className="text-emerald-600 dark:text-emerald-400" />
                 <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-                  Notifications
+                  {t('notifications.title')}
                 </h2>
                 {unreadCount > 0 && (
                   <span className="font-num text-xs font-bold text-rose-600 dark:text-rose-400">
-                    {unreadCount} new
+                    {t('notifications.unreadCount', { count: unreadCount })}
                   </span>
                 )}
               </div>
@@ -75,14 +77,14 @@ export function NotificationSidebar() {
                     className="min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 inline-flex items-center gap-1 whitespace-nowrap"
                   >
                     <CheckCheck size={15} />
-                    Mark read
+                    {t('notifications.markAllRead')}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => dispatch(toggleNotificationSidebar(false))}
                   className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  aria-label="Close notifications"
+                  aria-label={t('common.close')}
                 >
                   <X size={20} />
                 </button>
@@ -94,7 +96,10 @@ export function NotificationSidebar() {
                 <div className="p-8 text-center space-y-2">
                   <Bell size={28} className="mx-auto text-slate-300 dark:text-slate-600" />
                   <p className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-                    No notifications yet
+                    {t('notifications.emptyTitle')}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {t('notifications.emptyBody')}
                   </p>
                 </div>
               ) : (
@@ -131,7 +136,7 @@ export function NotificationSidebar() {
                               </p>
                               {isUnread && (
                                 <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                                  New
+                                  {t('newspaper.newBadge')}
                                 </span>
                               )}
                             </div>
@@ -170,6 +175,7 @@ export function NotificationSidebar() {
 
 export function NotificationToastStack() {
   const dispatch = useAppDispatch();
+  const { t } = useTranslation();
   const toasts = useAppSelector((s) => s.notifications.toasts);
   const currency = useAppSelector((s) => s.room.settings?.currencySymbol || '$');
 
@@ -245,7 +251,7 @@ export function NotificationToastStack() {
                 type="button"
                 onClick={() => dispatch(dismissToast(toast.id))}
                 className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg shrink-0 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
-                aria-label="Dismiss notification"
+                aria-label={t('errors.dismiss')}
               >
                 <X size={15} />
               </button>

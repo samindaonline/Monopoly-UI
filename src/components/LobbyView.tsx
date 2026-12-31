@@ -15,10 +15,12 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { auth } from '../firebase/client';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setRoomError } from '../store/slices/roomSlice';
 import type { RoomSummary } from '../types/monopoly';
 import { ActionErrorToast } from './ActionErrorToast';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { ModernSelect } from './ModernSelect';
 import { MonivoLogoMark, MonivoWordmark } from './MonivoBrand';
 import { MonivoLoadingScreen } from './MonivoLoadingScreen';
@@ -30,6 +32,7 @@ interface LobbyViewProps {
 
 export function LobbyView({ user }: LobbyViewProps) {
   const dispatch = useAppDispatch();
+  const { t } = useTranslation();
   const roomError = useAppSelector((s) => s.room.error);
   const connectionStatus = useAppSelector((s) => s.room.connectionStatus);
 
@@ -128,7 +131,7 @@ export function LobbyView({ user }: LobbyViewProps) {
             parsed.error.includes('permission-denied') ||
             parsed.error.includes('Missing or insufficient permissions')
           ) {
-            return 'Permission denied while accessing this table. Check the room code and make sure your account is verified.';
+            return t('lobby.permissionDenied');
           }
           return parsed.error;
         }
@@ -141,7 +144,7 @@ export function LobbyView({ user }: LobbyViewProps) {
   };
 
   const verificationWarning = !user.emailVerified
-    ? 'Your Google email is not verified yet. Please verify your email before creating or joining tables.'
+    ? t('lobby.verifyEmailWarning')
     : null;
 
   const toastError = roomError || verificationWarning;
@@ -155,7 +158,7 @@ export function LobbyView({ user }: LobbyViewProps) {
       roomService.subscribeToRoom(code);
     } catch (error) {
       setActiveAction(null);
-      setJoinError(extractLobbyError(error, 'Could not open this table.'));
+      setJoinError(extractLobbyError(error, t('lobby.errorOpenTable')));
     }
   };
 
@@ -165,11 +168,11 @@ export function LobbyView({ user }: LobbyViewProps) {
     dispatch(setRoomError(null));
 
     if (!user.emailVerified) {
-      setCreateError('Please verify your Google email before creating a room.');
+      setCreateError(t('lobby.verifyEmailCreate'));
       return;
     }
     if (!hostName.trim()) {
-      setCreateError('Enter your name to open a room as Banker.');
+      setCreateError(t('lobby.errorEnterName'));
       return;
     }
 
@@ -196,7 +199,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         },
       });
     } catch (error) {
-      setCreateError(extractLobbyError(error, 'Could not create room.'));
+      setCreateError(extractLobbyError(error, t('lobby.errorCreateFailed')));
     } finally {
       setSubmitting(false);
     }
@@ -208,16 +211,16 @@ export function LobbyView({ user }: LobbyViewProps) {
     dispatch(setRoomError(null));
 
     if (!user.emailVerified) {
-      setJoinError('Please verify your Google email before joining a room.');
+      setJoinError(t('lobby.verifyEmailJoin'));
       return;
     }
     const code = joinCode.trim().toUpperCase();
     if (code.length !== 6) {
-      setJoinError('Enter the full 6-character room code.');
+      setJoinError(t('lobby.errorEnterRoomCode'));
       return;
     }
     if (!playerName.trim()) {
-      setJoinError('Enter your player name.');
+      setJoinError(t('lobby.errorEnterPlayerName'));
       return;
     }
 
@@ -229,7 +232,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         playerName: playerName.trim(),
       });
     } catch (error) {
-      setJoinError(extractLobbyError(error, 'Could not join room.'));
+      setJoinError(extractLobbyError(error, t('lobby.errorJoinFailed')));
     } finally {
       setSubmitting(false);
     }
@@ -249,24 +252,24 @@ export function LobbyView({ user }: LobbyViewProps) {
           variant="fullscreen"
           statusText={
             activeAction === 'create'
-              ? 'Preparing the board...'
-              : 'Loading room...'
+              ? t('loading.preparingBoard')
+              : t('loading.loadingRoom')
           }
         />
       )}
 
       {/* Clean Top Bar */}
       <header className="sticky top-0 z-20 border-b border-slate-200/80 dark:border-slate-800/90 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
             <MonivoLogoMark size="md" />
             <MonivoWordmark size="md" />
           </div>
 
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="hidden sm:flex items-center gap-2 pr-1 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <div className="hidden md:flex items-center gap-2 pr-1 min-w-0">
               <PlayerAvatar
-                name={user.displayName || user.email || 'Player'}
+                name={user.displayName || user.email || t('common.player')}
                 color="#009E60"
                 photoUrl={
                   user.photoURL && user.photoURL.startsWith('https://')
@@ -275,17 +278,19 @@ export function LobbyView({ user }: LobbyViewProps) {
                 }
                 size="sm"
               />
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[180px]">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[160px]">
                 {user.displayName || user.email}
               </span>
             </div>
+            <LanguageSwitcher compact />
             <button
               type="button"
               onClick={handleSignOut}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label={t('auth.signOut')}
             >
               <LogOut size={14} />
-              Sign out
+              <span className="hidden sm:inline">{t('auth.signOut')}</span>
             </button>
           </div>
         </div>
@@ -312,10 +317,10 @@ export function LobbyView({ user }: LobbyViewProps) {
           </div>
 
           <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 text-balance pt-1">
-            Your table, ready in seconds
+            {t('lobby.heroTitle')}
           </h1>
           <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
-            Host a new banking table with live deeds and board sync, or join a friend&apos;s room using a 6-character code.
+            {t('lobby.heroSubtitle')}
           </p>
         </motion.section>
 
@@ -337,10 +342,10 @@ export function LobbyView({ user }: LobbyViewProps) {
               </span>
               <div className="min-w-0">
                 <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-slate-100 leading-tight">
-                  Create Room
+                  {t('lobby.createRoom')}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                  Open a new table as Banker and customize cash rules or board themes anytime.
+                  {t('lobby.createRoomDesc')}
                 </p>
               </div>
             </div>
@@ -351,7 +356,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                   className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
                   htmlFor="host-name"
                 >
-                  Banker Name
+                  {t('lobby.bankerNameLabel')}
                 </label>
                 <input
                   id="host-name"
@@ -361,7 +366,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                     setHostName(e.target.value);
                     if (createError) setCreateError(null);
                   }}
-                  placeholder="Your name"
+                  placeholder={t('lobby.yourNamePlaceholder')}
                   maxLength={28}
                   className="w-full min-h-[46px] px-3.5 py-2.5 text-sm sm:text-base bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#009E60]/60 focus:border-[#009E60] transition-colors"
                   required
@@ -376,7 +381,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                 >
                   <span className="inline-flex items-center gap-2">
                     <SlidersHorizontal size={14} className="text-[#009E60] dark:text-emerald-400" />
-                    {showAdvanced ? 'Hide room rules' : 'Customize table name, currency & rules'}
+                    {showAdvanced ? t('lobby.hideRules') : t('lobby.customizeRules')}
                   </span>
                   <ChevronDown
                     size={15}
@@ -399,14 +404,14 @@ export function LobbyView({ user }: LobbyViewProps) {
                             className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
                             htmlFor="room-name"
                           >
-                            Table Name
+                            {t('lobby.roomNameLabel')}
                           </label>
                           <input
                             id="room-name"
                             type="text"
                             value={roomName}
                             onChange={(e) => setRoomName(e.target.value)}
-                            placeholder="Game Night"
+                            placeholder={t('lobby.roomNamePlaceholder')}
                             maxLength={40}
                             className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#009E60]/60 focus:border-[#009E60]"
                           />
@@ -418,12 +423,12 @@ export function LobbyView({ user }: LobbyViewProps) {
                               className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
                               htmlFor="currency-select"
                             >
-                              Currency
+                              {t('lobby.currencyLabel')}
                             </label>
                             <ModernSelect
                               id="currency-select"
                               accent="emerald"
-                              sheetTitle="Select Currency"
+                              sheetTitle={t('lobby.selectCurrency')}
                               value={currencySymbol}
                               onChange={setCurrencySymbol}
                               options={[
@@ -441,7 +446,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                               className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
                               htmlFor="starting-cash"
                             >
-                              Start Cash
+                              {t('lobby.startingCashLabel')}
                             </label>
                             <input
                               id="starting-cash"
@@ -460,7 +465,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                               className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
                               htmlFor="pass-go"
                             >
-                              Pass GO
+                              {t('lobby.passGoLabel')}
                             </label>
                             <input
                               id="pass-go"
@@ -477,7 +482,7 @@ export function LobbyView({ user }: LobbyViewProps) {
 
                         <label className="flex items-center justify-between gap-4 min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer">
                           <span className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200">
-                            Unlimited Bank Reserve
+                            {t('lobby.unlimitedBankLabel')}
                           </span>
                           <input
                             type="checkbox"
@@ -515,7 +520,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#009E60] hover:bg-[#008852] disabled:opacity-60 text-white font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
                 >
                   <Plus size={18} />
-                  {submitting && activeAction === 'create' ? 'Opening table...' : 'Create Room'}
+                  {submitting && activeAction === 'create' ? t('lobby.creatingButton') : t('lobby.createButton')}
                 </motion.button>
               </div>
             </form>
@@ -539,16 +544,16 @@ export function LobbyView({ user }: LobbyViewProps) {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-slate-100 leading-tight">
-                    Join Room
+                    {t('lobby.joinRoom')}
                   </h2>
                   {inviteDetected && (
                     <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/70 px-1.5 py-0.5 rounded">
-                      Invite
+                      {t('lobby.inviteBadge')}
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                  Enter the 6-character table code shared by your Banker to jump straight in.
+                  {t('lobby.joinRoomDesc')}
                 </p>
               </div>
             </div>
@@ -559,7 +564,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                   className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
                   htmlFor="room-code"
                 >
-                  Room Code
+                  {t('lobby.roomCodeLabel')}
                 </label>
                 <div className="relative">
                   <KeyRound
@@ -580,7 +585,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                       );
                       if (joinError) setJoinError(null);
                     }}
-                    placeholder="MK7492"
+                    placeholder={t('lobby.roomCodePlaceholder')}
                     maxLength={6}
                     autoComplete="off"
                     className="w-full min-h-[48px] pl-10 pr-4 py-2.5 text-lg font-mono font-bold tracking-[0.18em] uppercase bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-600 transition-colors"
@@ -596,7 +601,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                       exit={{ opacity: 0 }}
                       className="mt-2 text-xs text-slate-400 dark:text-slate-500"
                     >
-                      Checking table code...
+                      {t('lobby.checkingCode')}
                     </motion.p>
                   )}
                   {!previewLoading && roomPreview && (
@@ -623,7 +628,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                   className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
                   htmlFor="player-name"
                 >
-                  Player Name
+                  {t('lobby.yourNameLabel')}
                 </label>
                 <input
                   id="player-name"
@@ -633,7 +638,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                     setPlayerName(e.target.value);
                     if (joinError) setJoinError(null);
                   }}
-                  placeholder="Your name"
+                  placeholder={t('lobby.yourNamePlaceholder')}
                   maxLength={28}
                   className="w-full min-h-[46px] px-3.5 py-2.5 text-sm sm:text-base bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-600 transition-colors"
                   required
@@ -662,7 +667,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                   disabled={submitting}
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
                 >
-                  {submitting && activeAction === 'join' ? 'Joining table...' : 'Join Room'}
+                  {submitting && activeAction === 'join' ? t('lobby.joiningButton') : t('lobby.joinButton')}
                   <ArrowRight size={18} />
                 </motion.button>
               </div>
@@ -680,10 +685,10 @@ export function LobbyView({ user }: LobbyViewProps) {
           >
             <div className="flex items-center justify-between px-1">
               <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                Your Active Tables
+                {t('lobby.activeTables')}
               </h2>
               <span className="font-num text-xs font-semibold text-slate-500 dark:text-slate-400">
-                {myRooms.length} {myRooms.length === 1 ? 'table' : 'tables'}
+                {myRooms.length} {myRooms.length === 1 ? t('lobby.tableSingle') : t('lobby.tablePlural')}
               </span>
             </div>
 
@@ -706,7 +711,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                         }`}
                       >
                         {r.isBanker && <ShieldCheck size={11} />}
-                        {r.isBanker ? 'Banker' : 'Player'}
+                        {r.isBanker ? t('lobby.roleBanker') : t('lobby.rolePlayer')}
                       </span>
                     </div>
 
@@ -716,7 +721,9 @@ export function LobbyView({ user }: LobbyViewProps) {
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Users size={13} />
-                        {r.playerCount} {r.playerCount === 1 ? 'player' : 'players'}
+                        {r.playerCount === 1
+                          ? t('lobby.playerCount', { count: r.playerCount })
+                          : t('lobby.playersCount', { count: r.playerCount })}
                       </span>
                     </div>
                   </div>
@@ -726,7 +733,7 @@ export function LobbyView({ user }: LobbyViewProps) {
                     onClick={() => handleOpenMyRoom(r.code)}
                     className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-[#009E60] dark:bg-slate-800 dark:hover:bg-[#009E60] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    Resume
+                    {t('lobby.resume')}
                     <ArrowRight size={14} />
                   </button>
                 </div>

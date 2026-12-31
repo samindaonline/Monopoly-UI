@@ -90,8 +90,18 @@ export interface Loan {
   updatedAt: number;
 }
 
-export type AgreementStatus = 'pending' | 'active' | 'settled' | 'declined' | 'voided';
+export type AgreementStatus =
+  | 'proposed'
+  | 'pending'
+  | 'active'
+  | 'settled'
+  | 'declined'
+  | 'voided';
 export type AgreementCashDirection = 'proposer_pays' | 'counterparty_pays' | 'none';
+
+export function isProposedTradeStatus(status: AgreementStatus): boolean {
+  return status === 'proposed' || status === 'pending';
+}
 
 export interface AgreementClause {
   id: string;
@@ -113,6 +123,12 @@ export interface Agreement {
   title: string;
   terms: string;
   clauses: AgreementClause[];
+  partyAApproved?: boolean;
+  partyBApproved?: boolean;
+  lastEditedBy?: string;
+  partyAPropertyIndexes?: number[];
+  partyBPropertyIndexes?: number[];
+  deedsSettled?: boolean;
   pendingApprovalBy?: string;
   cancelRequestedBy?: string;
   cashTransferAmount: number;
@@ -222,6 +238,7 @@ export interface RoomSummary {
   boardEnabled?: boolean;
   diceEnabled?: boolean;
   loansEnabled?: boolean;
+  agreementsEnabled?: boolean;
 }
 
 export interface RoomState {
@@ -235,6 +252,7 @@ export interface RoomState {
   diceOrderEnabled: boolean;
   diceTurnOrder: string[];
   loansEnabled: boolean;
+  agreementsEnabled: boolean;
   standaloneDice: StandaloneDiceState | null;
   createdAt: number;
   players: Player[];
@@ -254,6 +272,7 @@ export interface RoomEventPayload {
   diceOrderEnabled?: boolean;
   diceTurnOrder?: string[];
   loansEnabled?: boolean;
+  agreementsEnabled?: boolean;
   standaloneDice?: StandaloneDiceState | null;
   transaction?: Transaction;
   loan?: Loan;
@@ -374,6 +393,7 @@ export interface BoardSpaceOverride {
   mortgagedAtRound?: number | null;
   houses?: number;
   hasHotel?: boolean;
+  lastTradeId?: string;
   configStatus?: SpaceConfigStatus;
 }
 

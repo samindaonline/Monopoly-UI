@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react';
+import { useTranslation } from '../i18n';
 import {
   COLOR_GROUP_META,
   COLOR_GROUP_SORT_ORDER,
@@ -28,26 +29,27 @@ export function ColorSwatchFilter({
   colorOverrides,
   className = '',
 }: ColorSwatchFilterProps) {
+  const { t } = useTranslation();
   const getGroupTitle = (g: PropertyColorGroup) =>
     g === 'railroad'
-      ? 'Airports'
+      ? t('colorFilter.airports')
       : g === 'utility'
-        ? 'Utilities'
+        ? t('colorFilter.utilities')
         : COLOR_GROUP_META[g].label;
 
   return (
     <div
       className={`flex items-center gap-1.5 flex-wrap ${className}`}
       role="group"
-      aria-label="Filter by color group"
+      aria-label={t('colorFilter.ariaLabel')}
     >
       {/* All colors swatch */}
       <button
         type="button"
         onClick={() => onChange('all')}
-        aria-label="All colors"
+        aria-label={t('colorFilter.allColors')}
         aria-pressed={value === 'all'}
-        title="All colors"
+        title={t('colorFilter.allColors')}
         className={`relative w-8 h-8 min-w-[32px] min-h-[32px] rounded-full inline-flex items-center justify-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
           value === 'all'
             ? 'ring-2 ring-offset-2 ring-emerald-500 dark:ring-offset-slate-900 scale-105'

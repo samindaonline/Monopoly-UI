@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { MONIVO_OWL_SRC } from './MonivoBrand';
 
 interface MonivoLoadingScreenProps {
@@ -7,10 +8,12 @@ interface MonivoLoadingScreenProps {
 }
 
 export function MonivoLoadingScreen({
-  statusText = 'Connecting to Monivo...',
+  statusText,
   variant = 'fullscreen',
   className = '',
 }: MonivoLoadingScreenProps) {
+  const { t } = useTranslation();
+  const resolvedStatus = statusText ?? t('loading.connecting');
   const containerClasses =
     variant === 'fullscreen'
       ? 'fixed inset-0 z-50 min-h-[100dvh] w-full bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-between overflow-hidden'
@@ -20,7 +23,7 @@ export function MonivoLoadingScreen({
     <div
       role="status"
       aria-live="polite"
-      aria-label={statusText}
+      aria-label={resolvedStatus}
       className={`${containerClasses} ${className}`}
     >
       {/* Top spacer to keep center stack optically balanced above the footer */}
@@ -151,7 +154,7 @@ export function MonivoLoadingScreen({
 
         {/* Clean, jitter-free status line */}
         <p className="font-display font-semibold text-sm sm:text-base tracking-tight text-slate-700 dark:text-slate-200 min-h-[1.5rem] max-w-xs mx-auto leading-snug">
-          {statusText}
+          {resolvedStatus}
         </p>
       </div>
 

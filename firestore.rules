@@ -124,7 +124,7 @@ service cloud.firestore {
 
     function isValidRoom(data, roomCode) {
       return data.keys().hasAll(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'standaloneDice', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'agreementsEnabled', 'standaloneDice', 'createdAt', 'updatedAt'])
         && data.code == roomCode
         && isValidRoomCode(data.code)
         && isValidId(data.ownerUid)
@@ -139,6 +139,7 @@ service cloud.firestore {
         && (!('diceTurnOrder' in data) || (data.diceTurnOrder is list && data.diceTurnOrder.size() <= 16 && (data.diceTurnOrder.size() == 0 || isValidId(data.diceTurnOrder[0]))))
         && !(('boardEnabled' in data && data.boardEnabled == true) && ('diceEnabled' in data && data.diceEnabled == true))
         && (!('loansEnabled' in data) || data.loansEnabled is bool)
+        && (!('agreementsEnabled' in data) || data.agreementsEnabled is bool)
         && (!('standaloneDice' in data) || isValidStandaloneDice(data.standaloneDice))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -239,24 +240,37 @@ service cloud.firestore {
 
     function isValidAgreement(data, agreementId) {
       return data.keys().hasAll(['id', 'proposerId', 'proposerName', 'counterpartyId', 'counterpartyName', 'title', 'terms', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'cashSettled', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'proposerId', 'proposerName', 'counterpartyId', 'counterpartyName', 'title', 'terms', 'clauses', 'pendingApprovalBy', 'cancelRequestedBy', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'cashSettled', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'proposerId', 'proposerName', 'counterpartyId', 'counterpartyName', 'title', 'terms', 'clauses', 'partyAApproved', 'partyBApproved', 'lastEditedBy', 'partyAPropertyIndexes', 'partyBPropertyIndexes', 'deedsSettled', 'pendingApprovalBy', 'cancelRequestedBy', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'cashSettled', 'status', 'createdBy', 'createdAt', 'updatedAt'])
         && data.id == agreementId
         && isValidId(data.id) && data.id.size() <= 64
-        && data.proposerId is string && data.proposerId.size() >= 1 && data.proposerId.size() <= 128
+        && isValidId(data.proposerId) && data.proposerId.size() <= 128
         && data.proposerName is string && data.proposerName.size() >= 1 && data.proposerName.size() <= 40
-        && data.counterpartyId is string && data.counterpartyId.size() >= 1 && data.counterpartyId.size() <= 128
+        && isValidId(data.counterpartyId) && data.counterpartyId.size() <= 128
+        && data.proposerId != data.counterpartyId
         && data.counterpartyName is string && data.counterpartyName.size() >= 1 && data.counterpartyName.size() <= 40
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
         && data.terms is string && data.terms.size() <= 240
         && (!('clauses' in data) || isValidAgreementClauses(data.clauses))
+        && (!('partyAApproved' in data) || data.partyAApproved is bool)
+        && (!('partyBApproved' in data) || data.partyBApproved is bool)
+        && (!('lastEditedBy' in data) || isValidId(data.lastEditedBy))
+        && (!('partyAPropertyIndexes' in data) || (data.partyAPropertyIndexes is list && data.partyAPropertyIndexes.size() <= 28 && (data.partyAPropertyIndexes.size() == 0 || (data.partyAPropertyIndexes[0] is number && data.partyAPropertyIndexes[0] >= 0 && data.partyAPropertyIndexes[0] <= 39))))
+        && (!('partyBPropertyIndexes' in data) || (data.partyBPropertyIndexes is list && data.partyBPropertyIndexes.size() <= 28 && (data.partyBPropertyIndexes.size() == 0 || (data.partyBPropertyIndexes[0] is number && data.partyBPropertyIndexes[0] >= 0 && data.partyBPropertyIndexes[0] <= 39))))
+        && (!('deedsSettled' in data) || data.deedsSettled is bool)
         && (!('pendingApprovalBy' in data) || isValidId(data.pendingApprovalBy))
         && (!('cancelRequestedBy' in data) || isValidId(data.cancelRequestedBy))
-        && (data.terms.size() >= 1 || ('clauses' in data && data.clauses.size() >= 1))
+        && (
+          data.terms.size() >= 1
+          || ('clauses' in data && data.clauses.size() >= 1)
+          || data.cashTransferAmount > 0
+          || ('partyAPropertyIndexes' in data && data.partyAPropertyIndexes.size() >= 1)
+          || ('partyBPropertyIndexes' in data && data.partyBPropertyIndexes.size() >= 1)
+        )
         && data.cashTransferAmount is number && data.cashTransferAmount >= 0 && data.cashTransferAmount <= 100000000
         && data.cashDirection in ['proposer_pays', 'counterparty_pays', 'none']
         && data.settleOnAccept is bool
         && data.cashSettled is bool
-        && data.status in ['pending', 'active', 'settled', 'declined', 'voided']
+        && data.status in ['proposed', 'pending', 'active', 'settled', 'declined', 'voided']
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -413,7 +427,7 @@ service cloud.firestore {
 
     function isValidBoardSpaceOverride(data, spaceId) {
       return data.keys().hasAll(['id', 'index', 'name', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownershipStatus', 'configStatus', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'index', 'name', 'groupName', 'icon', 'colorHex', 'taxAmount', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownerId', 'ownerName', 'ownershipStatus', 'mortgageRoundsRemaining', 'mortgagedAtRound', 'houses', 'hasHotel', 'configStatus', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'index', 'name', 'groupName', 'icon', 'colorHex', 'taxAmount', 'purchasePrice', 'mortgageValue', 'baseRent', 'rent1House', 'rent2Houses', 'rent3Houses', 'rent4Houses', 'rentHotel', 'houseCost', 'hotelCost', 'ownerId', 'ownerName', 'ownershipStatus', 'mortgageRoundsRemaining', 'mortgagedAtRound', 'houses', 'hasHotel', 'lastTradeId', 'configStatus', 'updatedAt'])
         && data.id == spaceId
         && isValidId(data.id) && data.id.size() <= 64
         && data.index is number && data.index >= 0 && data.index <= 39
@@ -439,6 +453,7 @@ service cloud.firestore {
         && (!('mortgagedAtRound' in data) || (data.mortgagedAtRound is number && data.mortgagedAtRound >= 0 && data.mortgagedAtRound <= 1000000))
         && (!('houses' in data) || (data.houses is number && data.houses >= 0 && data.houses <= 4))
         && (!('hasHotel' in data) || data.hasHotel is bool)
+        && (!('lastTradeId' in data) || (isValidId(data.lastTradeId) && data.lastTradeId.size() <= 64))
         && data.configStatus in ['placeholder', 'configured']
         && data.updatedAt is timestamp;
     }
@@ -488,6 +503,7 @@ service cloud.firestore {
         && (!('diceTurnOrder' in incoming()) || incoming().diceTurnOrder.size() == 0)
         && !('standaloneDice' in incoming())
         && (!('loansEnabled' in incoming()) || incoming().loansEnabled == false)
+        && (!('agreementsEnabled' in incoming()) || incoming().agreementsEnabled == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -521,10 +537,10 @@ service cloud.firestore {
             request.auth.uid in existing().memberUids
             && incoming().diff(existing()).affectedKeys().hasOnly(['bankBalance', 'updatedAt'])
           )
-          // Action: Room creator (Banker) manages room settings, board/dice/loans activation, roll order, or membership
+          // Action: Room creator (Banker) manages room settings, board/dice/loans/trades activation, roll order, or membership
           || (
             existing().ownerUid == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'standaloneDice', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'agreementsEnabled', 'standaloneDice', 'updatedAt'])
           )
           // Action: Active member rolls standalone sidebar dice (atomic turnPhase + rollSeq lock)
           || (
@@ -831,7 +847,7 @@ service cloud.firestore {
           && isRoomBankerOrOwner(roomCode);
       }
 
-      // Agreements subcollection
+      // Trades subcollection (stored at /agreements for backward room compatibility)
       match /agreements/{agreementId} {
         allow get, list: if isVerified() && isRoomMember(roomCode);
 
@@ -839,7 +855,16 @@ service cloud.firestore {
           && isValidId(agreementId)
           && isValidAgreement(incoming(), agreementId)
           && isRoomMember(roomCode)
+          && get(/databases/$(database)/documents/rooms/$(roomCode)).data.agreementsEnabled == true
           && incoming().createdBy == request.auth.uid
+          && incoming().proposerId == request.auth.uid
+          && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().counterpartyId))
+          && incoming().clauses.size() == 0
+          && incoming().status == 'proposed'
+          && incoming().partyAApproved == true
+          && incoming().partyBApproved == false
+          && incoming().cashSettled == false
+          && (!('deedsSettled' in incoming()) || incoming().deedsSettled == false)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
 
@@ -847,57 +872,87 @@ service cloud.firestore {
           && isValidId(agreementId)
           && isValidAgreement(incoming(), agreementId)
           && isRoomMember(roomCode)
-          && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid || isRoomBankerOrOwner(roomCode))
+          && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
           && incoming().id == existing().id
           && incoming().createdBy == existing().createdBy
           && incoming().createdAt == existing().createdAt
+          && incoming().proposerId == existing().proposerId
+          && incoming().counterpartyId == existing().counterpartyId
           && incoming().updatedAt == request.time
-          && (existing().status == 'pending' || existing().status == 'active')
+          && (existing().status in ['proposed', 'pending', 'active'])
           && (
+            // Two-way editing of a proposed trade (sets editor's flag true and resets partner's flag false)
             (
-              existing().status == 'pending'
-              && incoming().status == 'pending'
-              && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['clauses', 'pendingApprovalBy', 'updatedAt'])
+              existing().status in ['proposed', 'pending']
+              && incoming().status in ['proposed', 'pending']
+              && incoming().clauses.size() == 0
+              && (
+                (request.auth.uid == existing().proposerId && incoming().partyAApproved == true && incoming().partyBApproved == false)
+                || (request.auth.uid == existing().counterpartyId && incoming().partyBApproved == true && incoming().partyAApproved == false)
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'terms', 'clauses', 'cashTransferAmount', 'cashDirection', 'settleOnAccept', 'partyAPropertyIndexes', 'partyBPropertyIndexes', 'partyAApproved', 'partyBApproved', 'lastEditedBy', 'pendingApprovalBy', 'status', 'updatedAt'])
             )
+            // Toggle own approval flag; transitions to 'active' ONLY when both flags are true
             || (
-              existing().status == 'pending'
-              && incoming().status in ['active', 'settled', 'declined', 'voided']
-              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cashSettled', 'pendingApprovalBy', 'updatedAt'])
+              existing().status in ['proposed', 'pending']
+              && (
+                (
+                  request.auth.uid == existing().proposerId
+                  && incoming().partyBApproved == (('partyBApproved' in existing()) ? existing().partyBApproved : (existing().pendingApprovalBy == existing().proposerId))
+                )
+                || (
+                  request.auth.uid == existing().counterpartyId
+                  && incoming().partyAApproved == (('partyAApproved' in existing()) ? existing().partyAApproved : (existing().pendingApprovalBy != existing().proposerId))
+                )
+              )
+              && (
+                (
+                  incoming().status == 'active'
+                  && incoming().partyAApproved == true
+                  && incoming().partyBApproved == true
+                  && !('pendingApprovalBy' in incoming())
+                )
+                || (
+                  incoming().status in ['proposed', 'pending']
+                  && !(incoming().partyAApproved == true && incoming().partyBApproved == true)
+                )
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['partyAApproved', 'partyBApproved', 'pendingApprovalBy', 'status', 'cashSettled', 'deedsSettled', 'updatedAt'])
             )
-            || (
-              existing().status == 'active'
-              && incoming().status in ['active', 'settled']
-              && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['clauses', 'status', 'updatedAt'])
-            )
+            // Request / keep-active / withdraw mutual cancellation on active trade
             || (
               existing().status == 'active'
               && incoming().status == 'active'
-              && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
               && incoming().diff(existing()).affectedKeys().hasOnly(['cancelRequestedBy', 'updatedAt'])
             )
-            || (
-              existing().status == 'active'
-              && incoming().status == 'voided'
-              && ('cancelRequestedBy' in existing())
-              && existing().cancelRequestedBy != request.auth.uid
-              && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
-              && !('cancelRequestedBy' in incoming())
-              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelRequestedBy', 'updatedAt'])
-            )
+            // Legacy/deferred cash settle or complete active trade
             || (
               existing().status == 'active'
               && incoming().status == 'settled'
-              && existing().cashTransferAmount > 0
-              && !existing().cashSettled
               && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cashSettled', 'updatedAt'])
             )
           );
 
         allow delete: if isVerified()
           && isValidId(agreementId)
-          && isRoomBankerOrOwner(roomCode);
+          && (
+            isRoomBankerOrOwner(roomCode)
+            || (
+              isRoomMember(roomCode)
+              && (
+                (
+                  existing().status in ['proposed', 'pending']
+                  && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
+                )
+                || (
+                  existing().status == 'active'
+                  && ('cancelRequestedBy' in existing())
+                  && existing().cancelRequestedBy != request.auth.uid
+                  && (existing().proposerId == request.auth.uid || existing().counterpartyId == request.auth.uid)
+                )
+              )
+            )
+          );
       }
 
       // Notifications subcollection
@@ -1269,6 +1324,40 @@ service cloud.firestore {
               && ('ownerId' in incoming()) && incoming().ownerId != request.auth.uid
               && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId))
               && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'updatedAt'])
+            )
+            // Atomic property deed swap triggered by mutually approved Trade activation
+            || (
+              ('lastTradeId' in incoming())
+              && isValidId(incoming().lastTradeId)
+              && (existing().ownershipStatus == 'owned' || existing().ownershipStatus == 'mortgaged')
+              && (!('houses' in existing()) || existing().houses == 0)
+              && (!('hasHotel' in existing()) || existing().hasHotel == false)
+              && incoming().ownershipStatus == existing().ownershipStatus
+              && ('ownerId' in incoming()) && incoming().ownerId != existing().ownerId
+              && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(incoming().ownerId))
+              && get(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.status in ['proposed', 'pending']
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.status == 'active'
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.partyAApproved == true
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.partyBApproved == true
+              && (
+                getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.proposerId == request.auth.uid
+                || getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.counterpartyId == request.auth.uid
+              )
+              && (
+                (
+                  existing().ownerId == getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.proposerId
+                  && incoming().ownerId == getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.counterpartyId
+                  && ('partyAPropertyIndexes' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data)
+                  && existing().index in getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.partyAPropertyIndexes
+                )
+                || (
+                  existing().ownerId == getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.counterpartyId
+                  && incoming().ownerId == getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.proposerId
+                  && ('partyBPropertyIndexes' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data)
+                  && existing().index in getAfter(/databases/$(database)/documents/rooms/$(roomCode)/agreements/$(incoming().lastTradeId)).data.partyBPropertyIndexes
+                )
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'lastTradeId', 'updatedAt'])
             )
           );
 

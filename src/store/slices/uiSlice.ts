@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { BankerTab, SidebarView } from '../../types/monopoly';
+import { applyLanguage, getStoredLanguage, setLanguagePref, type AppLanguage } from '../../i18n/core';
 import { isSoundEnabled, setSoundEnabledPref } from '../../utils/soundEffects';
 import { applyTheme, getStoredTheme, setThemePref, type ThemeMode } from '../../utils/theme';
 import { clearRoomState } from '../actions';
@@ -54,11 +55,14 @@ export interface UiSliceState {
   auctionModalMinimized: boolean;
   soundEnabled: boolean;
   theme: ThemeMode;
+  language: AppLanguage;
   rulesViewMode: RulesViewMode;
 }
 
 const initialTheme = getStoredTheme();
 applyTheme(initialTheme);
+const initialLanguage = getStoredLanguage();
+applyLanguage(initialLanguage);
 
 const initialState: UiSliceState = {
   activeView: 'workspace',
@@ -71,6 +75,7 @@ const initialState: UiSliceState = {
   auctionModalMinimized: false,
   soundEnabled: isSoundEnabled(),
   theme: initialTheme,
+  language: initialLanguage,
   rulesViewMode: getStoredRulesMode(),
 };
 
@@ -123,6 +128,10 @@ const uiSlice = createSlice({
       state.theme = action.payload;
       setThemePref(action.payload);
     },
+    setLanguage(state, action: PayloadAction<AppLanguage>) {
+      state.language = action.payload;
+      setLanguagePref(action.payload);
+    },
     setRulesViewMode(state, action: PayloadAction<RulesViewMode>) {
       state.rulesViewMode = action.payload;
       setRulesModePref(action.payload);
@@ -134,6 +143,7 @@ const uiSlice = createSlice({
       desktopSidebarCollapsed: state.desktopSidebarCollapsed,
       soundEnabled: state.soundEnabled,
       theme: state.theme,
+      language: state.language,
       rulesViewMode: state.rulesViewMode,
     }));
   },
@@ -150,6 +160,7 @@ export const {
   setAuctionModalMinimized,
   toggleSoundEnabled,
   setTheme,
+  setLanguage,
   setRulesViewMode,
 } = uiSlice.actions;
 export default uiSlice.reducer;

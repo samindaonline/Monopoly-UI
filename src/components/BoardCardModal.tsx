@@ -23,6 +23,7 @@ import {
   MONOPOLY_GLOBAL_SPACES,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import type {
   BoardCard,
   BoardCardParams,
@@ -128,6 +129,7 @@ export function DrawnCardModal({
   dismissing = false,
   passGoAmount = 2000,
 }: DrawnCardModalProps) {
+  const { t } = useTranslation();
   const isChance = drawnCard?.deck === 'chance';
   const actionType: CardActionType = drawnCard
     ? normalizeCardActionType(drawnCard.card.actionType)
@@ -147,7 +149,7 @@ export function DrawnCardModal({
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={isChance ? 'Chance Card' : 'Community Chest Card'}
+          aria-label={isChance ? t('card.chanceCardLabel') : t('card.chestTitle')}
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -178,10 +180,10 @@ export function DrawnCardModal({
                 {isChance ? <HelpCircle size={22} /> : <Package size={22} />}
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-widest opacity-80">
-                    {isChance ? 'Chance Card' : 'Community Chest'}
+                    {isChance ? t('card.chanceCardLabel') : t('card.chestTitle')}
                   </p>
                   <p className="text-xs font-semibold opacity-90">
-                    Drawn by {drawnCard.drawnByName}
+                    {t('card.drawnBy', { name: drawnCard.drawnByName })}
                   </p>
                 </div>
               </div>
@@ -198,8 +200,8 @@ export function DrawnCardModal({
                         ? 'hover:bg-black/10 text-slate-950'
                         : 'hover:bg-white/15 text-white'
                     }`}
-                    aria-label="Minimize card (keep pending)"
-                    title="Minimize — reopen from the Board anytime"
+                    aria-label={t('card.minimizeCardAria')}
+                    title={t('card.minimizeCardTitle')}
                   >
                     <X size={18} />
                   </button>
@@ -217,10 +219,10 @@ export function DrawnCardModal({
               </p>
 
               <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-950/50 px-4 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 space-y-1.5">
-                <p>Action: {computedSummary}</p>
+                <p>{t('card.actionLabel', { summary: computedSummary })}</p>
                 {isAutoAction && (
                   <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                    Auto: {meta.description}
+                    {t('card.autoLabel', { desc: meta.description })}
                   </p>
                 )}
               </div>
@@ -229,7 +231,7 @@ export function DrawnCardModal({
                 <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center justify-center gap-2">
                   <KeyRound size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
                   <span>
-                    Added to {drawnCard.drawnByName}&apos;s hand when applied — use anytime to leave Jail free.
+                    {t('card.addedToHandHint', { name: drawnCard.drawnByName })}
                   </span>
                 </div>
               )}
@@ -237,7 +239,7 @@ export function DrawnCardModal({
               {drawnCard.card.isPlaceholder && (
                 <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5">
                   <ShieldAlert size={14} />
-                  Sample placeholder card — Banker can customize card content anytime.
+                  {t('card.placeholderNotice')}
                 </div>
               )}
 
@@ -258,17 +260,17 @@ export function DrawnCardModal({
                   >
                     {dismissing
                       ? isAutoAction
-                        ? 'Applying Card...'
-                        : 'Closing...'
+                        ? t('card.applyingCard')
+                        : t('card.closing')
                       : isGoToJail
-                        ? 'Go to Jail'
+                        ? t('card.goToJail')
                         : isAutoAction
-                          ? 'Apply & Continue Turn'
-                          : 'Continue Turn'}
+                          ? t('card.applyContinue')
+                          : t('card.continueTurn')}
                   </motion.button>
                 ) : (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Waiting for {drawnCard.drawnByName} or the Banker to acknowledge this card...
+                    {t('card.waitingAck', { name: drawnCard.drawnByName })}
                   </p>
                 )}
               </div>
@@ -295,6 +297,7 @@ export function CardDeckManagerModal({
   readOnly = false,
   passGoAmount = 2000,
 }: CardDeckManagerModalProps) {
+  const { t } = useTranslation();
   const [activeDeck, setActiveDeck] = useState<CardDeckType>('chance');
   const [editingCard, setEditingCard] = useState<BoardCard | null>(null);
   const [saving, setSaving] = useState(false);
@@ -311,13 +314,13 @@ export function CardDeckManagerModal({
     () => [
       {
         value: NEAREST_AIRPORT_TILE_ID,
-        label: 'Nearest Airport',
-        sublabel: 'Moves to next airport ahead (2× rent if owned)',
+        label: t('card.nearestAirport'),
+        sublabel: t('card.nearestAirportSub'),
       },
       {
         value: NEAREST_UTILITY_TILE_ID,
-        label: 'Nearest Utility',
-        sublabel: 'Moves to next utility ahead (100× dice if owned)',
+        label: t('card.nearestUtility'),
+        sublabel: t('card.nearestUtilitySub'),
       },
       ...MONOPOLY_GLOBAL_SPACES.map((space) => ({
         value: space.id,
@@ -325,7 +328,7 @@ export function CardDeckManagerModal({
         sublabel: space.type.replace(/_/g, ' '),
       })),
     ],
-    []
+    [t]
   );
 
   const actionTypeOptions = useMemo(
@@ -422,14 +425,14 @@ export function CardDeckManagerModal({
     const cleanedParams = sanitizeCardParams(actionType, editingCard.params);
 
     if (actionType === 'move_to_tile' && !cleanedParams.targetTileId) {
-      setFormError('Please select a target board tile.');
+      setFormError(t('card.errSelectTarget'));
       return;
     }
 
     if (actionType === 'move_relative') {
       const steps = Number(cleanedParams.steps ?? 0);
       if (!Number.isFinite(steps) || steps === 0) {
-        setFormError('Enter a non-zero number of spaces (e.g. -3 or 4).');
+        setFormError(t('card.errNonZeroSteps'));
         return;
       }
     }
@@ -467,11 +470,7 @@ export function CardDeckManagerModal({
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={
-            readOnly
-              ? 'View Chance & Community Chest Cards'
-              : 'Manage Chance & Community Chest Cards'
-          }
+          aria-label={t('card.managerTitle')}
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -490,26 +489,26 @@ export function CardDeckManagerModal({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100">
-                    Card Deck Manager
+                    {t('card.managerTitle')}
                   </h2>
                   {readOnly && (
                     <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
                       <Lock size={11} />
-                      Read-only
+                      {t('card.readOnly')}
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {readOnly
-                    ? 'Active Chance and Community Chest rules. Only the Banker can edit decks.'
-                    : 'Configure structured Chance and Community Chest actions for this room.'}
+                    ? t('card.readOnlyDesc')
+                    : t('card.editDesc')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-                aria-label="Close card manager"
+                aria-label={t('card.closeManagerAria')}
               >
                 <X size={20} />
               </button>
@@ -531,7 +530,7 @@ export function CardDeckManagerModal({
                   }`}
                 >
                   <HelpCircle size={14} />
-                  Chance
+                  {t('card.chanceTitle')}
                 </button>
                 <button
                   type="button"
@@ -547,7 +546,7 @@ export function CardDeckManagerModal({
                   }`}
                 >
                   <Package size={14} />
-                  Community Chest
+                  {t('card.chestTitle')}
                 </button>
               </div>
 
@@ -562,7 +561,7 @@ export function CardDeckManagerModal({
                     className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 inline-flex items-center gap-1.5"
                   >
                     <RotateCcw size={14} className={resetting ? 'animate-spin' : ''} />
-                    {resetting ? 'Resetting...' : 'Reset to Default Cards'}
+                    {resetting ? t('card.resetting') : t('card.resetDefaults')}
                   </button>
                   <button
                     type="button"
@@ -570,7 +569,7 @@ export function CardDeckManagerModal({
                     className="min-h-[40px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     <Plus size={14} />
-                    Add Card
+                    {t('card.addCard')}
                   </button>
                 </div>
               )}
@@ -579,12 +578,13 @@ export function CardDeckManagerModal({
             <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
               {usingDefaults && (
                 <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-300">
-                  Using the preloaded Global Edition{' '}
-                  {activeDeck === 'chance' ? 'Chance' : 'Community Chest'} deck (
-                  {defaults.length} cards).
+                  {t('card.usingDefaultDeck', {
+                    deck: activeDeck === 'chance' ? t('card.chanceTitle') : t('card.chestTitle'),
+                    count: defaults.length,
+                  })}{' '}
                   {readOnly
-                    ? ' Only the Banker can customize these cards.'
-                    : ' Edit or add custom cards anytime — changes sync live for all players.'}
+                    ? t('card.onlyBankerCustomize')
+                    : t('card.editCustomLive')}
                 </div>
               )}
 
@@ -600,7 +600,7 @@ export function CardDeckManagerModal({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-display font-bold text-sm text-slate-900 dark:text-slate-100">
-                        {editingCard.id ? 'Edit Card' : 'Create Card'}
+                        {editingCard.id ? t('card.editCard') : t('card.createCard')}
                       </p>
                       <span
                         className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${getActionBadgeTone(editingActionType)}`}
@@ -612,11 +612,11 @@ export function CardDeckManagerModal({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="space-y-1">
                         <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                          Card Title
+                          {t('card.cardTitle')}
                         </label>
                         <input
                           type="text"
-                          placeholder="e.g. Flight to Hong Kong"
+                          placeholder={t('card.cardTitlePlaceholder')}
                           value={editingCard.title}
                           onChange={(e) =>
                             setEditingCard({ ...editingCard, title: e.target.value })
@@ -628,11 +628,11 @@ export function CardDeckManagerModal({
                       </div>
                       <div className="space-y-1">
                         <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                          Action Type
+                          {t('card.actionType')}
                         </label>
                         <ModernSelect
                           size="sm"
-                          sheetTitle="Select Card Action Type"
+                          sheetTitle={t('card.selectActionType')}
                           value={editingActionType}
                           onChange={(val) =>
                             handleActionTypeChange(val as CardActionType)
@@ -644,10 +644,10 @@ export function CardDeckManagerModal({
 
                     <div className="space-y-1">
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                        Card Description
+                        {t('card.cardDescription')}
                       </label>
                       <textarea
-                        placeholder="Instruction text displayed when this card is drawn"
+                        placeholder={t('card.cardDescPlaceholder')}
                         value={editingCard.description}
                         onChange={(e) =>
                           setEditingCard({ ...editingCard, description: e.target.value })
@@ -665,11 +665,11 @@ export function CardDeckManagerModal({
                         <>
                           <div className="space-y-1">
                             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                              Destination Tile
+                              {t('card.destinationTile')}
                             </label>
                             <ModernSelect
                               size="sm"
-                              sheetTitle="Destination Board Tile"
+                              sheetTitle={t('card.destinationTileSheet')}
                               value={editingParams.targetTileId ?? 'space_00_go'}
                               onChange={(val) => updateParams({ targetTileId: val })}
                               options={tileOptions}
@@ -684,7 +684,7 @@ export function CardDeckManagerModal({
                               }
                               className="rounded border-slate-300 dark:border-slate-700"
                             />
-                            Award Pass GO bonus ({passGoAmount.toLocaleString()}) if passing or landing on GO
+                            {t('card.passGoBonusLabel', { amount: passGoAmount.toLocaleString() })}
                           </label>
                         </>
                       )}
@@ -693,7 +693,7 @@ export function CardDeckManagerModal({
                         <div className="space-y-2.5">
                           <div className="space-y-1">
                             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                              Spaces to Move (negative moves backward)
+                              {t('card.spacesToMove')}
                             </label>
                             <input
                               type="number"
@@ -711,7 +711,7 @@ export function CardDeckManagerModal({
                               className="w-full sm:w-44 min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-num text-slate-900 dark:text-slate-100"
                             />
                             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              Example: -3 goes back 3 spaces; wraps smoothly past tile #0.
+                              {t('card.spacesMoveHint')}
                             </p>
                           </div>
                           <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
@@ -723,7 +723,7 @@ export function CardDeckManagerModal({
                               }
                               className="rounded border-slate-300 dark:border-slate-700"
                             />
-                            Award Pass GO bonus if moving forward past GO
+                            {t('card.passGoBonusForward')}
                           </label>
                         </div>
                       )}
@@ -734,7 +734,7 @@ export function CardDeckManagerModal({
                         editingActionType === 'pay_all_players') && (
                         <div className="space-y-1">
                           <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                            Amount
+                            {t('common.amount')}
                           </label>
                           <input
                             type="number"
@@ -757,7 +757,7 @@ export function CardDeckManagerModal({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div className="space-y-1">
                             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                              Cost per House
+                              {t('card.costPerHouse')}
                             </label>
                             <input
                               type="number"
@@ -776,7 +776,7 @@ export function CardDeckManagerModal({
                           </div>
                           <div className="space-y-1">
                             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                              Cost per Hotel
+                              {t('card.costPerHotel')}
                             </label>
                             <input
                               type="number"
@@ -801,25 +801,25 @@ export function CardDeckManagerModal({
                         editingActionType === 'none') && (
                         <p className="text-xs text-slate-600 dark:text-slate-400">
                           {editingActionType === 'go_to_jail'
-                            ? 'Sends the player directly to Jail (tile #10) with no Pass GO bonus and ends their turn.'
+                            ? t('card.goToJailInfo')
                             : editingActionType === 'get_out_of_jail_free'
-                              ? 'Adds one redeemable Get Out of Jail Free card to the player’s hand.'
-                              : 'No automatic balance or board movement changes occur when this card is acknowledged.'}
+                              ? t('card.jailFreeInfo')
+                              : t('card.noneInfo')}
                         </p>
                       )}
 
                       <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 pt-1 border-t border-slate-100 dark:border-slate-800/80">
-                        Preview: {liveSummary}
+                        {t('card.previewLabel', { summary: liveSummary })}
                       </p>
                     </div>
 
                     <div className="space-y-1">
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                        Custom Summary Label (optional)
+                        {t('card.customSummaryLabel')}
                       </label>
                       <input
                         type="text"
-                        placeholder="Leave blank to auto-generate from the action settings"
+                        placeholder={t('card.customSummaryPlaceholder')}
                         value={editingCard.actionSummary}
                         onChange={(e) =>
                           setEditingCard({ ...editingCard, actionSummary: e.target.value })
@@ -847,7 +847,7 @@ export function CardDeckManagerModal({
                         }
                         className="rounded border-slate-300 dark:border-slate-700"
                       />
-                      Mark as placeholder card
+                      {t('card.markPlaceholder')}
                     </label>
 
                     <div className="flex justify-end gap-2">
@@ -859,7 +859,7 @@ export function CardDeckManagerModal({
                         }}
                         className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300"
                       >
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="submit"
@@ -867,7 +867,7 @@ export function CardDeckManagerModal({
                         className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5"
                       >
                         <Save size={14} />
-                        {saving ? 'Saving...' : 'Save Card'}
+                        {saving ? t('common.saving') : t('card.saveCard')}
                       </button>
                     </div>
                   </motion.form>
@@ -897,7 +897,7 @@ export function CardDeckManagerModal({
                           </span>
                           {c.isPlaceholder && (
                             <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                              Placeholder
+                              {t('card.placeholderBadge')}
                             </span>
                           )}
                         </div>

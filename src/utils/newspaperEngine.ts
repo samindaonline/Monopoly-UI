@@ -167,6 +167,8 @@ const GDP_NOTIFICATION_TITLES = new Set([
 ]);
 
 const DEAL_NOTIFICATION_TITLES = new Set([
+  'Trade Activated',
+  'Trade Completed',
   'Deal Agreed',
   'Deal Settled',
 ]);
@@ -492,7 +494,7 @@ function buildDealArticleFromNotification(
   const amount = ntf.amount;
   const amountStr = amount ? formatMoney(amount, currency) : null;
   const seed = ntf.id || `${ntf.title}-${ntf.createdAt}`;
-  const isSettled = ntf.title === 'Deal Settled';
+  const isSettled = ntf.title === 'Trade Completed' || ntf.title === 'Deal Settled';
   const involved = players
     .filter((p) => p.name && (ntf.message || '').includes(p.name))
     .map((p) => p.name);
@@ -500,41 +502,41 @@ function buildDealArticleFromNotification(
   return {
     id: `ntf-${ntf.id}`,
     beat: 'transfers_treasury',
-    kicker: isSettled ? 'Treaty Settled' : 'Treaty / Pact Signed',
+    kicker: isSettled ? 'Trade Completed' : 'Trade Executed',
     headline: isSettled
       ? amountStr
         ? pickTemplate(seed, [
-            `Pact Fulfilled: Multi-Clause Treaty Closes at ${amountStr}`,
-            `Final Settlement Reached on Table Agreement (${amountStr})`,
-            `Binding Accord Concludes With ${amountStr} Settlement`,
+            `Trade Fulfilled: Multi-Term Exchange Closes at ${amountStr}`,
+            `Final Settlement Reached on Table Trade (${amountStr})`,
+            `Active Trade Concludes With ${amountStr} Settlement`,
           ])
         : pickTemplate(seed, [
-            'Table Pact Fulfilled and Formally Closed',
-            'Active Multi-Clause Agreement Reaches Completion',
-            'Parties Close Out Final Terms of Private Accord',
+            'Table Trade Fulfilled and Formally Closed',
+            'Active Player Trade Reaches Completion',
+            'Parties Close Out Final Terms of Private Trade',
           ])
       : amountStr
         ? pickTemplate(seed, [
-            `Treaty Signed: Private Accord Carries ${amountStr} Cash Term`,
-            `New Multi-Clause Pact Activated With ${amountStr} Stake`,
-            `Diplomatic Deal Sealed Across ${amountStr} Settlement Clause`,
+            `Trade Sealed: Private Exchange Carries ${amountStr} Cash Term`,
+            `New Player Trade Activated With ${amountStr} Stake`,
+            `Table Trade Executed Across ${amountStr} Settlement Term`,
           ])
         : pickTemplate(seed, [
-            'Treaty Signed: Rivals Activate Multi-Clause Agreement',
-            'Private Pact Executed Between Active Portfolios',
-            'New Table Accord Sets Mutual Concessions in Motion',
+            'Trade Sealed: Players Activate Mutual Exchange',
+            'Private Trade Executed Between Active Portfolios',
+            'New Table Trade Transfers Deeds & Terms Across Portfolios',
           ]),
     deck: ntf.message,
     body: isSettled
-      ? `${ntf.message} With every remaining obligation satisfied, the agreement moved off the active ledger.`
-      : `${ntf.message} Multi-clause agreements alter real-time rent exposure and cash obligations until every term is fulfilled or mutually cancelled.`,
+      ? `${ntf.message} With every remaining obligation satisfied, the trade moved off the active ledger.`
+      : `${ntf.message} Executed trades update deed ownership and cash balances across the table immediately.`,
     byline: getBeatLabel('transfers_treasury'),
     amount,
     playersInvolved: involved,
     score: isSettled ? 83 : 86,
     createdAt: ntf.createdAt,
     commentary: !isSettled
-      ? 'Desk Note: Watch how rent-pass clauses and deferred cash terms reshape net liquidity over the next few turns.'
+      ? 'Desk Note: Watch how swapped title deeds and cash settlements reshape monopoly pressure over the next few turns.'
       : undefined,
   };
 }

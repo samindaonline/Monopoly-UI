@@ -28,6 +28,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import type { BoardSpaceConfig, PropertyColorGroup, PropertyDeedData } from '../types/monopoly';
 import {
@@ -59,6 +60,7 @@ interface PlayerDeedsPanelProps {
 type DeedStatusFilter = 'all' | 'sets' | 'mortgaged';
 
 export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {}) {
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const board = useAppSelector((s) => s.board.gameState);
@@ -76,7 +78,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
         if (Number.isInteger(idx) && idx >= 0 && idx < 40 && !map.has(idx)) {
           map.set(idx, {
             loanId: loan.id,
-            lenderName: loan.lenderId === 'BANK' ? 'Bank' : loan.lenderName,
+            lenderName: loan.lenderId === 'BANK' ? t('common.bank') : loan.lenderName,
             isBank: loan.lenderId === 'BANK',
             status: loan.status,
           });
@@ -84,7 +86,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
       }
     }
     return map;
-  }, [loans]);
+  }, [loans, t]);
 
   const currency = room.settings?.currencySymbol || 'LKR';
   const mortgageDefaultRounds = getMortgageDefaultRounds(room.settings);
@@ -284,14 +286,14 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
       group,
       label:
         group === 'railroad'
-          ? 'Airports'
+          ? t('playerDeeds.airports')
           : group === 'utility'
-            ? 'Utilities'
+            ? t('playerDeeds.utilities')
             : COLOR_GROUP_META[group].label,
       hex: COLOR_GROUP_META[group].hex,
       entries: buckets.get(group)!,
     }));
-  }, [visibleDeeds]);
+  }, [visibleDeeds, t]);
 
   if (!currentPlayer) return null;
 
@@ -328,14 +330,22 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
     const tierLabel = isUtility
       ? `${utilMult}×${diceVal}`
       : isAirport
-        ? `${Math.max(1, entry.activeGroupCount)} ${Math.max(1, entry.activeGroupCount) === 1 ? 'Airport' : 'Airports'}`
+        ? `${Math.max(1, entry.activeGroupCount)} ${
+            Math.max(1, entry.activeGroupCount) === 1
+              ? t('playerDeeds.airportSingle')
+              : t('playerDeeds.airportPlural')
+          }`
         : entry.deed.hasHotel
-          ? 'Hotel'
+          ? t('playerDeeds.hotel')
           : entry.deed.houses > 0
-            ? `${entry.deed.houses} ${entry.deed.houses === 1 ? 'House' : 'Houses'}`
+            ? `${entry.deed.houses} ${
+                entry.deed.houses === 1
+                  ? t('playerDeeds.houseSingle')
+                  : t('playerDeeds.housePlural')
+              }`
             : entry.ownsFullGroup
-              ? '2× Full Set'
-              : 'Base Rent';
+              ? t('playerDeeds.fullSet2x')
+              : t('playerDeeds.baseRent');
     return { amount, tierLabel, utilMult, diceVal };
   };
 
@@ -424,26 +434,37 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
               <div>
                 <h2 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
                   {currentPlayer.inJail
-                    ? 'You Are Currently in Jail'
-                    : 'Jail & Escape Cards'}
+                    ? t('playerDeeds.jailTitle')
+                    : t('playerDeeds.jailCardTitle')}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {currentPlayer.inJail
-                    ? `Pay ${formatMoney(jailBailAmount, currency)} bail${
-                        myJailFreeCards > 0 ? ', use an Escape Card,' : ''
-                      } or ask the Banker to release you.`
+                    ? t('playerDeeds.jailDesc', {
+                        amount: formatMoney(jailBailAmount, currency),
+                        cardHint: myJailFreeCards > 0 ? t('playerDeeds.jailCardHint') : '',
+                      })
                     : myJailFreeCards > 0
-                      ? `You hold ${myJailFreeCards} Get Out of Jail Free ${
-                          myJailFreeCards === 1 ? 'card' : 'cards'
-                        }. Keep it or send it to another player.`
-                      : 'Table Jail and Escape Card status.'}
+                      ? t('playerDeeds.jailHoldDesc', {
+                          count: myJailFreeCards,
+                          unit:
+                            myJailFreeCards === 1
+                              ? t('playerDeeds.cardSingle')
+                              : t('playerDeeds.cardPlural'),
+                        })
+                      : t('playerDeeds.jailTableStatus')}
                 </p>
               </div>
             </div>
 
             {myJailFreeCards > 0 && (
               <span className="font-num tabular-nums text-xs font-bold text-amber-700 dark:text-amber-300">
-                {myJailFreeCards} Escape {myJailFreeCards === 1 ? 'Card' : 'Cards'}
+                {t('playerDeeds.escapeCardsCount', {
+                  count: myJailFreeCards,
+                  unit:
+                    myJailFreeCards === 1
+                      ? t('playerDeeds.escapeCardSingle')
+                      : t('playerDeeds.escapeCardPlural'),
+                })}
               </span>
             )}
           </div>
@@ -459,7 +480,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                   className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                 >
                   <KeyRound size={15} />
-                  Use Get Out of Jail Free Card
+                  {t('playerDeeds.useJailCard')}
                 </motion.button>
               )}
 
@@ -471,7 +492,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                   onClick={() => void handlePayJailBail()}
                   className="min-h-[44px] px-4 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/80 disabled:opacity-45 text-amber-900 dark:text-amber-200 font-num tabular-nums text-xs sm:text-sm font-bold whitespace-nowrap transition-colors"
                 >
-                  Pay {formatMoney(jailBailAmount, currency)} Bail
+                  {t('playerDeeds.payBail', { amount: formatMoney(jailBailAmount, currency) })}
                 </motion.button>
               )}
 
@@ -487,7 +508,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                   className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                 >
                   <Send size={14} />
-                  Send Card to Player
+                  {t('playerDeeds.sendCardToPlayer')}
                 </motion.button>
               )}
             </div>
@@ -505,8 +526,8 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                   <ModernSelect
                     size="sm"
                     accent="amber"
-                    sheetTitle="Send Get Out of Jail Free Card"
-                    placeholder="Choose player..."
+                    sheetTitle={t('playerDeeds.sendCardSheetTitle')}
+                    placeholder={t('playerDeeds.choosePlayer')}
                     value={jailTransferTargetId}
                     onChange={(val) => setJailTransferTargetId(val)}
                     options={otherTransferPlayers.map((tp) => ({
@@ -528,7 +549,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                     onClick={() => setJailTransferOpen(false)}
                     className="min-h-[44px] px-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="button"
@@ -537,7 +558,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                     className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Check size={14} />
-                    Send Card
+                    {t('playerDeeds.sendCard')}
                   </button>
                 </div>
               </motion.div>
@@ -549,9 +570,15 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
               {playersInJailOrHoldingCards.map((p) => (
                 <span key={p.id}>
                   <strong className="text-slate-700 dark:text-slate-200">{p.name}</strong>
-                  {p.inJail ? ' · In Jail' : ''}
+                  {p.inJail ? t('playerDeeds.inJailDot') : ''}
                   {(p.jailFreeCards ?? 0) > 0
-                    ? ` · ${p.jailFreeCards} Escape ${p.jailFreeCards === 1 ? 'Card' : 'Cards'}`
+                    ? t('playerDeeds.escapeCardsDot', {
+                        count: p.jailFreeCards ?? 0,
+                        unit:
+                          (p.jailFreeCards ?? 0) === 1
+                            ? t('playerDeeds.escapeCardSingle')
+                            : t('playerDeeds.escapeCardPlural'),
+                      })
                     : ''}
                 </span>
               ))}
@@ -571,12 +598,12 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
               </span>
               <div className="min-w-0">
                 <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                  Property Portfolio &amp; Deeds
+                  {t('playerDeeds.portfolioTitle')}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {boardEnabled
-                    ? 'Inspect, pay rent, transfer, mortgage, or sell Title Deeds.'
-                    : 'Physical Board Mode · Pay rent, manage, mortgage, sell, or exchange deeds freely.'}
+                    ? t('playerDeeds.portfolioDescBoard')
+                    : t('playerDeeds.portfolioDescPhysical')}
                 </p>
               </div>
             </div>
@@ -595,7 +622,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                My Deeds ({myDeeds.length})
+                {t('playerDeeds.myDeedsCount', { count: myDeeds.length })}
               </button>
               <button
                 type="button"
@@ -610,7 +637,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                All Issued ({allIssuedDeeds.length})
+                {t('playerDeeds.allIssuedCount', { count: allIssuedDeeds.length })}
               </button>
             </div>
           </div>
@@ -620,20 +647,22 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
             <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-200/70 dark:divide-slate-800">
               <div className="px-3.5 py-2.5">
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  {viewTab === 'mine' ? 'Your Deeds' : 'Issued Deeds'}
+                  {viewTab === 'mine' ? t('playerDeeds.yourDeeds') : t('playerDeeds.issuedDeeds')}
                 </p>
                 <p className="font-num tabular-nums text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                   {portfolioMetrics.deedsCount}
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400 ml-1.5">
                     · {portfolioMetrics.completedSetsCount}{' '}
-                    {portfolioMetrics.completedSetsCount === 1 ? 'set' : 'sets'}
+                    {portfolioMetrics.completedSetsCount === 1
+                      ? t('playerDeeds.setSingle')
+                      : t('playerDeeds.setPlural')}
                   </span>
                 </p>
               </div>
 
               <div className="px-3.5 py-2.5">
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Portfolio Cost
+                  {t('playerDeeds.portfolioCost')}
                 </p>
                 <p className="font-num tabular-nums text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                   {formatMoney(portfolioMetrics.totalPurchaseValue, currency)}
@@ -642,7 +671,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
 
               <div className="px-3.5 py-2.5">
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Mortgage Liquidity
+                  {t('playerDeeds.mortgageLiquidity')}
                 </p>
                 <p className="font-num tabular-nums text-base sm:text-lg font-bold text-amber-600 dark:text-amber-400 mt-0.5">
                   {formatMoney(portfolioMetrics.availableMortgageLiquidity, currency)}
@@ -651,13 +680,13 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
 
               <div className="px-3.5 py-2.5">
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Active Rent Potential
+                  {t('playerDeeds.activeRentPotential')}
                 </p>
                 <p className="font-num tabular-nums text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
                   {formatMoney(portfolioMetrics.activeRentTotal, currency)}
                   {portfolioMetrics.utilityActiveCount > 0 && (
                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400 ml-1">
-                      + dice
+                      {t('playerDeeds.plusDice')}
                     </span>
                   )}
                 </p>
@@ -671,9 +700,9 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
               <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 gap-1 self-start">
                 {(
                   [
-                    { id: 'all', label: `All (${scopedBaseDeeds.length})` },
-                    { id: 'sets', label: `Full Sets (${portfolioMetrics.fullSetDeedsCount})` },
-                    { id: 'mortgaged', label: `Mortgaged (${portfolioMetrics.mortgagedCount})` },
+                    { id: 'all', label: t('playerDeeds.allCount', { count: scopedBaseDeeds.length }) },
+                    { id: 'sets', label: t('playerDeeds.fullSetsCount', { count: portfolioMetrics.fullSetDeedsCount }) },
+                    { id: 'mortgaged', label: t('playerDeeds.mortgagedCount', { count: portfolioMetrics.mortgagedCount }) },
                   ] as const
                 ).map((item) => (
                   <button
@@ -701,7 +730,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search deed, airport, utility, or owner..."
+                    placeholder={t('playerDeeds.searchPlaceholderDeeds')}
                     className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -711,15 +740,15 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                     <ModernSelect
                       size="sm"
                       align="right"
-                      sheetTitle="Filter by Player"
-                      searchPlaceholder="Search players..."
+                      sheetTitle={t('playerDeeds.filterByPlayer')}
+                      searchPlaceholder={t('playerDeeds.searchPlayers')}
                       value={ownerFilterId}
                       onChange={(val) => setOwnerFilterId(val)}
                       options={[
-                        { value: 'all', label: 'All Players' },
+                        { value: 'all', label: t('playerDeeds.allPlayers') },
                         ...room.players.map((p) => ({
                           value: p.id,
-                          label: `${p.name}${p.id === currentPlayer.id ? ' (You)' : ''}`,
+                          label: `${p.name}${p.id === currentPlayer.id ? t('playerDeeds.youSuffix') : ''}`,
                           avatar: {
                             name: p.name,
                             color: p.color,
@@ -749,17 +778,17 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
             <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-10 px-4 text-center space-y-1.5">
               <p className="font-display font-bold text-sm text-slate-700 dark:text-slate-200">
                 {scopedBaseDeeds.length > 0
-                  ? 'No deeds match your current filter'
+                  ? t('playerDeeds.emptyFilterTitle')
                   : viewTab === 'mine'
-                    ? 'You do not hold any Title Deeds yet'
-                    : 'No Title Deeds have been issued yet'}
+                    ? t('playerDeeds.emptyMineTitle')
+                    : t('playerDeeds.emptyIssuedTitle')}
               </p>
               <p className="text-xs text-slate-400 dark:text-slate-500">
                 {scopedBaseDeeds.length > 0
-                  ? 'Clear your search or switch the filter tab to see your other deeds.'
+                  ? t('playerDeeds.emptyFilterBody')
                   : isBanker
-                    ? 'Open the Bank tab to send Title Deeds from the Bank Stack to players.'
-                    : 'Buy landed spaces on the board or receive Title Deeds directly from the Bank or another player.'}
+                    ? t('playerDeeds.emptyBankerBody')
+                    : t('playerDeeds.emptyPlayerBody')}
               </p>
             </div>
           ) : (
@@ -778,7 +807,10 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                       </h3>
                     </div>
                     <span className="font-num tabular-nums text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0">
-                      {section.entries.length} {section.entries.length === 1 ? 'deed' : 'deeds'}
+                      {section.entries.length}{' '}
+                      {section.entries.length === 1
+                        ? t('playerDeeds.deedSingle')
+                        : t('playerDeeds.deedPlural')}
                     </span>
                   </div>
 
@@ -826,16 +858,20 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                     (space.type !== 'property' && groupOwnedCount >= groupTotalCount);
 
                   const statusLabel = isMortgaged
-                    ? 'Mortgaged'
+                    ? t('playerDeeds.mortgaged')
                     : boardEnabled && deed.hasHotel
-                      ? '1 Hotel'
+                      ? t('playerDeeds.oneHotel')
                       : boardEnabled && deed.houses > 0
-                        ? `${deed.houses} ${deed.houses === 1 ? 'House' : 'Houses'}`
+                        ? `${deed.houses} ${
+                            deed.houses === 1
+                              ? t('playerDeeds.houseSingle')
+                              : t('playerDeeds.housePlural')
+                          }`
                         : isCompleteSet
                           ? space.type === 'property'
-                            ? 'Monopoly · 2×'
-                            : 'Full Set'
-                          : 'Owned';
+                            ? t('playerDeeds.monopoly2x')
+                            : t('playerDeeds.fullSet')
+                          : t('playerDeeds.owned');
 
                   return (
                     <motion.article
@@ -864,7 +900,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                           className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80 cursor-pointer ${
                             isMortgaged ? 'opacity-75' : ''
                           }`}
-                          aria-label={`Inspect ${deed.propertyName} Title Deed`}
+                          aria-label={t('playerDeeds.inspectAria', { name: deed.propertyName })}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="w-8 h-8 rounded-lg bg-white/95 shadow-xs inline-flex items-center justify-center shrink-0">
@@ -875,7 +911,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                                 {deed.propertyName}
                               </p>
                               <p className="text-[11px] opacity-85 truncate">
-                                {deed.groupName || groupMeta.label} · Space #{space.index}
+                                {deed.groupName || groupMeta.label} · {t('playerDeeds.spaceLabel', { index: space.index })}
                               </p>
                             </div>
                           </div>
@@ -889,7 +925,11 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                           <div className="flex items-center gap-2 min-w-0">
                             <div
                               className="flex items-center gap-1 shrink-0"
-                              aria-label={`${groupOwnedCount} of ${groupTotalCount} in ${groupMeta.label} group`}
+                              aria-label={t('playerDeeds.groupProgressAria', {
+                                owned: groupOwnedCount,
+                                total: groupTotalCount,
+                                group: groupMeta.label,
+                              })}
                             >
                               {Array.from({ length: groupTotalCount }).map((_, idx) => {
                                 const filled = idx < groupOwnedCount;
@@ -907,21 +947,24 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               })}
                             </div>
                             <span className="font-num tabular-nums text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
-                              {groupOwnedCount}/{groupTotalCount} in set
+                              {t('playerDeeds.inSetCount', {
+                                owned: groupOwnedCount,
+                                total: groupTotalCount,
+                              })}
                             </span>
                           </div>
 
                           {viewTab === 'all_issued' ? (
                             <div className="flex items-center gap-1.5 min-w-0">
                               <PlayerAvatar
-                                name={ownerPlayer?.name || deed.ownerName || 'Player'}
+                                name={ownerPlayer?.name || deed.ownerName || t('common.player')}
                                 color={ownerPlayer?.color || '#059669'}
                                 photoUrl={ownerPlayer?.photoUrl}
                                 size="sm"
                               />
                               <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[110px]">
-                                {ownerPlayer?.name || deed.ownerName || 'Player'}
-                                {isSelf ? ' (You)' : ''}
+                                {ownerPlayer?.name || deed.ownerName || t('common.player')}
+                                {isSelf ? t('playerDeeds.youSuffix') : ''}
                               </span>
                             </div>
                           ) : boardEnabled && space.type === 'property' && hasBuildings ? (
@@ -929,7 +972,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               {deed.hasHotel ? (
                                 <>
                                   <Building2 size={13} />
-                                  <span>Hotel</span>
+                                  <span>{t('playerDeeds.hotel')}</span>
                                 </>
                               ) : (
                                 <>
@@ -946,7 +989,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                         <div className="grid grid-cols-3 divide-x divide-slate-100 dark:divide-slate-800 px-2 py-2.5 text-center">
                           <div className="px-1.5">
                             <span className="block text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                              Active Rent
+                              {t('playerDeeds.activeRent')}
                             </span>
                             <span
                               className={`font-num tabular-nums text-xs sm:text-sm font-bold block mt-0.5 truncate ${
@@ -956,11 +999,11 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               }`}
                             >
                               {isMortgaged
-                                ? 'Paused'
+                                ? t('playerDeeds.paused')
                                 : isUtility
                                   ? !isSelf
                                     ? formatMoney(rentInfo.amount, currency)
-                                    : `${rentInfo.utilMult}× Dice`
+                                    : t('playerDeeds.diceRate', { mult: rentInfo.utilMult })
                                   : formatMoney(activeRent, currency)}
                             </span>
                             {!isMortgaged && isUtility && !isSelf && (
@@ -972,7 +1015,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
 
                           <div className="px-1.5">
                             <span className="block text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                              Deed Price
+                              {t('playerDeeds.deedPrice')}
                             </span>
                             <span className="font-num tabular-nums text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 block mt-0.5 truncate">
                               {formatMoney(deed.purchasePrice, currency)}
@@ -981,7 +1024,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
 
                           <div className="px-1.5">
                             <span className="block text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                              Mortgage
+                              {t('playerDeeds.mortgageLabel')}
                             </span>
                             <span className="font-num tabular-nums text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 block mt-0.5 truncate">
                               {formatMoney(deed.mortgageValue, currency)}
@@ -1012,7 +1055,10 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                           <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium inline-flex items-start gap-1.5">
                             <Lock size={12} className="shrink-0 mt-0.5" />
                             <span>
-                              Pledged to {pledgedInfo.lenderName} loan ({pledgedInfo.status}). Locked from sell/transfer — you still earn full rent until default.
+                              {t('playerDeeds.pledgedSelf', {
+                                lender: pledgedInfo.lenderName,
+                                status: pledgedInfo.status,
+                              })}
                             </span>
                           </p>
                         )}
@@ -1020,13 +1066,15 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                           <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium inline-flex items-start gap-1.5">
                             <Lock size={12} className="shrink-0 mt-0.5" />
                             <span>
-                              Pledged to {pledgedInfo.lenderName} loan · Rent still goes to owner.
+                              {t('playerDeeds.pledgedOther', {
+                                lender: pledgedInfo.lenderName,
+                              })}
                             </span>
                           </p>
                         )}
                         {isSelf && hasBuildings && (
                           <p className="px-3.5 pb-2 text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                            Clear houses or hotels before mortgaging, selling, or transferring.
+                            {t('playerDeeds.clearBuildingsHint')}
                           </p>
                         )}
                       </div>
@@ -1037,14 +1085,14 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                           <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 px-2.5 py-2 flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 min-w-0">
                               <Dices size={14} className="text-slate-400 shrink-0" />
-                              <span className="truncate">Dice ({rentInfo.utilMult}×)</span>
+                              <span className="truncate">{t('playerDeeds.diceLabel', { mult: rentInfo.utilMult })}</span>
                               {lastRollTotal !== null && rentInfo.diceVal !== lastRollTotal && (
                                 <button
                                   type="button"
                                   onClick={() => setUtilityDice(space.index, lastRollTotal)}
                                   className="px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[10px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 whitespace-nowrap transition-colors"
                                 >
-                                  Last {lastRollTotal}
+                                  {t('playerDeeds.lastRoll', { value: lastRollTotal })}
                                 </button>
                               )}
                             </div>
@@ -1055,7 +1103,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                                 type="button"
                                 disabled={rentInfo.diceVal <= 2 || propBusy}
                                 onClick={() => setUtilityDice(space.index, rentInfo.diceVal - 1)}
-                                aria-label={`Decrease dice roll for ${deed.propertyName}`}
+                                aria-label={t('playerDeeds.decreaseDiceAria', { name: deed.propertyName })}
                                 className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center transition-colors"
                               >
                                 <Minus size={14} />
@@ -1071,7 +1119,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                                 type="button"
                                 disabled={rentInfo.diceVal >= 12 || propBusy}
                                 onClick={() => setUtilityDice(space.index, rentInfo.diceVal + 1)}
-                                aria-label={`Increase dice roll for ${deed.propertyName}`}
+                                aria-label={t('playerDeeds.increaseDiceAria', { name: deed.propertyName })}
                                 className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center transition-colors"
                               >
                                 <Plus size={14} />
@@ -1086,10 +1134,10 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                             type="button"
                             onClick={() => setInspectSpaceIndex(space.index)}
                             className="w-full min-h-[42px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-                            aria-label={`View ${deed.propertyName} deed`}
+                            aria-label={t('playerDeeds.viewDeedAria', { name: deed.propertyName })}
                           >
                             <Eye size={14} className="shrink-0" />
-                            View Deed
+                            {t('playerDeeds.viewDeed')}
                           </motion.button>
                         ) : !isMortgaged ? (
                           <div className="grid grid-cols-2 gap-2">
@@ -1111,7 +1159,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               }`}
                             >
                               <Banknote size={14} className="shrink-0" />
-                              Pay Rent
+                              {t('playerDeeds.payRent')}
                             </motion.button>
 
                             <motion.button
@@ -1119,10 +1167,10 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               type="button"
                               onClick={() => setInspectSpaceIndex(space.index)}
                               className="min-h-[42px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-                              aria-label={`View ${deed.propertyName} deed`}
+                              aria-label={t('playerDeeds.viewDeedAria', { name: deed.propertyName })}
                             >
                               <Eye size={14} className="shrink-0" />
-                              View Deed
+                              {t('playerDeeds.viewDeed')}
                             </motion.button>
                           </div>
                         ) : (
@@ -1131,16 +1179,19 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                             type="button"
                             onClick={() => setInspectSpaceIndex(space.index)}
                             className="w-full min-h-[42px] px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-                            aria-label={`View ${deed.propertyName} deed`}
+                            aria-label={t('playerDeeds.viewDeedAria', { name: deed.propertyName })}
                           >
                             <Eye size={14} className="shrink-0" />
-                            View Title Deed
+                            {t('playerDeeds.viewTitleDeed')}
                           </motion.button>
                         )}
 
                         {!isSelf && !isMortgaged && rentInfo.amount > effectiveSpendable && !isConfirming && (
                           <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 font-num tabular-nums">
-                            Need {formatMoney(rentInfo.amount, currency)} ({formatMoney(effectiveSpendable, currency)} spendable).
+                            {t('playerDeeds.needFunds', {
+                              needed: formatMoney(rentInfo.amount, currency),
+                              spendable: formatMoney(effectiveSpendable, currency),
+                            })}
                           </p>
                         )}
 
@@ -1154,18 +1205,14 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               className="overflow-hidden border-t border-slate-200/80 dark:border-slate-800 pt-2.5 space-y-2.5 text-xs"
                             >
                               <p className="font-bold text-slate-900 dark:text-slate-100">
-                                Pay Rent for {deed.propertyName}?
+                                {t('playerDeeds.confirmPayRentTitle', { name: deed.propertyName })}
                               </p>
                               <p className="text-slate-600 dark:text-slate-300 font-num tabular-nums">
-                                Send{' '}
-                                <span className="font-bold text-slate-900 dark:text-slate-100">
-                                  {formatMoney(rentInfo.amount, currency)}
-                                </span>{' '}
-                                ({rentInfo.tierLabel}) to{' '}
-                                <span className="font-semibold">
-                                  {ownerPlayer?.name || deed.ownerName || 'Owner'}
-                                </span>
-                                .
+                                {t('playerDeeds.confirmPayRentBody', {
+                                  amount: formatMoney(rentInfo.amount, currency),
+                                  tier: rentInfo.tierLabel,
+                                  owner: ownerPlayer?.name || deed.ownerName || t('playerDeeds.ownerFallback'),
+                                })}
                               </p>
 
                               <div className="grid grid-cols-2 gap-2">
@@ -1175,7 +1222,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                                   onClick={() => setPropAction(null)}
                                   className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap transition-colors"
                                 >
-                                  Cancel
+                                  {t('common.cancel')}
                                 </button>
                                 <button
                                   type="button"
@@ -1184,7 +1231,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                                   className="min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
                                 >
                                   <Check size={14} />
-                                  {propBusy ? 'Processing...' : 'Confirm Pay'}
+                                  {propBusy ? t('playerDeeds.processing') : t('playerDeeds.confirmPay')}
                                 </button>
                               </div>
                             </motion.div>

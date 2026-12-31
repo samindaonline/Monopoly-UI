@@ -86,6 +86,34 @@
   line-height: 1.72;
 }
 
+/* Global Sinhala typography polish when interface language is set to Sinhala */
+html[lang="si"] {
+  --font-display: "Noto Sans Sinhala", "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Noto Sans Sinhala", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+html[lang="si"] body {
+  line-height: 1.62;
+}
+
+html[lang="si"] h1,
+html[lang="si"] h2,
+html[lang="si"] h3,
+html[lang="si"] h4,
+html[lang="si"] .font-display {
+  line-height: 1.38;
+}
+
+html[lang="si"] button,
+html[lang="si"] [role="tab"] {
+  line-height: 1.4;
+}
+
+html[lang="si"] .font-editorial-display,
+html[lang="si"] .font-editorial-serif {
+  font-family: "Noto Sans Sinhala", "Source Serif 4", Georgia, serif;
+}
+
 .font-num {
   font-family: var(--font-display);
   font-variant-numeric: tabular-nums;

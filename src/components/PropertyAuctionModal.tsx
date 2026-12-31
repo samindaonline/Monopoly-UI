@@ -16,6 +16,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
   setAuctionModalMinimized,
@@ -33,6 +34,7 @@ import { BoardTokenIcon } from './BoardTokens';
 const AUCTION_DURATION_OPTIONS = [15, 25, 45] as const;
 
 export function PropertyAuctionModal() {
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
   const board = useAppSelector((s) => s.board.gameState);
@@ -423,7 +425,7 @@ export function PropertyAuctionModal() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold uppercase tracking-widest opacity-85">
-                      Unowned Property · Space #{landedSpace.index}
+                      {t('auction.unownedHeader', { index: landedSpace.index })}
                     </p>
                     <h2 className="font-display font-extrabold text-lg sm:text-xl leading-tight truncate">
                       {landedDeed.propertyName}
@@ -435,10 +437,10 @@ export function PropertyAuctionModal() {
                   type="button"
                   onClick={onMinimizeDecision}
                   className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
-                  title="Minimize decision modal"
+                  title={t('auction.minimizeDecisionTitle')}
                 >
                   <Minimize2 size={14} />
-                  <span className="hidden sm:inline">Minimize</span>
+                  <span className="hidden sm:inline">{t('auction.minimize')}</span>
                 </button>
               </div>
 
@@ -446,7 +448,7 @@ export function PropertyAuctionModal() {
                 <div className="grid grid-cols-3 gap-2.5 text-center">
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      List Price
+                      {t('auction.listPrice')}
                     </p>
                     <p className="font-display font-extrabold text-base sm:text-lg text-slate-900 dark:text-slate-100 font-num tabular-nums mt-0.5">
                       {formatMoney(landedDeed.purchasePrice, currency)}
@@ -454,7 +456,7 @@ export function PropertyAuctionModal() {
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Mortgage
+                      {t('auction.mortgage')}
                     </p>
                     <p className="font-display font-bold text-base sm:text-lg text-slate-800 dark:text-slate-200 font-num tabular-nums mt-0.5">
                       {formatMoney(landedDeed.mortgageValue, currency)}
@@ -462,11 +464,11 @@ export function PropertyAuctionModal() {
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Base Rent
+                      {t('auction.baseRent')}
                     </p>
                     <p className="font-display font-bold text-base sm:text-lg text-emerald-600 dark:text-emerald-400 font-num tabular-nums mt-0.5">
                       {landedDeed.colorGroup === 'utility'
-                        ? '40× Dice'
+                        ? t('auction.dice40x')
                         : formatMoney(landedDeed.baseRent, currency)}
                     </p>
                   </div>
@@ -475,13 +477,13 @@ export function PropertyAuctionModal() {
                 {/* Cash & Color Set Context */}
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
                   <span className="text-slate-600 dark:text-slate-300">
-                    Your Cash:{' '}
+                    {t('auction.yourCash')}{' '}
                     <strong className="font-num tabular-nums text-slate-900 dark:text-slate-100">
                       {formatMoney(playerBalance, currency)}
                     </strong>
                   </span>
                   <span className="text-slate-500 dark:text-slate-400 font-num tabular-nums">
-                    Set: {ownedInLandedGroup.owned}/{ownedInLandedGroup.total} owned
+                    {t('auction.setOwned', { owned: ownedInLandedGroup.owned, total: ownedInLandedGroup.total })}
                   </span>
                 </div>
 
@@ -489,7 +491,7 @@ export function PropertyAuctionModal() {
                   <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
                     <ShieldAlert size={15} className="shrink-0 mt-0.5" />
                     <span>
-                      Your balance is below the list price. Decline to open a timed auction and bid lower, or raise cash on the board first.
+                      {t('auction.lowBalanceHint')}
                     </span>
                   </div>
                 )}
@@ -499,10 +501,10 @@ export function PropertyAuctionModal() {
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
                       <Clock size={14} className="text-amber-600 dark:text-amber-400" />
-                      Auction Timer if Declined
+                      {t('auction.auctionTimerLabel')}
                     </span>
                     <span className="font-num tabular-nums text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                      Starts at {formatMoney(landedDeed.purchasePrice >= 500 ? 50 : 10, currency)}
+                      {t('auction.startsAt', { amount: formatMoney(landedDeed.purchasePrice >= 500 ? 50 : 10, currency) })}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -540,8 +542,8 @@ export function PropertyAuctionModal() {
                   >
                     <Sparkles size={16} />
                     {decisionBusy === 'buy'
-                      ? 'Buying...'
-                      : `Buy · ${formatMoney(landedDeed.purchasePrice, currency)}`}
+                      ? t('auction.buying')
+                      : t('auction.buyPrice', { amount: formatMoney(landedDeed.purchasePrice, currency) })}
                   </motion.button>
 
                   <motion.button
@@ -553,8 +555,8 @@ export function PropertyAuctionModal() {
                   >
                     <Gavel size={16} />
                     {decisionBusy === 'auction'
-                      ? 'Opening...'
-                      : `Decline & Auction`}
+                      ? t('auction.opening')
+                      : t('auction.declineAndAuction')}
                   </motion.button>
                 </div>
               </div>
@@ -607,7 +609,9 @@ export function PropertyAuctionModal() {
                     <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest opacity-85">
                       <Gavel size={11} />
                       <span>
-                        Timed Auction · List {formatMoney(activeAuction.purchasePrice, currency)}
+                        {t('auction.timedAuctionList', {
+                          amount: formatMoney(activeAuction.purchasePrice, currency),
+                        })}
                       </span>
                     </div>
                     <h2 className="font-display font-extrabold text-lg sm:text-xl leading-tight truncate">
@@ -620,10 +624,10 @@ export function PropertyAuctionModal() {
                   type="button"
                   onClick={onMinimizeAuction}
                   className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-black/15 hover:bg-black/25 inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
-                  title="Minimize auction modal"
+                  title={t('auction.minimizeAuctionTitle')}
                 >
                   <Minimize2 size={14} />
-                  <span className="hidden sm:inline">Minimize</span>
+                  <span className="hidden sm:inline">{t('auction.minimize')}</span>
                 </button>
               </div>
 
@@ -673,10 +677,10 @@ export function PropertyAuctionModal() {
                             }`}
                           >
                             {isExpired
-                              ? 'Time Up — Settling'
+                              ? t('auction.timeUpSettling')
                               : isFinalSeconds
-                                ? 'Final Seconds (+8s on Bid)'
-                                : 'Open Bidding'}
+                                ? t('auction.finalSeconds')
+                                : t('auction.openBidding')}
                           </span>
                         </div>
 
@@ -710,8 +714,8 @@ export function PropertyAuctionModal() {
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       {activeAuction.currentBid > 0
-                        ? 'Current Highest Bid'
-                        : 'Opening Bid'}
+                        ? t('auction.currentBid')
+                        : t('auction.openingBid')}
                     </p>
                     <p className="font-display font-black text-2xl sm:text-3xl text-emerald-600 dark:text-emerald-400 font-num tabular-nums mt-0.5">
                       {activeAuction.currentBid > 0
@@ -719,9 +723,14 @@ export function PropertyAuctionModal() {
                         : formatMoney(activeAuction.startingBid, currency)}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-num tabular-nums">
-                      {activeAuction.bidCount}{' '}
-                      {activeAuction.bidCount === 1 ? 'bid' : 'bids'} placed · Min increment{' '}
-                      {formatMoney(activeAuction.minIncrement, currency)}
+                      {t('auction.bidsPlaced', {
+                        count: activeAuction.bidCount,
+                        unit:
+                          activeAuction.bidCount === 1
+                            ? t('auction.bidSingle')
+                            : t('auction.bidPlural'),
+                        inc: formatMoney(activeAuction.minIncrement, currency),
+                      })}
                     </p>
                   </div>
 
@@ -736,8 +745,8 @@ export function PropertyAuctionModal() {
                       <div className="text-left">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                           {highestBidderPlayer.id === currentPlayerId
-                            ? 'You Lead'
-                            : 'Leading'}
+                            ? t('auction.youLead')
+                            : t('auction.leading')}
                         </p>
                         <p className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 max-w-[130px] truncate">
                           {highestBidderPlayer.name}
@@ -746,7 +755,7 @@ export function PropertyAuctionModal() {
                     </div>
                   ) : (
                     <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      No bids placed yet
+                      {t('auction.noBidsYet')}
                     </div>
                   )}
                 </div>
@@ -756,17 +765,17 @@ export function PropertyAuctionModal() {
                   <div className="grid grid-cols-3 gap-2 text-center text-xs">
                     <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
-                        Base Rent
+                        {t('auction.baseRent')}
                       </span>
                       <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
                         {auctionDeed.colorGroup === 'utility'
-                          ? '40× Dice'
+                          ? t('auction.dice40x')
                           : formatMoney(auctionDeed.baseRent, currency)}
                       </span>
                     </div>
                     <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
-                        Mortgage
+                        {t('auction.mortgage')}
                       </span>
                       <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
                         {formatMoney(auctionDeed.mortgageValue, currency)}
@@ -774,7 +783,7 @@ export function PropertyAuctionModal() {
                     </div>
                     <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
-                        Your Cash
+                        {t('auction.yourCash')}
                       </span>
                       <span className="font-num tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
                         {formatMoney(playerBalance, currency)}
@@ -788,7 +797,7 @@ export function PropertyAuctionModal() {
                   <div className="space-y-3">
                     {currentPlayer.isBankrupt ? (
                       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400 text-center">
-                        Bankrupt players cannot participate in auctions.
+                        {t('auction.bankruptCannotBid')}
                       </div>
                     ) : remainingMs <= 0 ? (
                       <button
@@ -798,16 +807,18 @@ export function PropertyAuctionModal() {
                         className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 disabled:opacity-50 text-white font-display font-bold text-sm transition-colors"
                       >
                         {finalizeBusy
-                          ? 'Settling Auction...'
-                          : 'Close & Settle Auction'}
+                          ? t('auction.settlingAuction')
+                          : t('auction.closeAndSettle')}
                       </button>
                     ) : activeAuction.highestBidderId === currentPlayerId ? (
                       <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-200 text-center">
-                        You hold the highest bid ({formatMoney(activeAuction.currentBid, currency)}). Waiting for rival bids or timer expiration.
+                        {t('auction.holdingHighestHint', {
+                          amount: formatMoney(activeAuction.currentBid, currency),
+                        })}
                       </div>
                     ) : (activeAuction.passedPlayerIds || []).includes(currentPlayer.id) ? (
                       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-4 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300 text-center">
-                        You passed on this auction. Waiting for active bidders to finish.
+                        {t('auction.passedHint')}
                       </div>
                     ) : (
                       <>
@@ -818,8 +829,8 @@ export function PropertyAuctionModal() {
                             const label =
                               idx === 0
                                 ? activeAuction.currentBid > 0
-                                  ? `Bid ${formatMoney(amt, currency)}`
-                                  : `Open ${formatMoney(amt, currency)}`
+                                  ? t('auction.bidAmountBtn', { amount: formatMoney(amt, currency) })
+                                  : t('auction.openAmountBtn', { amount: formatMoney(amt, currency) })
                                 : formatMoney(amt, currency);
                             return (
                               <motion.button
@@ -858,7 +869,7 @@ export function PropertyAuctionModal() {
                               step={1}
                               value={customBidInput}
                               onChange={(e) => setCustomBidInput(e.target.value)}
-                              aria-label="Custom bid amount"
+                              aria-label={t('auction.customBidAria')}
                               className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-num tabular-nums font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                             />
                             <button
@@ -867,7 +878,7 @@ export function PropertyAuctionModal() {
                               className="min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-45 text-white dark:text-slate-950 font-display font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                             >
                               <TrendingUp size={15} />
-                              {bidBusy ? 'Bidding...' : 'Place Bid'}
+                              {bidBusy ? t('auction.bidding') : t('auction.placeBid')}
                             </button>
                           </div>
 
@@ -877,17 +888,20 @@ export function PropertyAuctionModal() {
                             onClick={() => void handlePass()}
                             className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-slate-700 dark:text-slate-200 font-display font-bold text-xs sm:text-sm whitespace-nowrap shrink-0 transition-colors"
                           >
-                            {passBusy ? 'Passing...' : 'Pass'}
+                            {passBusy ? t('auction.passing') : t('auction.passAuction')}
                           </button>
                         </form>
 
                         {playerBalance < minRequiredBid ? (
                           <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center">
-                            Minimum bid ({formatMoney(minRequiredBid, currency)}) exceeds your current cash. Click Pass to exit this auction.
+                            {t('auction.minBidExceeds', { amount: formatMoney(minRequiredBid, currency) })}
                           </p>
                         ) : customBidInput.trim() !== '' && parsedCustomBid > playerBalance ? (
                           <p className="text-[11px] text-rose-600 dark:text-rose-400 text-center">
-                            Custom bid ({formatMoney(parsedCustomBid, currency)}) exceeds your available cash ({formatMoney(playerBalance, currency)}).
+                            {t('auction.customBidExceeds', {
+                              amount: formatMoney(parsedCustomBid, currency),
+                              balance: formatMoney(playerBalance, currency),
+                            })}
                           </p>
                         ) : null}
                       </>
@@ -898,9 +912,9 @@ export function PropertyAuctionModal() {
                 {/* Seated Bidders Status Grid */}
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    <span>Bidders ({activeBiddersList.length})</span>
+                    <span>{t('auction.biddersCount', { count: activeBiddersList.length })}</span>
                     <span>
-                      Started by {activeAuction.startedByName}
+                      {t('auction.startedBy', { name: activeAuction.startedByName })}
                     </span>
                   </div>
 
@@ -909,10 +923,10 @@ export function PropertyAuctionModal() {
                       const isLeader = activeAuction.highestBidderId === p.id;
                       const hasPassed = (activeAuction.passedPlayerIds || []).includes(p.id);
                       const statusText = isLeader
-                        ? 'Leading'
+                        ? t('auction.leading')
                         : hasPassed
-                          ? 'Passed'
-                          : 'Active';
+                          ? t('auction.passed')
+                          : t('common.active');
 
                       return (
                         <div
@@ -934,7 +948,7 @@ export function PropertyAuctionModal() {
                             />
                             <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                               {p.name}
-                              {p.id === currentPlayerId ? ' (You)' : ''}
+                              {p.id === currentPlayerId ? ` (${t('common.you')})` : ''}
                             </span>
                           </div>
                           <span
@@ -964,8 +978,8 @@ export function PropertyAuctionModal() {
                       className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-300 underline underline-offset-2"
                     >
                       {finalizeBusy
-                        ? 'Closing auction...'
-                        : 'Banker Override: Close Auction Now'}
+                        ? t('auction.closingAuction')
+                        : t('auction.bankerOverrideClose')}
                     </button>
                   </div>
                 )}

@@ -2,6 +2,7 @@ import { CheckCircle2, Clock, Dices, ShieldCheck, SkipForward, Sparkles, UserChe
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setActiveView } from '../store/slices/uiSlice';
 import type { Player } from '../types/monopoly';
@@ -12,6 +13,7 @@ import { PlayerAvatar } from './PlayerAvatar';
 
 export function RollDiceView() {
   const dispatch = useAppDispatch();
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const dice = room.standaloneDice;
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
@@ -110,9 +112,7 @@ export function RollDiceView() {
     try {
       const res = await roomService.rollStandaloneDice(dice?.rollSeq ?? 0);
       if (res.contested && res.winnerName) {
-        setRaceNotice(
-          `${res.winnerName} is currently on their roll — wait for them to click End Roll.`
-        );
+        setRaceNotice(t('dice.contestedNotice', { name: res.winnerName }));
       }
     } finally {
       setLocalRolling(false);
@@ -150,14 +150,14 @@ export function RollDiceView() {
           </span>
           <div className="min-w-0">
             <h1 className="font-display font-bold text-lg sm:text-xl text-slate-900 dark:text-slate-100 truncate">
-              Shared 3D Dice Roller
+              {t('dice.title')}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
               {awaitingEnd && dice
-                ? `${dice.rolledByName} rolled ${dice.total} — waiting to click End Roll.`
+                ? t('dice.rolledBy', { name: dice.rolledByName, total: dice.total })
                 : orderActive
-                  ? `Ordered turns active · Now rolling: ${activeRoller?.name || 'Next player'}`
-                  : 'Free Roll mode — any player can roll, then click End Roll when done.'}
+                  ? t('dice.orderedActive', { name: activeRoller?.name || t('common.next') })
+                  : t('dice.freeRollMode')}
             </p>
           </div>
         </div>
@@ -169,12 +169,12 @@ export function RollDiceView() {
               onClick={() => dispatch(setActiveView('settings'))}
               className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap"
             >
-              {orderActive ? 'Edit order' : 'Set roll order'}
+              {orderActive ? t('dice.editOrder') : t('dice.setOrder')}
             </button>
           )}
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
             <ShieldCheck size={15} className="shrink-0" />
-            <span>Atomic lock</span>
+            <span>{t('dice.atomicLock')}</span>
           </div>
         </div>
       </section>
@@ -233,7 +233,7 @@ export function RollDiceView() {
               className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-50"
             >
               <SkipForward size={13} />
-              <span className="hidden sm:inline">Skip</span>
+              <span className="hidden sm:inline">{t('dice.skip')}</span>
             </button>
           )}
         </section>
@@ -254,7 +254,7 @@ export function RollDiceView() {
                 />
                 <div className="min-w-0">
                   <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {isMyRoll ? 'You rolled' : 'Current roll by'}
+                    {isMyRoll ? t('dice.youRolled') : t('dice.currentRollBy')}
                   </p>
                   <p className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
                     <span>{dice.rolledByName}</span>
@@ -270,12 +270,12 @@ export function RollDiceView() {
             ) : (
               <div className="min-w-0">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Waiting for first roll
+                  {t('dice.waitingFirstRoll')}
                 </p>
                 <p className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
                   {orderActive
-                    ? `${activeRoller?.name || 'First player'} starts`
-                    : 'No dice rolled yet'}
+                    ? t('dice.playerStarts', { name: activeRoller?.name || t('common.player') })
+                    : t('dice.noDiceYet')}
                 </p>
               </div>
             )}
@@ -283,7 +283,7 @@ export function RollDiceView() {
             {hasRoll && dice && (
               <div className="text-right shrink-0">
                 <p className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
-                  Roll #{dice.rollSeq}
+                  {t('dice.rollSeq', { seq: dice.rollSeq })}
                 </p>
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums flex items-center justify-end gap-1">
                   <Clock size={11} />
@@ -333,12 +333,12 @@ export function RollDiceView() {
               {!localRolling && hasRoll && dice?.isDoubles && (
                 <p className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-amber-300">
                   <Sparkles size={13} />
-                  Doubles!
+                  {t('dice.doubles')}
                 </p>
               )}
               {localRolling && (
                 <p className="text-xs font-semibold uppercase tracking-wider text-emerald-100/80">
-                  Tumbling 3D dice...
+                  {t('dice.tumbling')}
                 </p>
               )}
             </div>
@@ -366,7 +366,7 @@ export function RollDiceView() {
                   className="w-full sm:w-auto sm:min-w-[240px] min-h-[50px] px-7 py-3 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white font-display font-bold text-base tracking-wide inline-flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 size={20} />
-                  {endingRoll ? 'ENDING...' : 'END ROLL'}
+                  {endingRoll ? t('dice.ending') : t('dice.endRoll')}
                 </motion.button>
               ) : (
                 <div className="flex flex-wrap items-center justify-center gap-2.5 w-full">
@@ -376,7 +376,7 @@ export function RollDiceView() {
                     className="w-full sm:w-auto sm:min-w-[240px] min-h-[50px] px-6 py-3 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-display font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2 cursor-not-allowed"
                   >
                     <Dices size={18} />
-                    {`Waiting for ${dice.rolledByName} to end roll`}
+                    {t('dice.waitingToEnd', { name: dice.rolledByName })}
                   </button>
                   {isBanker && (
                     <motion.button
@@ -387,7 +387,7 @@ export function RollDiceView() {
                       className="min-h-[50px] px-5 py-3 rounded-xl border border-orange-300 dark:border-orange-700 bg-orange-50 dark:bg-orange-950/45 hover:bg-orange-100 dark:hover:bg-orange-950/75 text-orange-700 dark:text-orange-300 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
                     >
                       <CheckCircle2 size={17} />
-                      {endingRoll ? 'Ending...' : 'End Roll'}
+                      {endingRoll ? t('dice.ending') : t('dice.endRollShort')}
                     </motion.button>
                   )}
                 </div>
@@ -402,22 +402,22 @@ export function RollDiceView() {
               >
                 <Dices size={20} className={localRolling ? 'animate-spin' : ''} />
                 {localRolling
-                  ? 'ROLLING...'
+                  ? t('dice.rolling')
                   : !isMyTurn && activeRoller
-                    ? `Waiting for ${activeRoller.name}`
-                    : 'ROLL 3D DICE'}
+                    ? t('dice.waitingForPlayer', { name: activeRoller.name })
+                    : t('dice.rollButton')}
               </motion.button>
             )}
             <p className="text-[11px] text-slate-400 dark:text-slate-500 text-center">
               {awaitingEnd
                 ? isMyRoll
                   ? orderActive
-                    ? 'Click End Roll to pass the dice to the next player in order.'
-                    : 'Click End Roll to unlock the dice tray for the next player.'
-                  : 'The dice stay locked on this result until the player clicks End Roll.'
+                    ? t('dice.hintMyEndOrder')
+                    : t('dice.hintMyEndFree')
+                  : t('dice.hintLocked')
                 : orderActive
-                  ? 'After rolling, click End Roll to advance the turn order.'
-                  : 'Only one player can hold the roll at a time until they click End Roll.'}
+                  ? t('dice.hintOrder')
+                  : t('dice.hintFree')}
             </p>
           </div>
         </section>
@@ -426,7 +426,7 @@ export function RollDiceView() {
         <aside className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
-              Recent Rolls
+              {t('dice.recentRolls')}
             </h2>
             <span className="font-mono text-xs text-slate-400 dark:text-slate-500 tabular-nums">
               {dice?.recentRolls?.length ?? 0} / 10
@@ -487,7 +487,7 @@ export function RollDiceView() {
           ) : (
             <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center">
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Roll history will appear here live as players take turns.
+                {t('dice.noRollsYet')}
               </p>
             </div>
           )}

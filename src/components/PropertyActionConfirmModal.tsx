@@ -1,6 +1,7 @@
 import { Check, Loader2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, type ReactNode } from 'react';
+import { useTranslation } from '../i18n';
 
 export type ConfirmTone = 'emerald' | 'amber' | 'rose' | 'blue';
 
@@ -79,13 +80,17 @@ export function PropertyActionConfirmModal({
   description,
   amountSummary,
   children,
-  confirmLabel = 'Confirm',
-  busyLabel = 'Processing...',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  busyLabel,
+  cancelLabel,
   busy = false,
   confirmDisabled = false,
   hideFooter = false,
 }: PropertyActionConfirmModalProps) {
+  const { t } = useTranslation();
+  const resolvedConfirmLabel = confirmLabel ?? t('common.confirm');
+  const resolvedBusyLabel = busyLabel ?? t('bank.processing');
+  const resolvedCancelLabel = cancelLabel ?? t('common.cancel');
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -161,7 +166,7 @@ export function PropertyActionConfirmModal({
                 type="button"
                 disabled={busy}
                 onClick={onClose}
-                aria-label="Close confirmation dialog"
+                aria-label={t('common.close')}
                 className="min-w-[40px] min-h-[40px] -mr-2 -mt-1 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors shrink-0"
               >
                 <X size={18} />
@@ -210,7 +215,7 @@ export function PropertyActionConfirmModal({
                   onClick={onClose}
                   className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors"
                 >
-                  {cancelLabel}
+                  {resolvedCancelLabel}
                 </button>
                 <button
                   type="button"
@@ -221,12 +226,12 @@ export function PropertyActionConfirmModal({
                   {busy ? (
                     <>
                       <Loader2 size={15} className="animate-spin shrink-0" />
-                      <span className="truncate">{busyLabel}</span>
+                      <span className="truncate">{resolvedBusyLabel}</span>
                     </>
                   ) : (
                     <>
                       <Check size={15} className="shrink-0" />
-                      <span className="truncate">{confirmLabel}</span>
+                      <span className="truncate">{resolvedConfirmLabel}</span>
                     </>
                   )}
                 </button>

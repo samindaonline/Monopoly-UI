@@ -20,6 +20,7 @@ export interface RoomSliceState {
   diceOrderEnabled: boolean;
   diceTurnOrder: string[];
   loansEnabled: boolean;
+  agreementsEnabled: boolean;
   standaloneDice: StandaloneDiceState | null;
   totalCashInFlow: number;
   players: Player[];
@@ -39,6 +40,7 @@ const initialState: RoomSliceState = {
   diceOrderEnabled: false,
   diceTurnOrder: [],
   loansEnabled: false,
+  agreementsEnabled: false,
   standaloneDice: null,
   totalCashInFlow: 0,
   players: [],
@@ -77,6 +79,7 @@ const roomSlice = createSlice({
         diceOrderEnabled?: boolean;
         diceTurnOrder?: string[];
         loansEnabled?: boolean;
+        agreementsEnabled?: boolean;
         standaloneDice?: StandaloneDiceState | null;
       }>
     ) {
@@ -92,6 +95,7 @@ const roomSlice = createSlice({
         ? action.payload.diceTurnOrder
         : [];
       state.loansEnabled = Boolean(action.payload.loansEnabled);
+      state.agreementsEnabled = Boolean(action.payload.agreementsEnabled);
       if (action.payload.standaloneDice !== undefined) {
         state.standaloneDice = action.payload.standaloneDice;
       }
@@ -131,6 +135,7 @@ const roomSlice = createSlice({
           ? action.payload.diceTurnOrder
           : [];
         state.loansEnabled = Boolean(action.payload.loansEnabled);
+        state.agreementsEnabled = Boolean(action.payload.agreementsEnabled);
         state.standaloneDice = action.payload.standaloneDice ?? null;
         state.players = syncCreatorBanker(action.payload.players, state.ownerUid);
         state.connectionStatus = 'connected';
@@ -147,6 +152,7 @@ const roomSlice = createSlice({
         if (p.diceOrderEnabled !== undefined) state.diceOrderEnabled = p.diceOrderEnabled;
         if (p.diceTurnOrder !== undefined) state.diceTurnOrder = p.diceTurnOrder;
         if (p.loansEnabled !== undefined) state.loansEnabled = p.loansEnabled;
+        if (p.agreementsEnabled !== undefined) state.agreementsEnabled = p.agreementsEnabled;
         if (p.standaloneDice !== undefined) state.standaloneDice = p.standaloneDice;
       })
       .addCase(clearRoomState, () => initialState);

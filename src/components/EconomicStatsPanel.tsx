@@ -22,6 +22,7 @@ import {
   getDeedHeaderText,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
+import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import { selectEconomicStats } from '../store/selectors';
 import type { BoardSpaceConfig, Player, PropertyDeedData } from '../types/monopoly';
@@ -41,6 +42,7 @@ interface PlayerOwnedProperty {
 }
 
 export function EconomicStatsView() {
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const transactions = useAppSelector((s) => s.transactions.items);
   const loans = useAppSelector((s) => s.loans.items);
@@ -57,8 +59,10 @@ export function EconomicStatsView() {
 
   const playerSummary =
     stats.bankruptCount > 0
-      ? `${stats.playerCount} players · ${stats.bankruptCount} bankrupt`
-      : `${stats.playerCount} ${stats.playerCount === 1 ? 'player' : 'players'}`;
+      ? t('economy.playersBankrupt', { count: stats.playerCount, bankrupt: stats.bankruptCount })
+      : stats.playerCount === 1
+        ? t('economy.playerCount', { count: stats.playerCount })
+        : t('economy.playersCount', { count: stats.playerCount });
 
   // Build map of owned deeds per player
   const propertiesByPlayer = useMemo(() => {
@@ -117,7 +121,7 @@ export function EconomicStatsView() {
   }, [selectedPlayer, propertiesByPlayer]);
 
   const formatDeedValue = (deed: PropertyDeedData, val: number) => {
-    if (deed.configStatus === 'placeholder' && val === 0) return 'Placeholder';
+    if (deed.configStatus === 'placeholder' && val === 0) return t('economy.placeholder');
     return formatMoney(val, currency);
   };
 
@@ -134,21 +138,21 @@ export function EconomicStatsView() {
           <div>
             <div className="flex items-center gap-2 text-emerald-100 text-xs font-semibold mb-1.5">
               <TrendingUp size={15} />
-              <span>Total Cash in Flow</span>
+              <span>{t('economy.totalCashInFlow')}</span>
             </div>
             <p className="font-num text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight">
               {formatMoney(stats.totalCashInFlow, currency)}
             </p>
             <p className="text-xs sm:text-sm text-emerald-50/90 mt-1.5">
-              Combined cash across {playerSummary}
+              {t('economy.combinedAcross', { summary: playerSummary })}
             </p>
           </div>
 
           <div className="rounded-xl bg-white/15 px-4 py-3 sm:text-right shrink-0">
-            <p className="text-xs text-emerald-50">Bank Reserve</p>
+            <p className="text-xs text-emerald-50">{t('economy.bankReserve')}</p>
             <p className="font-num text-xl font-bold mt-0.5">
               {room.settings?.unlimitedBank
-                ? 'Unlimited'
+                ? t('economy.unlimited')
                 : formatMoney(room.bankBalance, currency)}
             </p>
           </div>
@@ -165,7 +169,7 @@ export function EconomicStatsView() {
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Bank Payouts
+              {t('economy.bankPayouts')}
             </span>
             <span className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
               <Landmark size={16} />
@@ -184,7 +188,7 @@ export function EconomicStatsView() {
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Active Debt
+              {t('economy.activeDebt')}
             </span>
             <span className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 inline-flex items-center justify-center shrink-0">
               <HandCoins size={16} />
@@ -203,7 +207,7 @@ export function EconomicStatsView() {
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Total Volume
+              {t('economy.totalVolume')}
             </span>
             <span className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-400 inline-flex items-center justify-center shrink-0">
               <ArrowUpRight size={16} />
@@ -222,7 +226,7 @@ export function EconomicStatsView() {
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Average GDP
+              {t('economy.averageGdp')}
             </span>
             <span
               className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${
@@ -250,7 +254,7 @@ export function EconomicStatsView() {
           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">
             {getGdpRegimeLabel(stats.gdpRegime)}
             {(stats.gdpGrowthRatePercent ?? stats.gdpBaselineGrowthPercent) !== null
-              ? ` · Growth ${formatGrowthRate(stats.gdpGrowthRatePercent ?? stats.gdpBaselineGrowthPercent)}`
+              ? ` · ${t('economy.growthLabel', { rate: formatGrowthRate(stats.gdpGrowthRatePercent ?? stats.gdpBaselineGrowthPercent) })}`
               : ''}
           </p>
         </motion.div>
@@ -270,10 +274,10 @@ export function EconomicStatsView() {
             </span>
             <div>
               <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                Table GDP Growth &amp; Output
+                {t('economy.tableGdpTitle')}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Whole-table macroeconomic output averaged across completed rounds
+                {t('economy.tableGdpDesc')}
               </p>
             </div>
           </div>
@@ -294,7 +298,7 @@ export function EconomicStatsView() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Round Growth Rate
+              {t('economy.roundGrowthRate')}
             </p>
             <p
               className={`font-num text-base sm:text-lg font-bold mt-1 ${
@@ -308,13 +312,13 @@ export function EconomicStatsView() {
               {formatGrowthRate(stats.gdpGrowthRatePercent)}
             </p>
             <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-              vs prior round avg
+              {t('economy.vsPriorRound')}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Growth vs Baseline
+              {t('economy.growthVsBaseline')}
             </p>
             <p
               className={`font-num text-base sm:text-lg font-bold mt-1 ${
@@ -328,31 +332,34 @@ export function EconomicStatsView() {
               {formatGrowthRate(stats.gdpBaselineGrowthPercent)}
             </p>
             <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-              Base {formatMoney(stats.gdpBaseline, currency)}
+              {t('economy.baseAmount', { amount: formatMoney(stats.gdpBaseline, currency) })}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Multi-Round Average
+              {t('economy.multiRoundAvg')}
             </p>
             <p className="font-num text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
               {formatMoney(stats.gdpCumulativeAverage, currency)}
             </p>
             <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-              Across {stats.gdpCompletedRounds} {stats.gdpCompletedRounds === 1 ? 'round' : 'rounds'}
+              {t('economy.acrossRounds', {
+                count: stats.gdpCompletedRounds,
+                unit: stats.gdpCompletedRounds === 1 ? t('economy.roundSingle') : t('economy.roundPlural'),
+              })}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Peak Table GDP
+              {t('economy.peakTableGdp')}
             </p>
             <p className="font-num text-base sm:text-lg font-bold text-teal-600 dark:text-teal-400 mt-1">
               {formatMoney(stats.gdpPeakAverage, currency)}
             </p>
             <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-              Highest round average
+              {t('economy.highestRoundAvg')}
             </p>
           </div>
         </div>
@@ -372,10 +379,10 @@ export function EconomicStatsView() {
             </span>
             <div>
               <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                Player Properties &amp; Hotels
+                {t('economy.playerPropsHotels')}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Click any player name to view owned properties, houses, and hotels
+                {t('economy.playerPropsDesc')}
               </p>
             </div>
           </div>
@@ -383,7 +390,7 @@ export function EconomicStatsView() {
 
         {room.players.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-slate-400 dark:text-slate-500">
-            No players in room yet.
+            {t('economy.noPlayersYet')}
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -414,12 +421,14 @@ export function EconomicStatsView() {
                     <div className="min-w-0">
                       <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
                         {p.name}
-                        {isYou ? ' (You)' : ''}
+                        {isYou ? ` (${t('common.you')})` : ''}
                       </p>
                       <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                        {owned.length} {owned.length === 1 ? 'property' : 'properties'}
-                        {totalHouses > 0 ? ` · ${totalHouses}H` : ''}
-                        {totalHotels > 0 ? ` · ${totalHotels} Hotel${totalHotels > 1 ? 's' : ''}` : ''}
+                        {owned.length} {owned.length === 1 ? t('economy.propertySingle') : t('economy.propertyPlural')}
+                        {totalHouses > 0 ? ` · ${t('economy.houseShortSuffix', { count: totalHouses })}` : ''}
+                        {totalHotels > 0
+                          ? ` · ${totalHotels === 1 ? t('economy.hotelSingleShort', { count: totalHotels }) : t('economy.hotelPluralShort', { count: totalHotels })}`
+                          : ''}
                       </p>
                     </div>
                   </div>
@@ -443,7 +452,7 @@ export function EconomicStatsView() {
                       </div>
                     )}
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                      Details
+                      {t('economy.detailsBtn')}
                       <ChevronRight size={15} />
                     </span>
                   </div>
@@ -468,17 +477,17 @@ export function EconomicStatsView() {
             </span>
             <div>
               <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                Pass GO Collected
+                {t('economy.passGoCollected')}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Total times each player passed GO
+                {t('economy.passGoCollectedDesc')}
               </p>
             </div>
           </div>
 
           <div className="rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 px-3 py-1.5 text-right">
             <span className="font-num font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
-              {stats.totalPassGoCount} {stats.totalPassGoCount === 1 ? 'time' : 'times'}
+              {stats.totalPassGoCount} {stats.totalPassGoCount === 1 ? t('economy.timeSingle') : t('economy.timePlural')}
             </span>
             <span className="text-slate-300 dark:text-slate-600 mx-1.5">·</span>
             <span className="font-num font-bold text-xs sm:text-sm text-emerald-600 dark:text-emerald-400">
@@ -489,7 +498,7 @@ export function EconomicStatsView() {
 
         {stats.passGoByPlayer.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-slate-400 dark:text-slate-500">
-            No players in room yet.
+            {t('economy.noPlayersYet')}
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -517,11 +526,11 @@ export function EconomicStatsView() {
                       <div className="min-w-0">
                         <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate hover:text-emerald-600 dark:hover:text-emerald-400">
                           {entry.playerName}
-                          {isYou ? ' (You)' : ''}
+                          {isYou ? ` (${t('common.you')})` : ''}
                         </p>
                         <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                          {entry.isBanker ? 'Banker' : 'Player'}
-                          {entry.isBankrupt ? ' · Bankrupt' : ''}
+                          {entry.isBanker ? t('common.banker') : t('common.player')}
+                          {entry.isBankrupt ? ` · ${t('common.bankrupt')}` : ''}
                         </p>
                       </div>
                     </div>
@@ -532,7 +541,7 @@ export function EconomicStatsView() {
                           {formatMoney(entry.totalAmount, currency)}
                         </p>
                         <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                          Total collected
+                          {t('economy.totalCollected')}
                         </p>
                       </div>
 
@@ -574,7 +583,7 @@ export function EconomicStatsView() {
         <div className="px-5 py-3.5 flex items-center justify-between gap-4">
           <span className="inline-flex items-center gap-2 text-slate-500 dark:text-slate-400">
             <Users size={16} className="text-teal-600 dark:text-teal-400" />
-            Players
+            {t('common.players')}
           </span>
           <span className="font-num font-bold text-slate-900 dark:text-slate-100">
             {playerSummary}
@@ -582,21 +591,21 @@ export function EconomicStatsView() {
         </div>
 
         <div className="px-5 py-3.5 flex items-center justify-between gap-4">
-          <span className="text-slate-500 dark:text-slate-400">Transactions</span>
+          <span className="text-slate-500 dark:text-slate-400">{t('economy.transactionsLabel')}</span>
           <span className="font-num font-bold text-slate-900 dark:text-slate-100">
             {transactions.length}
           </span>
         </div>
 
         <div className="px-5 py-3.5 flex items-center justify-between gap-4">
-          <span className="text-slate-500 dark:text-slate-400">Completed Rounds</span>
+          <span className="text-slate-500 dark:text-slate-400">{t('economy.completedRounds')}</span>
           <span className="font-num font-bold text-slate-900 dark:text-slate-100">
             {stats.gdpCompletedRounds}
           </span>
         </div>
 
         <div className="px-5 py-3.5 flex items-center justify-between gap-4">
-          <span className="text-slate-500 dark:text-slate-400">Active Loans · Agreements</span>
+          <span className="text-slate-500 dark:text-slate-400">{t('economy.activeLoansAgreements')}</span>
           <span className="font-num font-bold text-slate-900 dark:text-slate-100">
             {activeLoansCount} · {activeAgreementsCount}
           </span>
@@ -639,12 +648,14 @@ export function EconomicStatsView() {
                   <div className="min-w-0">
                     <h3 className="font-display font-bold text-lg text-slate-900 dark:text-slate-100 truncate">
                       {selectedPlayer.name}
-                      {selectedPlayer.id === room.currentPlayerId ? ' (You)' : ''}
+                      {selectedPlayer.id === room.currentPlayerId ? ` (${t('common.you')})` : ''}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {selectedPlayerProperties.length}{' '}
-                      {selectedPlayerProperties.length === 1 ? 'owned property' : 'owned properties'}
-                      {selectedPlayer.isBanker ? ' · Banker' : ''}
+                      {selectedPlayerProperties.length === 1
+                        ? t('economy.ownedPropertySingle')
+                        : t('economy.ownedPropertyPlural')}
+                      {selectedPlayer.isBanker ? ` · ${t('common.banker')}` : ''}
                     </p>
                   </div>
                 </div>
@@ -652,7 +663,7 @@ export function EconomicStatsView() {
                   type="button"
                   onClick={() => setSelectedPlayerId(null)}
                   className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center shrink-0"
-                  aria-label="Close player properties"
+                  aria-label={t('economy.closePlayerProps')}
                 >
                   <X size={19} />
                 </button>
@@ -666,14 +677,14 @@ export function EconomicStatsView() {
                     <h4 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
                       <Home size={15} className="text-emerald-600 dark:text-emerald-400" />
                       {room.boardEnabled
-                        ? 'Owned Properties, Houses & Hotels'
-                        : 'Owned Title Deeds'}
+                        ? t('economy.ownedPropsHousesHotels')
+                        : t('economy.ownedTitleDeeds')}
                     </h4>
                   </div>
 
                   {selectedPlayerProperties.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                      {selectedPlayer.name} does not own any properties yet. The Banker can send deeds from the Bank tab.
+                      {t('economy.noOwnedPropsHint', { name: selectedPlayer.name })}
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -692,22 +703,22 @@ export function EconomicStatsView() {
 
                         const tiers = isAirport
                           ? [
-                              { label: '1 Airport', val: deed.baseRent, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 1 },
-                              { label: '2 Airports', val: deed.rent1House, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 2 },
-                              { label: '3 Airports', val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 3 },
-                              { label: '4 Airports', val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup >= 4 },
+                              { label: t('economy.airportCount', { count: 1 }), val: deed.baseRent, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 1 },
+                              { label: t('economy.airportsCount', { count: 2 }), val: deed.rent1House, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 2 },
+                              { label: t('economy.airportsCount', { count: 3 }), val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 3 },
+                              { label: t('economy.airportsCount', { count: 4 }), val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup >= 4 },
                             ]
                           : [
                               {
-                                label: ownsFullGroup ? 'Base (2×)' : 'Base',
+                                label: ownsFullGroup ? t('economy.baseDoubleLabel') : t('economy.baseLabel'),
                                 val: ownsFullGroup ? deed.baseRent * 2 : deed.baseRent,
                                 active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 0,
                               },
-                              { label: '1 House', val: deed.rent1House, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 1 },
-                              { label: '2 Houses', val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 2 },
-                              { label: '3 Houses', val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 3 },
-                              { label: '4 Houses', val: deed.rent4Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 4 },
-                              { label: 'Hotel', val: deed.rentHotel, active: deed.ownershipStatus === 'owned' && deed.hasHotel },
+                              { label: t('economy.houseCount', { count: 1 }), val: deed.rent1House, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 1 },
+                              { label: t('economy.housesCount', { count: 2 }), val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 2 },
+                              { label: t('economy.housesCount', { count: 3 }), val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 3 },
+                              { label: t('economy.housesCount', { count: 4 }), val: deed.rent4Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 4 },
+                              { label: t('economy.hotelLabel'), val: deed.rentHotel, active: deed.ownershipStatus === 'owned' && deed.hasHotel },
                             ];
 
                         return (
@@ -739,14 +750,16 @@ export function EconomicStatsView() {
 
                               <span className="px-2 py-0.5 rounded-md bg-black/20 text-[11px] font-bold shrink-0">
                                 {deed.ownershipStatus === 'mortgaged'
-                                  ? 'Mortgaged'
+                                  ? t('common.mortgaged')
                                   : isAirport || isUtility
-                                    ? `${ownedSameGroup} Owned`
+                                    ? t('economy.ownedCount', { count: ownedSameGroup })
                                     : deed.hasHotel
-                                      ? '1 Hotel'
+                                      ? t('economy.hotelSingleShort', { count: 1 })
                                       : deed.houses > 0
-                                        ? `${deed.houses} ${deed.houses === 1 ? 'House' : 'Houses'}`
-                                        : 'Unimproved'}
+                                        ? deed.houses === 1
+                                          ? t('economy.houseCount', { count: deed.houses })
+                                          : t('economy.housesCount', { count: deed.houses })
+                                        : t('economy.unimproved')}
                               </span>
                             </div>
 
@@ -754,17 +767,17 @@ export function EconomicStatsView() {
                             <div className="p-3.5 space-y-2.5">
                               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                 <span className="text-slate-500 dark:text-slate-400">
-                                  Active Rent Payment:{' '}
+                                  {t('economy.activeRentPayment')}{' '}
                                   <span className="font-num font-bold text-emerald-600 dark:text-emerald-400">
                                     {deed.ownershipStatus === 'mortgaged'
-                                      ? `${formatMoney(0, currency)} (Mortgaged)`
+                                      ? `${formatMoney(0, currency)} (${t('common.mortgaged')})`
                                       : isUtility
-                                        ? `${ownedSameGroup >= 2 ? '100×' : '40×'} Dice Roll`
+                                        ? t('economy.diceRollMult', { mult: ownedSameGroup >= 2 ? 100 : 40 })
                                         : formatDeedValue(deed, activeRent)}
                                   </span>
                                 </span>
                                 <span className="text-slate-500 dark:text-slate-400">
-                                  Purchase:{' '}
+                                  {t('economy.purchaseLabel')}{' '}
                                   <span className="font-num font-semibold text-slate-900 dark:text-slate-100">
                                     {formatDeedValue(deed, deed.purchasePrice)}
                                   </span>
@@ -781,8 +794,8 @@ export function EconomicStatsView() {
                                         : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                                     }`}
                                   >
-                                    <p className="text-[10px] font-semibold opacity-80">1 Utility Owned</p>
-                                    <p className="font-num text-xs font-bold mt-0.5">40× Dice</p>
+                                    <p className="text-[10px] font-semibold opacity-80">{t('economy.utility1Owned')}</p>
+                                    <p className="font-num text-xs font-bold mt-0.5">{t('economy.diceRollMult', { mult: 40 })}</p>
                                   </div>
                                   <div
                                     className={`rounded-lg border px-2.5 py-2 text-center ${
@@ -791,8 +804,8 @@ export function EconomicStatsView() {
                                         : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                                     }`}
                                   >
-                                    <p className="text-[10px] font-semibold opacity-80">Both Utilities</p>
-                                    <p className="font-num text-xs font-bold mt-0.5">100× Dice</p>
+                                    <p className="text-[10px] font-semibold opacity-80">{t('economy.utilityBothOwned')}</p>
+                                    <p className="font-num text-xs font-bold mt-0.5">{t('economy.diceRollMult', { mult: 100 })}</p>
                                   </div>
                                 </div>
                               ) : (
@@ -801,20 +814,20 @@ export function EconomicStatsView() {
                                     isAirport ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6'
                                   }`}
                                 >
-                                  {tiers.map((t) => (
+                                  {tiers.map((tier) => (
                                     <div
-                                      key={t.label}
+                                      key={tier.label}
                                       className={`rounded-lg border px-2 py-1.5 text-center ${
-                                        t.active
+                                        tier.active
                                           ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
                                           : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                                       }`}
                                     >
                                       <p className="text-[10px] font-semibold opacity-80 truncate">
-                                        {t.label}
+                                        {tier.label}
                                       </p>
                                       <p className="font-num text-xs font-bold truncate mt-0.5">
-                                        {formatDeedValue(deed, t.val)}
+                                        {formatDeedValue(deed, tier.val)}
                                       </p>
                                     </div>
                                   ))}
@@ -826,13 +839,13 @@ export function EconomicStatsView() {
                                 {room.boardEnabled && !isAirport && !isUtility && (
                                   <>
                                     <span>
-                                      House Cost:{' '}
+                                      {t('economy.houseCostLabel')}{' '}
                                       <strong className="font-num text-slate-800 dark:text-slate-200">
                                         {formatDeedValue(deed, deed.houseCost)}
                                       </strong>
                                     </span>
                                     <span>
-                                      Hotel Cost:{' '}
+                                      {t('economy.hotelCostLabel')}{' '}
                                       <strong className="font-num text-slate-800 dark:text-slate-200">
                                         {formatDeedValue(deed, deed.hotelCost)}
                                       </strong>
@@ -840,7 +853,7 @@ export function EconomicStatsView() {
                                   </>
                                 )}
                                 <span>
-                                  Mortgage:{' '}
+                                  {t('economy.mortgageLabel')}{' '}
                                   <strong className="font-num text-slate-800 dark:text-slate-200">
                                     {formatDeedValue(deed, deed.mortgageValue)}
                                   </strong>

@@ -1,10 +1,10 @@
 import {
+  ArrowLeftRight,
   Bell,
   BookOpen,
   Check,
   Copy,
   Dices,
-  FileText,
   Gavel,
   HandCoins,
   History,
@@ -24,6 +24,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { roomService } from '../firebase/roomService';
+import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
   setActiveView,
@@ -33,8 +34,9 @@ import {
   toggleMobileSidebar,
   toggleNotificationSidebar,
 } from '../store/slices/uiSlice';
-import type { SidebarView } from '../types/monopoly';
+import { isProposedTradeStatus, type SidebarView } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { MonivoLogoMark, MonivoWordmark } from './MonivoBrand';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -72,6 +74,7 @@ const MOBILE_ACTIVE_TEXT: Record<SidebarView, string> = {
 
 export function AppShell({ children }: AppShellProps) {
   const dispatch = useAppDispatch();
+  const { t } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const notifications = useAppSelector((s) => s.notifications);
   const loans = useAppSelector((s) => s.loans.items);
@@ -174,7 +177,7 @@ export function AppShell({ children }: AppShellProps) {
     : 0;
 
   const pendingLoansCount = loans.filter((l) => l.status === 'pending').length;
-  const pendingAgreementsCount = agreements.filter((a) => a.status === 'pending').length;
+  const pendingAgreementsCount = agreements.filter((a) => isProposedTradeStatus(a.status)).length;
 
   const navItems: Array<{
     id: SidebarView;
@@ -185,16 +188,16 @@ export function AppShell({ children }: AppShellProps) {
   }> = [
     {
       id: 'workspace',
-      label: 'Money',
-      mobileLabel: 'Money',
+      label: t('nav.money'),
+      mobileLabel: t('nav.money'),
       icon: Wallet,
     },
     ...(room.boardEnabled
       ? [
           {
             id: 'board' as const,
-            label: 'Monopoly Board',
-            mobileLabel: 'Board',
+            label: t('nav.board'),
+            mobileLabel: t('nav.board'),
             icon: LayoutGrid,
           },
         ]
@@ -203,8 +206,8 @@ export function AppShell({ children }: AppShellProps) {
       ? [
           {
             id: 'dice' as const,
-            label: 'Roll Dice',
-            mobileLabel: 'Dice',
+            label: t('nav.dice'),
+            mobileLabel: t('nav.dice'),
             icon: Dices,
           },
         ]
@@ -213,31 +216,35 @@ export function AppShell({ children }: AppShellProps) {
       ? [
           {
             id: 'bank' as const,
-            label: 'Bank',
-            mobileLabel: 'Bank',
+            label: t('nav.bank'),
+            mobileLabel: t('nav.bank'),
             icon: Landmark,
           },
         ]
       : []),
     {
       id: 'history',
-      label: 'Transaction History',
-      mobileLabel: 'History',
+      label: t('nav.history'),
+      mobileLabel: t('nav.history'),
       icon: History,
     },
-    {
-      id: 'agreements',
-      label: 'Agreements',
-      mobileLabel: 'Deals',
-      icon: FileText,
-      badgeCount: pendingAgreementsCount || undefined,
-    },
+    ...(room.agreementsEnabled
+      ? [
+          {
+            id: 'agreements' as const,
+            label: t('nav.agreements'),
+            mobileLabel: t('nav.agreements'),
+            icon: ArrowLeftRight,
+            badgeCount: pendingAgreementsCount || undefined,
+          },
+        ]
+      : []),
     ...(room.loansEnabled
       ? [
           {
             id: 'loans' as const,
-            label: 'Loans',
-            mobileLabel: 'Loans',
+            label: t('nav.loans'),
+            mobileLabel: t('nav.loans'),
             icon: HandCoins,
             badgeCount: pendingLoansCount || undefined,
           },
@@ -245,57 +252,70 @@ export function AppShell({ children }: AppShellProps) {
       : []),
     {
       id: 'economy',
-      label: 'Economic Stats',
-      mobileLabel: 'Economy',
+      label: t('nav.economy'),
+      mobileLabel: t('nav.economy'),
       icon: TrendingUp,
     },
     {
       id: 'newspaper',
-      label: 'Newspaper',
-      mobileLabel: 'News',
+      label: t('nav.newspaper'),
+      mobileLabel: t('nav.newspaper'),
       icon: Newspaper,
     },
     {
       id: 'rules',
-      label: 'Rules Guide',
-      mobileLabel: 'Rules',
+      label: t('nav.rules'),
+      mobileLabel: t('nav.rules'),
       icon: BookOpen,
     },
     {
       id: 'settings',
-      label: 'Settings',
-      mobileLabel: 'Settings',
+      label: t('nav.settings'),
+      mobileLabel: t('nav.settings'),
       icon: Settings2,
     },
   ];
 
+  const fallbackOptionalTab = room.agreementsEnabled
+    ? 'agreements'
+    : room.loansEnabled
+      ? 'loans'
+      : 'newspaper';
+
   const mobileBottomItems = room.boardEnabled
     ? isBanker
       ? navItems.filter((item) =>
-          ['workspace', 'board', 'bank', 'history', 'agreements'].includes(item.id)
+          ['workspace', 'board', 'bank', 'history', fallbackOptionalTab].includes(item.id)
         )
       : navItems.filter((item) =>
-          ['workspace', 'board', 'history', 'agreements', 'settings'].includes(item.id)
+          ['workspace', 'board', 'history', fallbackOptionalTab, 'settings'].includes(item.id)
         )
     : room.diceEnabled
       ? isBanker
         ? navItems.filter((item) =>
-            ['workspace', 'dice', 'bank', 'history', 'agreements'].includes(item.id)
+            ['workspace', 'dice', 'bank', 'history', fallbackOptionalTab].includes(item.id)
           )
         : navItems.filter((item) =>
-            ['workspace', 'dice', 'history', 'agreements', 'settings'].includes(item.id)
+            ['workspace', 'dice', 'history', fallbackOptionalTab, 'settings'].includes(item.id)
           )
       : isBanker
-        ? navItems.filter((item) =>
-            room.loansEnabled
-              ? ['workspace', 'bank', 'history', 'agreements', 'loans'].includes(item.id)
-              : ['workspace', 'bank', 'history', 'agreements', 'newspaper'].includes(item.id)
-          )
-        : navItems.filter((item) =>
-            room.loansEnabled
-              ? ['workspace', 'history', 'agreements', 'loans', 'settings'].includes(item.id)
-              : ['workspace', 'history', 'agreements', 'newspaper', 'settings'].includes(item.id)
-          );
+        ? navItems.filter((item) => {
+            const slots = ['workspace', 'bank', 'history'];
+            if (room.agreementsEnabled) slots.push('agreements');
+            if (room.loansEnabled) slots.push('loans');
+            if (slots.length < 5) slots.push('newspaper');
+            if (slots.length < 5) slots.push('settings');
+            return slots.includes(item.id);
+          })
+        : navItems.filter((item) => {
+            const slots = ['workspace', 'history'];
+            if (room.agreementsEnabled) slots.push('agreements');
+            if (room.loansEnabled) slots.push('loans');
+            if (slots.length < 4) slots.push('newspaper');
+            if (slots.length < 4) slots.push('economy');
+            slots.push('settings');
+            return slots.includes(item.id);
+          });
 
   const handleCopyCode = async () => {
     if (!room.code) return;
@@ -347,12 +367,12 @@ export function AppShell({ children }: AppShellProps) {
                 setRailTooltip(null);
                 dispatch(toggleDesktopSidebar(false));
               }}
-              onMouseEnter={(e) => showRailTooltip(e.currentTarget, 'Expand sidebar', 'Ctrl+B / ⌘B')}
+              onMouseEnter={(e) => showRailTooltip(e.currentTarget, t('nav.expandSidebar'), 'Ctrl+B / ⌘B')}
               onMouseLeave={() => setRailTooltip(null)}
-              onFocus={(e) => showRailTooltip(e.currentTarget, 'Expand sidebar', 'Ctrl+B / ⌘B')}
+              onFocus={(e) => showRailTooltip(e.currentTarget, t('nav.expandSidebar'), 'Ctrl+B / ⌘B')}
               onBlur={() => setRailTooltip(null)}
               className="group w-10 h-10 rounded-xl inline-flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              aria-label="Expand sidebar"
+              aria-label={t('nav.expandSidebar')}
               aria-keyshortcuts="Control+B Meta+B"
             >
               <MonivoLogoMark size="sm" />
@@ -368,8 +388,8 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={() => dispatch(toggleDesktopSidebar(true))}
               className="hidden lg:inline-flex min-w-[34px] min-h-[34px] items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
-              title="Collapse sidebar to icons (Ctrl+B / ⌘B)"
-              aria-label="Collapse sidebar to icons"
+              title={t('nav.sidebarShortcut')}
+              aria-label={t('nav.collapseSidebar')}
               aria-keyshortcuts="Control+B Meta+B"
             >
               <PanelLeftClose size={17} />
@@ -379,7 +399,7 @@ export function AppShell({ children }: AppShellProps) {
             type="button"
             onClick={() => dispatch(toggleMobileSidebar(false))}
             className="md:hidden min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            aria-label="Close navigation menu"
+            aria-label={t('nav.closeMenu')}
           >
             <X size={18} />
           </button>
@@ -395,15 +415,15 @@ export function AppShell({ children }: AppShellProps) {
                 dispatch(toggleDesktopSidebar(false));
               }}
               onMouseEnter={(e) =>
-                showRailTooltip(e.currentTarget, 'Expand sidebar', `${room.code || ''} · Ctrl+B`)
+                showRailTooltip(e.currentTarget, t('nav.expandSidebar'), `${room.code || ''} · Ctrl+B`)
               }
               onMouseLeave={() => setRailTooltip(null)}
               onFocus={(e) =>
-                showRailTooltip(e.currentTarget, 'Expand sidebar', `${room.code || ''} · Ctrl+B`)
+                showRailTooltip(e.currentTarget, t('nav.expandSidebar'), `${room.code || ''} · Ctrl+B`)
               }
               onBlur={() => setRailTooltip(null)}
               className="w-11 h-9 rounded-xl inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              aria-label="Expand sidebar"
+              aria-label={t('nav.expandSidebar')}
               aria-keyshortcuts="Control+B Meta+B"
             >
               <PanelLeftOpen size={18} />
@@ -413,10 +433,10 @@ export function AppShell({ children }: AppShellProps) {
           <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 truncate">
-                {room.settings?.name || 'Table'}
+                {room.settings?.name || t('nav.tableDefault')}
               </span>
               <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                {room.connectionStatus === 'connected' ? 'Live' : 'Syncing'}
+                {room.connectionStatus === 'connected' ? t('nav.live') : t('nav.syncing')}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 mt-0.5">
@@ -429,8 +449,8 @@ export function AppShell({ children }: AppShellProps) {
                   type="button"
                   onClick={handleCopyCode}
                   className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                  title="Copy room code"
-                  aria-label="Copy room code"
+                  title={t('nav.copyRoomCode')}
+                  aria-label={t('nav.copyRoomCode')}
                 >
                   {copiedCode ? (
                     <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
@@ -443,8 +463,8 @@ export function AppShell({ children }: AppShellProps) {
                   type="button"
                   onClick={handleCopyInviteLink}
                   className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                  title="Copy invite link"
-                  aria-label="Copy invite link"
+                  title={t('nav.invite')}
+                  aria-label={t('nav.invite')}
                 >
                   {copiedLink ? (
                     <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
@@ -484,7 +504,7 @@ export function AppShell({ children }: AppShellProps) {
                         showRailTooltip(
                           e.currentTarget,
                           item.label,
-                          item.badgeCount ? `${item.badgeCount} pending` : undefined
+                          item.badgeCount ? t('nav.pendingCount', { count: item.badgeCount }) : undefined
                         )
                     : undefined
                 }
@@ -495,7 +515,7 @@ export function AppShell({ children }: AppShellProps) {
                         showRailTooltip(
                           e.currentTarget,
                           item.label,
-                          item.badgeCount ? `${item.badgeCount} pending` : undefined
+                          item.badgeCount ? t('nav.pendingCount', { count: item.badgeCount }) : undefined
                         )
                     : undefined
                 }
@@ -503,7 +523,7 @@ export function AppShell({ children }: AppShellProps) {
                 aria-label={
                   collapsed
                     ? item.badgeCount
-                      ? `${item.label} (${item.badgeCount} pending)`
+                      ? `${item.label} (${t('nav.pendingCount', { count: item.badgeCount })})`
                       : item.label
                     : undefined
                 }
@@ -569,7 +589,7 @@ export function AppShell({ children }: AppShellProps) {
                   showRailTooltip(
                     e.currentTarget,
                     currentPlayer.name,
-                    `${currentPlayer.isBanker ? 'Banker' : 'Player'} · ${formatMoney(
+                    `${currentPlayer.isBanker ? t('common.banker') : t('common.player')} · ${formatMoney(
                       currentPlayer.balance ?? 0,
                       currency
                     )}`
@@ -577,7 +597,7 @@ export function AppShell({ children }: AppShellProps) {
                 }
                 onMouseLeave={() => setRailTooltip(null)}
                 className="p-1 rounded-xl flex items-center justify-center"
-                aria-label={`${currentPlayer.name}, ${currentPlayer.isBanker ? 'Banker' : 'Player'}, ${formatMoney(
+                aria-label={`${currentPlayer.name}, ${currentPlayer.isBanker ? t('common.banker') : t('common.player')}, ${formatMoney(
                   currentPlayer.balance ?? 0,
                   currency
                 )}`}
@@ -602,7 +622,7 @@ export function AppShell({ children }: AppShellProps) {
                   />
                   <div className="min-w-0 leading-tight">
                     <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
-                      {currentPlayer.isBanker ? 'Banker' : 'Player'}
+                      {currentPlayer.isBanker ? t('common.banker') : t('common.player')}
                     </p>
                     <p className="text-xs lg:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                       {currentPlayer.name}
@@ -621,20 +641,20 @@ export function AppShell({ children }: AppShellProps) {
               handleLeaveRoom();
             }}
             onMouseEnter={
-              collapsed ? (e) => showRailTooltip(e.currentTarget, 'Leave Room') : undefined
+              collapsed ? (e) => showRailTooltip(e.currentTarget, t('nav.leaveTable')) : undefined
             }
             onMouseLeave={collapsed ? () => setRailTooltip(null) : undefined}
             onFocus={
-              collapsed ? (e) => showRailTooltip(e.currentTarget, 'Leave Room') : undefined
+              collapsed ? (e) => showRailTooltip(e.currentTarget, t('nav.leaveTable')) : undefined
             }
             onBlur={collapsed ? () => setRailTooltip(null) : undefined}
-            aria-label="Leave Room"
+            aria-label={t('nav.leaveTable')}
             className={`rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 text-xs lg:text-sm font-medium inline-flex items-center justify-center transition-colors cursor-pointer ${
               collapsed ? 'w-11 h-10' : 'w-full min-h-[38px] px-3 py-1.5 gap-2'
             }`}
           >
             <LogOut size={collapsed ? 17 : 15} />
-            {!collapsed && 'Leave Room'}
+            {!collapsed && t('nav.leaveTable')}
           </button>
         </div>
       </div>
@@ -642,7 +662,7 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   const activeTitle =
-    navItems.find((item) => item.id === ui.activeView)?.label || 'Workspace';
+    navItems.find((item) => item.id === ui.activeView)?.label || t('nav.workspace');
 
   return (
     <div className="min-h-dvh bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex overflow-x-clip">
@@ -715,12 +735,12 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={() => dispatch(toggleMobileSidebar(true))}
               className="md:hidden min-w-[44px] min-h-[44px] -ml-1.5 inline-flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-              aria-label="Open menu and room info"
+              aria-label={t('nav.openMenu')}
             >
               <Menu size={20} />
             </button>
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="font-display font-bold text-base text-slate-900 dark:text-slate-100 truncate">
+              <h1 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
                 {activeTitle}
               </h1>
               <span className="hidden sm:inline text-xs text-slate-300 dark:text-slate-700">·</span>
@@ -730,19 +750,21 @@ export function AppShell({ children }: AppShellProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {currentPlayer && (
-              <span className="font-num text-sm sm:text-lg font-bold text-emerald-600 dark:text-emerald-400">
+              <span className="hidden xs:inline sm:inline font-num text-sm sm:text-lg font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                 {formatMoney(currentPlayer.balance ?? 0, currency)}
               </span>
             )}
+
+            <LanguageSwitcher compact />
 
             <motion.button
               whileTap={{ scale: 0.94 }}
               type="button"
               onClick={() => dispatch(toggleNotificationSidebar())}
-              className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl bg-slate-100/80 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
-              aria-label={`Open notifications (${unreadCount} unread)`}
+              className="relative min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center rounded-xl bg-slate-100/80 dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+              aria-label={`${t('nav.notifications')} (${t('notifications.unreadCount', { count: unreadCount })})`}
             >
               <Bell size={19} />
               <AnimatePresence>
@@ -794,8 +816,8 @@ export function AppShell({ children }: AppShellProps) {
                       <span className="mx-1.5 opacity-50">·</span>
                       <span className="font-num tabular-nums font-bold">
                         {activeAuction.currentBid > 0
-                          ? `Bid ${formatMoney(activeAuction.currentBid, currency)}`
-                          : `Opens ${formatMoney(activeAuction.startingBid, currency)}`}
+                          ? t('nav.auctionBid', { amount: formatMoney(activeAuction.currentBid, currency) })
+                          : t('nav.auctionOpens', { amount: formatMoney(activeAuction.startingBid, currency) })}
                       </span>
                       <span className="mx-1.5 opacity-50">·</span>
                       <span className="font-num tabular-nums font-bold">
@@ -804,7 +826,7 @@ export function AppShell({ children }: AppShellProps) {
                     </p>
                   ) : (
                     <p className="font-semibold truncate">
-                      Buy or auction {board?.lastRoll?.landedSpaceName || 'landed property'}
+                      {t('nav.buyOrAuction', { tile: board?.lastRoll?.landedSpaceName || t('board.title') })}
                     </p>
                   )}
                 </div>
@@ -825,7 +847,7 @@ export function AppShell({ children }: AppShellProps) {
                     : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
                 }`}
               >
-                {activeAuction ? 'Open Bidding' : 'Decide Now'}
+                {activeAuction ? t('nav.openBidding') : t('nav.returnToDecision')}
               </button>
             </motion.div>
           ) : null}
@@ -873,7 +895,7 @@ export function AppShell({ children }: AppShellProps) {
                     </span>
                   ) : null}
                 </div>
-                <span className={`text-[11px] leading-tight ${active ? 'font-bold' : 'font-medium'}`}>
+                <span className={`text-[10px] sm:text-[11px] leading-tight truncate max-w-full px-0.5 ${active ? 'font-bold' : 'font-medium'}`}>
                   {item.mobileLabel}
                 </span>
               </button>

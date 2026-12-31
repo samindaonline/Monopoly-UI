@@ -26,6 +26,10 @@
         if (localStorage.getItem('monovault_theme_v1') === 'dark') {
           document.documentElement.classList.add('dark');
         }
+        var storedLang = localStorage.getItem('monivo_lang_v1');
+        if (storedLang === 'si' || storedLang === 'en') {
+          document.documentElement.lang = storedLang;
+        }
       } catch (e) {}
     </script>
   </head>
