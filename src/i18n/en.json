@@ -1676,7 +1676,9 @@
     "closingAuction": "Closing auction...",
     "bankerOverrideClose": "Banker Override: Close Auction Now",
     "minimizeDecisionTitle": "Minimize decision modal",
-    "minimizeAuctionTitle": "Minimize auction modal"
+    "minimizeAuctionTitle": "Minimize auction modal",
+    "nextMin": "Next Min",
+    "currentBidShort": "Current Bid"
   },
   "card": {
     "chanceTitle": "Chance",
