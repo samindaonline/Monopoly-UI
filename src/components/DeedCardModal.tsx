@@ -20,7 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   BANK_TOTAL_HOTELS,
   BANK_TOTAL_HOUSES,
@@ -47,10 +47,12 @@ import type {
   SpaceConfigStatus,
 } from '../types/monopoly';
 import {
+  containsSinhalaText,
   formatLoanDefaultCountdown,
   formatMoney,
   formatMortgageCountdown,
   getMortgageDefaultRounds,
+  hasSinhalaBoardTheme,
 } from '../utils/format';
 import { calculatePropertyRentForOwner } from '../utils/rentHelpers';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
@@ -67,9 +69,10 @@ interface DeedCardModalProps {
   players: Player[];
   isBanker: boolean;
   allowEdit?: boolean;
+  forceSinhalaFont?: boolean;
 }
 
-export function DeedCardModal({
+export const DeedCardModal = memo(function DeedCardModal({
   open,
   onClose,
   space,
@@ -79,8 +82,9 @@ export function DeedCardModal({
   players,
   isBanker,
   allowEdit = false,
+  forceSinhalaFont,
 }: DeedCardModalProps) {
-  const { t } = useTranslation();
+  const { t, lang: language } = useTranslation();
   const canConfigure = Boolean(isBanker && allowEdit);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const currentPlayerId = useAppSelector((s) => s.room.currentPlayerId);
@@ -90,6 +94,15 @@ export function DeedCardModal({
   );
   const mortgageDefaultRounds = getMortgageDefaultRounds(roomSettings);
   const loans = useAppSelector((s) => s.loans.items);
+  const isSinhalaDeed = useMemo(
+    () =>
+      Boolean(forceSinhalaFont) ||
+      hasSinhalaBoardTheme({ language, settings: roomSettings }) ||
+      containsSinhalaText(deed?.propertyName) ||
+      containsSinhalaText(deed?.groupName) ||
+      containsSinhalaText(space?.name),
+    [forceSinhalaFont, language, roomSettings, deed?.propertyName, deed?.groupName, space?.name]
+  );
 
   const pledgedLoan = useMemo(() => {
     if (!space) return null;
@@ -478,7 +491,9 @@ export function DeedCardModal({
       <AnimatePresence>
         {open && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
+            className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 ${
+              isSinhalaDeed ? 'board-sinhala-font' : ''
+            } si-compact-deed`}
             role="dialog"
             aria-modal="true"
             aria-label={deed ? `${deed.propertyName} ${t('deed.titleDeed')}` : space.name}
@@ -501,10 +516,10 @@ export function DeedCardModal({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-[420px] bg-[#faf8f2] dark:bg-slate-900 border border-slate-300/90 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
+              className="relative z-10 w-full max-w-[420px] bg-[#faf8f2] dark:bg-slate-900 border border-slate-300/90 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col"
             >
               {/* Top utility bar with subtle close button */}
-              <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0">
+              <div className="px-3.5 sm:px-4 pt-2 sm:pt-3 pb-1.5 sm:pb-2 flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                   <span className="truncate">
                     {deed
@@ -524,21 +539,21 @@ export function DeedCardModal({
                   type="button"
                   onClick={onClose}
                   aria-label={t('deed.closeDeed')}
-                  className="min-w-[40px] min-h-[40px] -mr-1.5 -my-1 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+                  className="min-w-[38px] min-h-[38px] sm:min-w-[40px] sm:min-h-[40px] -mr-1.5 -my-1 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                 >
                   <X size={18} />
                 </button>
               </div>
 
               {/* Scrollable content area */}
-              <div className="px-4 pb-4 overflow-y-auto flex-1 space-y-3">
+              <div className="px-3 sm:px-4 pb-2.5 sm:pb-4 overflow-y-auto flex-1 space-y-2 sm:space-y-3">
                 {isPlaceholder && (
-                  <div className="rounded-xl border border-amber-300/80 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 flex items-start gap-2 text-[11px] text-amber-900 dark:text-amber-200">
+                  <div className="rounded-xl border border-amber-300/80 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/50 px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-start gap-2 text-[11px] text-amber-900 dark:text-amber-200">
                     <ShieldAlert
                       size={14}
                       className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
                     />
-                    <span className="leading-snug">
+                    <span className="leading-snug si-deed-sub">
                       <strong className="font-bold">{t('deed.placeholderValues')}</strong>{' '}
                       {canConfigure
                         ? t('deed.placeholderBankerHint')
@@ -551,7 +566,7 @@ export function DeedCardModal({
                   deed ? (
                     <>
                       {/* Authentic Title Deed Card Frame */}
-                      <div className="relative rounded-xl border border-slate-900/20 dark:border-slate-600/70 bg-[#fffdf7] dark:bg-slate-950/75 p-3 shadow-inner">
+                      <div className="relative rounded-xl border border-slate-900/20 dark:border-slate-600/70 bg-[#fffdf7] dark:bg-slate-950/75 p-2 sm:p-3 shadow-inner">
                         {/* Subtle diagonal Mortgaged stamp overlay */}
                         {isMortgaged && (
                           <div
@@ -572,11 +587,11 @@ export function DeedCardModal({
                             backgroundColor: headerAccentHex,
                             color: headerAccentText,
                           }}
-                          className={`relative rounded-lg border border-black/20 dark:border-white/15 px-4 py-3.5 text-center shadow-xs ${
+                          className={`relative rounded-lg border border-black/20 dark:border-white/15 px-3 sm:px-4 py-2 sm:py-3.5 text-center shadow-xs ${
                             isMortgaged ? 'opacity-80 grayscale-[20%]' : ''
                           }`}
                         >
-                          <div className="flex items-center justify-center gap-1.5 mb-1">
+                          <div className="flex items-center justify-center gap-1.5 mb-0.5 sm:mb-1">
                             {isAirport ? (
                               <Plane size={12} className="opacity-90" />
                             ) : isUtility ? (
@@ -586,24 +601,24 @@ export function DeedCardModal({
                                 <Zap size={12} className="opacity-90" />
                               )
                             ) : null}
-                            <p className="text-[10px] font-extrabold uppercase tracking-[0.26em] opacity-90">
+                            <p className="text-[9.5px] sm:text-[10px] font-extrabold uppercase tracking-[0.22em] sm:tracking-[0.26em] opacity-90">
                               {t('deed.titleDeed')}
                             </p>
                           </div>
-                          <h2 className="font-display text-xl sm:text-[22px] font-black uppercase tracking-tight leading-tight">
+                          <h2 className="si-deed-title font-display text-lg sm:text-[22px] font-black uppercase tracking-tight leading-tight">
                             {deed.propertyName}
                           </h2>
                           {deed.groupName && (
-                            <p className="text-[10px] font-bold uppercase tracking-[0.16em] opacity-80 mt-0.5 truncate">
+                            <p className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.14em] sm:tracking-[0.16em] opacity-80 mt-0.5 truncate">
                               {deed.groupName}
                             </p>
                           )}
 
                           {/* Compact crisp vector icon crest */}
                           {(isAirport || isUtility) && (
-                            <div className="mt-2 flex justify-center">
-                              <span className="w-10 h-10 rounded-full bg-white/95 text-slate-900 shadow-sm inline-flex items-center justify-center border border-black/10">
-                                <BoardSpaceIllustration space={space} size={26} iconOverride={deed.icon ?? override?.icon} />
+                            <div className="mt-1.5 sm:mt-2 flex justify-center">
+                              <span className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white/95 text-slate-900 shadow-sm inline-flex items-center justify-center border border-black/10">
+                                <BoardSpaceIllustration space={space} size={22} iconOverride={deed.icon ?? override?.icon} />
                               </span>
                             </div>
                           )}
@@ -611,7 +626,7 @@ export function DeedCardModal({
 
                         {/* Rent Schedule Section */}
                         <div
-                          className={`pt-3.5 pb-3 px-2 transition-opacity ${
+                          className={`pt-2 sm:pt-3.5 pb-1.5 sm:pb-3 px-1 sm:px-2 transition-opacity ${
                             isMortgaged ? 'opacity-50' : ''
                           }`}
                         >
@@ -649,7 +664,7 @@ export function DeedCardModal({
                               ].map((row) => (
                                 <div
                                   key={row.label}
-                                  className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-sm ${
+                                  className={`si-deed-row px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs sm:text-sm ${
                                     row.active
                                       ? 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-950 dark:text-emerald-200 font-bold'
                                       : 'text-slate-800 dark:text-slate-200'
@@ -671,11 +686,11 @@ export function DeedCardModal({
                               ))}
                             </div>
                           ) : isUtility ? (
-                            <div className="space-y-2.5 text-center">
+                            <div className="space-y-2 text-center">
                               <p className="text-[11px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
                                 {t('deed.utilityFeeSchedule')}
                               </p>
-                              <div className="space-y-1.5 text-left">
+                              <div className="space-y-1 text-left">
                                 {[
                                   {
                                     label: t('deed.utilityOwned1'),
@@ -694,7 +709,7 @@ export function DeedCardModal({
                                 ].map((row) => (
                                   <div
                                     key={row.label}
-                                    className={`px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 text-sm ${
+                                    className={`si-deed-row px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-lg flex items-center justify-between gap-2 text-xs sm:text-sm ${
                                       row.active
                                         ? 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-950 dark:text-emerald-200 font-bold'
                                         : 'text-slate-800 dark:text-slate-200'
@@ -721,10 +736,10 @@ export function DeedCardModal({
                               </div>
                             </div>
                           ) : (
-                            <div className="space-y-1">
+                            <div className="space-y-0.5 sm:space-y-1">
                               {/* Centered classic Base Rent line */}
                               <div
-                                className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-sm ${
+                                className={`si-deed-row px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs sm:text-sm ${
                                   deed.ownershipStatus === 'owned' &&
                                   !deed.hasHotel &&
                                   deed.houses === 0
@@ -754,7 +769,7 @@ export function DeedCardModal({
                                 </span>
                               </div>
 
-                              <p className="px-2.5 pb-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              <p className="si-deed-sub px-2 sm:px-2.5 pb-0.5 text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400">
                                 {ownsFullGroup
                                   ? t('deed.fullSetDoubled', { group: groupMeta?.label || '' })
                                   : t('deed.doubleRentHint', {
@@ -804,7 +819,7 @@ export function DeedCardModal({
                                 return (
                                   <div
                                     key={row.label}
-                                    className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-sm ${
+                                    className={`si-deed-row px-2 sm:px-2.5 py-0.5 sm:py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs sm:text-sm ${
                                       isActive
                                         ? 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-950 dark:text-emerald-200 font-bold'
                                         : 'text-slate-800 dark:text-slate-200'
@@ -813,12 +828,12 @@ export function DeedCardModal({
                                     <span className="inline-flex items-center gap-1.5 min-w-0">
                                       {row.isHotel ? (
                                         <Building2
-                                          size={13}
+                                          size={12}
                                           className="text-rose-600 dark:text-rose-400 shrink-0"
                                         />
                                       ) : (
                                         <Home
-                                          size={13}
+                                          size={12}
                                           className="text-emerald-600 dark:text-emerald-400 shrink-0"
                                         />
                                       )}
@@ -840,42 +855,42 @@ export function DeedCardModal({
                         </div>
 
                         {/* Classic Divider Line */}
-                        <div className="border-t border-slate-900/15 dark:border-slate-700/80 mx-2" />
+                        <div className="border-t border-slate-900/15 dark:border-slate-700/80 mx-1.5 sm:mx-2" />
 
                         {/* Value Footer inside Deed Card */}
-                        <div className="pt-3 pb-1 px-2 space-y-2 text-xs">
-                          <div className="flex items-center justify-between gap-2">
+                        <div className="pt-2 sm:pt-3 pb-0.5 sm:pb-1 px-1.5 sm:px-2 space-y-1 sm:space-y-2 text-[11px] sm:text-xs">
+                          <div className="si-deed-footer-row flex items-center justify-between gap-2">
                             <span className="font-semibold text-slate-600 dark:text-slate-400">
                               {t('deed.purchasePrice')}
                             </span>
-                            <span className="font-num tabular-nums font-extrabold text-sm text-slate-900 dark:text-slate-100">
+                            <span className="font-num tabular-nums font-extrabold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
                               {formatFieldValue(deed.purchasePrice)}
                             </span>
                           </div>
 
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="si-deed-footer-row flex items-center justify-between gap-2">
                             <span className="font-semibold text-slate-600 dark:text-slate-400">
                               {t('deed.mortgageValue')}
                             </span>
-                            <span className="font-num tabular-nums font-bold text-sm text-slate-900 dark:text-slate-100">
+                            <span className="font-num tabular-nums font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
                               {formatFieldValue(deed.mortgageValue)}
                             </span>
                           </div>
 
                           {isCityProperty && (
                             <>
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="si-deed-footer-row flex items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
-                                  <Home size={12} className="text-emerald-600 dark:text-emerald-400" />
+                                  <Home size={11} className="text-emerald-600 dark:text-emerald-400" />
                                   {t('deed.houseCost')}
                                 </span>
                                 <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
                                   {t('deed.eachSuffix', { val: formatFieldValue(deed.houseCost) })}
                                 </span>
                               </div>
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="si-deed-footer-row flex items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
-                                  <Building2 size={12} className="text-rose-600 dark:text-rose-400" />
+                                  <Building2 size={11} className="text-rose-600 dark:text-rose-400" />
                                   {t('deed.hotelCost')}
                                 </span>
                                 <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
@@ -899,7 +914,7 @@ export function DeedCardModal({
                                   : 'border-slate-200 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
                             return (
                               <div
-                                className={`mt-1.5 rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold ${colorCls}`}
+                                className={`si-deed-sub mt-1 rounded-lg border px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px] sm:text-[11px] font-semibold ${colorCls}`}
                               >
                                 <span className="inline-flex items-center gap-1.5">
                                   <Clock size={12} className="shrink-0" />
@@ -916,7 +931,7 @@ export function DeedCardModal({
                           })()}
 
                           {/* Subtle legal/ownership summary line */}
-                          <div className="pt-2 border-t border-dashed border-slate-300/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="si-deed-sub pt-1.5 border-t border-dashed border-slate-300/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400">
                             <span>
                               {t('deed.ownerLabelColon')}{' '}
                               <strong className="text-slate-800 dark:text-slate-200">
@@ -941,7 +956,7 @@ export function DeedCardModal({
 
                       {/* Compact status strip for City Properties (Monopoly + Bank Supply) */}
                       {isCityProperty && (
-                        <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/75 dark:bg-slate-950/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                        <div className="si-deed-sub rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/75 dark:bg-slate-950/50 px-2.5 sm:px-3 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2 text-[10.5px] sm:text-[11px] text-slate-600 dark:text-slate-300">
                           <span className="inline-flex items-center gap-1.5 font-semibold">
                             <span
                               className="w-2.5 h-2.5 rounded-full ring-1 ring-black/15 shrink-0"
@@ -983,7 +998,7 @@ export function DeedCardModal({
                               ? 'bg-amber-100 dark:bg-amber-950/70 border-amber-300 dark:border-amber-800/80 text-amber-900 dark:text-amber-200'
                               : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200';
                         return (
-                          <div className="rounded-xl border border-amber-300/80 dark:border-amber-900/70 bg-amber-50/90 dark:bg-amber-950/45 px-3 py-2 text-[11px] font-medium text-amber-900 dark:text-amber-200 space-y-1.5">
+                          <div className="si-deed-sub rounded-xl border border-amber-300/80 dark:border-amber-900/70 bg-amber-50/90 dark:bg-amber-950/45 px-2.5 sm:px-3 py-1.5 sm:py-2 text-[10.5px] sm:text-[11px] font-medium text-amber-900 dark:text-amber-200 space-y-1">
                             <div className="flex items-start gap-2">
                               <Lock size={13} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                               <span>
@@ -995,7 +1010,7 @@ export function DeedCardModal({
                             </div>
                             {loanCountdown && (
                               <div
-                                className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 font-semibold ${loanTimerCls}`}
+                                className={`rounded-lg border px-2 py-1 flex items-center justify-between gap-2 font-semibold ${loanTimerCls}`}
                               >
                                 <span className="inline-flex items-center gap-1.5">
                                   <Clock size={12} className="shrink-0" />
@@ -1300,14 +1315,14 @@ export function DeedCardModal({
                 )}
               </div>
 
-              {/* Action Bar Footer (clean, grouped, touch-friendly >= 44px on mobile) */}
+              {/* Action Bar Footer (clean, grouped, touch-friendly >= 40-44px on mobile) */}
               {canConfigure && editing ? (
-                <div className="px-4 py-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/70 grid grid-cols-2 gap-2.5 shrink-0">
+                <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-950/80 grid grid-cols-2 gap-2 shrink-0">
                   <button
                     type="button"
                     disabled={saving}
                     onClick={() => setEditing(false)}
-                    className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    className="si-deed-btn min-h-[42px] sm:min-h-[44px] px-3 sm:px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                   >
                     {t('common.cancel')}
                   </button>
@@ -1315,7 +1330,7 @@ export function DeedCardModal({
                     type="submit"
                     form="deed-edit-form"
                     disabled={saving}
-                    className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                    className="si-deed-btn min-h-[42px] sm:min-h-[44px] px-3 sm:px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Save size={15} />
                     {saving ? t('common.saving') : t('deed.saveChanges')}
@@ -1324,7 +1339,7 @@ export function DeedCardModal({
               ) : (
                 deed &&
                 (isDeedOwner || canConfigure) && (
-                  <div className="px-4 py-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/70 space-y-2 shrink-0">
+                  <div className="px-3.5 sm:px-4 py-2 sm:py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-950/80 space-y-1.5 sm:space-y-2 shrink-0">
                     {isDeedOwner && (
                       <>
                         {/* Request Rent Action (unmortgaged owned deeds only) */}
@@ -1347,10 +1362,10 @@ export function DeedCardModal({
                               setRequestRentNote('');
                               setRequestRentOpen(true);
                             }}
-                            className="w-full min-h-[44px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                            className="si-deed-btn w-full min-h-[40px] sm:min-h-[44px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                           >
-                            <ReceiptText size={15} className="shrink-0" />
-                            <span>
+                            <ReceiptText size={14} className="shrink-0" />
+                            <span className="truncate">
                               {t('deed.requestRent')}
                               {rentRequestCalc && rentRequestCalc.amount > 0
                                 ? ` · ${formatMoney(rentRequestCalc.amount, currencySymbol)}`
@@ -1361,7 +1376,7 @@ export function DeedCardModal({
 
                         {/* Building Actions Row (only for owned city properties) */}
                         {(canOwnerBuild || (isCurrentOwner && hasAnyBuildings)) && (
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                             {canOwnerBuild && (
                               <button
                                 type="button"
@@ -1372,7 +1387,7 @@ export function DeedCardModal({
                                   !hasNextBuildCash
                                 }
                                 onClick={openBuyBuildingConfirm}
-                                className={`min-h-[44px] px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                                className={`si-deed-btn min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                                   nextIsHotel
                                     ? 'bg-rose-600 hover:bg-rose-700 text-white'
                                     : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -1395,7 +1410,7 @@ export function DeedCardModal({
                                 type="button"
                                 disabled={actionBusy || buyingBuilding}
                                 onClick={openSellBuildingChooser}
-                                className={`min-h-[44px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 disabled:opacity-45 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                                className={`si-deed-btn min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 disabled:opacity-45 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                                   !canOwnerBuild ? 'col-span-2' : ''
                                 }`}
                               >
@@ -1409,7 +1424,7 @@ export function DeedCardModal({
                         )}
 
                         {/* Deed Management Row: Mortgage / Transfer / Sell to Bank */}
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                           <button
                             type="button"
                             disabled={actionBusy || buyingBuilding || hasAnyBuildings}
@@ -1425,10 +1440,10 @@ export function DeedCardModal({
                                   ? t('deed.unmortgageTitle')
                                   : t('deed.mortgageTitle')
                             }
-                            className="min-h-[44px] px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1 transition-colors"
+                            className="si-deed-btn min-h-[40px] sm:min-h-[44px] px-1.5 sm:px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1 transition-colors"
                           >
                             <ShieldCheck
-                              size={14}
+                              size={13}
                               className="text-amber-600 dark:text-amber-400 shrink-0"
                             />
                             <span className="truncate">
@@ -1451,10 +1466,10 @@ export function DeedCardModal({
                               setDeedTransferTargetId(otherActivePlayers[0]?.id || '');
                               setDeedActionMode('transfer');
                             }}
-                            className="min-h-[44px] px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1 transition-colors"
+                            className="si-deed-btn min-h-[40px] sm:min-h-[44px] px-1.5 sm:px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1 transition-colors"
                           >
                             <ArrowRightLeft
-                              size={14}
+                              size={13}
                               className="text-blue-600 dark:text-blue-400 shrink-0"
                             />
                             <span className="truncate">{t('deed.transfer')}</span>
@@ -1468,15 +1483,15 @@ export function DeedCardModal({
                               setSellBuildingMode('none');
                               setDeedActionMode('sell_bank');
                             }}
-                            className="min-h-[44px] px-2 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold text-rose-700 dark:text-rose-300 inline-flex items-center justify-center gap-1 transition-colors"
+                            className="si-deed-btn min-h-[40px] sm:min-h-[44px] px-1.5 sm:px-2 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold text-rose-700 dark:text-rose-300 inline-flex items-center justify-center gap-1 transition-colors"
                           >
-                            <Tag size={14} className="shrink-0" />
+                            <Tag size={13} className="shrink-0" />
                             <span className="truncate">{t('deed.sell')}</span>
                           </button>
                         </div>
 
                         {hasAnyBuildings && (
-                          <p className="text-[11px] text-center text-amber-700 dark:text-amber-300 font-medium">
+                          <p className="si-deed-sub text-[10.5px] sm:text-[11px] text-center text-amber-700 dark:text-amber-300 font-medium">
                             {t('deed.sellBuildingsBeforeHint')}
                           </p>
                         )}
@@ -1486,16 +1501,16 @@ export function DeedCardModal({
                     {canConfigure && (
                       <div
                         className={`flex items-center justify-between gap-2 ${
-                          isDeedOwner ? 'pt-1.5 border-t border-slate-200/70 dark:border-slate-800' : ''
+                          isDeedOwner ? 'pt-1 border-t border-slate-200/70 dark:border-slate-800' : ''
                         }`}
                       >
-                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <span className="si-deed-sub text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           {t('deed.bankerControls')}
                         </span>
                         <button
                           type="button"
                           onClick={() => setEditing(true)}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                          className="si-deed-btn min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                         >
                           <Edit3 size={13} />
                           {t('deed.editDeedAndValues')}
@@ -1508,14 +1523,14 @@ export function DeedCardModal({
 
               {/* Banker Edit button for non-deed special spaces */}
               {!deed && canConfigure && !editing && (
-                <div className="px-4 py-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/70 flex items-center justify-between gap-3 shrink-0">
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-950/80 flex items-center justify-between gap-3 shrink-0">
+                  <span className="si-deed-sub text-xs text-slate-500 dark:text-slate-400">
                     {t('deed.bankerConfig')}
                   </span>
                   <button
                     type="button"
                     onClick={() => setEditing(true)}
-                    className="min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                    className="si-deed-btn min-h-[40px] sm:min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                   >
                     <Edit3 size={14} />
                     {t('deed.editSpace')}
@@ -1987,4 +2002,4 @@ export function DeedCardModal({
       </PropertyActionConfirmModal>
     </>
   );
-}
+});

@@ -15,7 +15,7 @@ import {
   Send,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   COLOR_GROUP_META,
   COLOR_GROUP_SORT_ORDER,
@@ -40,9 +40,13 @@ import {
 } from '../utils/format';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { ColorSwatchFilter } from './ColorSwatchFilter';
-import { DeedCardModal } from './DeedCardModal';
 import { ModernSelect } from './ModernSelect';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { PlayerAvatar } from './PlayerAvatar';
+
+const LazyDeedCardModal = lazyWithRetry(() =>
+  import('./DeedCardModal').then((m) => ({ default: m.DeedCardModal }))
+);
 
 interface ResolvedOwnedDeed {
   space: BoardSpaceConfig;
@@ -118,7 +122,12 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
   const [ownerFilterId, setOwnerFilterId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [inspectSpaceIndex, setInspectSpaceIndex] = useState<number | null>(null);
+  const [deedModalMounted, setDeedModalMounted] = useState(false);
   const [utilityDiceBySpace, setUtilityDiceBySpace] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    if (inspectSpaceIndex !== null) setDeedModalMounted(true);
+  }, [inspectSpaceIndex]);
 
   const [propAction, setPropAction] = useState<{
     spaceIndex: number;
@@ -1285,17 +1294,21 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
         </div>
       </section>
 
-      <DeedCardModal
-        open={inspectSpace !== null}
-        onClose={() => setInspectSpaceIndex(null)}
-        space={inspectSpace}
-        deed={inspectDeed}
-        override={inspectSpace ? spaceOverrides[inspectSpace.index] : undefined}
-        currencySymbol={currency}
-        players={room.players}
-        isBanker={isBanker}
-        allowEdit={false}
-      />
+      {deedModalMounted && (
+        <Suspense fallback={null}>
+          <LazyDeedCardModal
+            open={inspectSpace !== null}
+            onClose={() => setInspectSpaceIndex(null)}
+            space={inspectSpace}
+            deed={inspectDeed}
+            override={inspectSpace ? spaceOverrides[inspectSpace.index] : undefined}
+            currencySymbol={currency}
+            players={room.players}
+            isBanker={isBanker}
+            allowEdit={false}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

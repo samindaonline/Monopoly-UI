@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   DEFAULT_CHANCE_CARDS,
   DEFAULT_COMMUNITY_CHEST_CARDS,
@@ -24,9 +24,11 @@ import {
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
+import { containsSinhalaText } from '../utils/format';
 import type {
   BoardCard,
   BoardCardParams,
+  BoardSpaceOverride,
   CardActionType,
   CardDeckType,
   DrawnCardState,
@@ -119,18 +121,36 @@ interface DrawnCardModalProps {
   onMinimize?: () => void;
   dismissing?: boolean;
   passGoAmount?: number;
+  deckLabel?: string;
+  spaceOverrides?: Record<number, BoardSpaceOverride>;
+  forceSinhalaFont?: boolean;
 }
 
-export function DrawnCardModal({
+export const DrawnCardModal = memo(function DrawnCardModal({
   drawnCard,
   canDismiss,
   onDismiss,
   onMinimize,
   dismissing = false,
   passGoAmount = 2000,
+  deckLabel,
+  spaceOverrides,
+  forceSinhalaFont = false,
 }: DrawnCardModalProps) {
-  const { t } = useTranslation();
+  const { t, lang: language } = useTranslation();
   const isChance = drawnCard?.deck === 'chance';
+  const resolvedDeckLabel =
+    deckLabel?.trim() || (isChance ? t('card.chanceCardLabel') : t('card.chestTitle'));
+  const resolvedSpaces = useMemo(
+    () =>
+      spaceOverrides
+        ? MONOPOLY_GLOBAL_SPACES.map((space) => {
+            const overrideName = spaceOverrides[space.index]?.name?.trim();
+            return overrideName ? { ...space, name: overrideName } : space;
+          })
+        : MONOPOLY_GLOBAL_SPACES,
+    [spaceOverrides]
+  );
   const actionType: CardActionType = drawnCard
     ? normalizeCardActionType(drawnCard.card.actionType)
     : 'none';
@@ -138,18 +158,41 @@ export function DrawnCardModal({
   const isJailFree = drawnCard ? isJailFreeAction(drawnCard.card) : false;
   const isAutoAction = actionType !== 'none';
   const meta = CARD_ACTION_TYPE_META[actionType];
-  const computedSummary = drawnCard
-    ? formatCardActionSummary(drawnCard.card, passGoAmount)
-    : '';
+  const computedSummary = useMemo(
+    () =>
+      drawnCard
+        ? formatCardActionSummary(drawnCard.card, passGoAmount, resolvedSpaces)
+        : '',
+    [drawnCard, passGoAmount, resolvedSpaces]
+  );
+  const isSinhalaCard = useMemo(
+    () =>
+      forceSinhalaFont ||
+      language === 'si' ||
+      containsSinhalaText(drawnCard?.card.title) ||
+      containsSinhalaText(drawnCard?.card.description) ||
+      containsSinhalaText(deckLabel) ||
+      containsSinhalaText(computedSummary),
+    [
+      forceSinhalaFont,
+      language,
+      drawnCard?.card.title,
+      drawnCard?.card.description,
+      deckLabel,
+      computedSummary,
+    ]
+  );
 
   return (
     <AnimatePresence>
       {drawnCard && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
+          className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 ${
+            isSinhalaCard ? 'board-sinhala-font si-compact-modal' : ''
+          }`}
           role="dialog"
           aria-modal="true"
-          aria-label={isChance ? t('card.chanceCardLabel') : t('card.chestTitle')}
+          aria-label={resolvedDeckLabel}
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -163,39 +206,39 @@ export function DrawnCardModal({
             animate={{ opacity: 1, rotateY: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9 }}
             transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-            className={`relative z-10 w-full max-w-md max-h-[90dvh] flex flex-col rounded-2xl border-2 shadow-2xl overflow-hidden ${
+            className={`relative z-10 w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl border-2 shadow-2xl overflow-hidden ${
               isChance
                 ? 'border-amber-400 dark:border-amber-600 bg-gradient-to-br from-amber-50 via-white to-orange-50 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/40'
                 : 'border-sky-400 dark:border-sky-600 bg-gradient-to-br from-sky-50 via-white to-blue-50 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/40'
             }`}
           >
             <div
-              className={`px-5 py-4 flex items-center justify-between gap-3 shrink-0 ${
+              className={`px-4 py-2.5 sm:px-5 sm:py-3.5 flex items-center justify-between gap-2.5 shrink-0 ${
                 isChance
                   ? 'bg-amber-500 text-slate-950'
                   : 'bg-sky-600 text-white'
               }`}
             >
-              <div className="flex items-center gap-2.5">
-                {isChance ? <HelpCircle size={22} /> : <Package size={22} />}
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-widest opacity-80">
-                    {isChance ? t('card.chanceCardLabel') : t('card.chestTitle')}
+              <div className="flex items-center gap-2 min-w-0">
+                {isChance ? <HelpCircle size={20} className="shrink-0" /> : <Package size={20} className="shrink-0" />}
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-widest opacity-80 truncate si-modal-badge">
+                    {resolvedDeckLabel}
                   </p>
-                  <p className="text-xs font-semibold opacity-90">
+                  <p className="text-xs font-semibold opacity-90 truncate si-modal-sub">
                     {t('card.drawnBy', { name: drawnCard.drawnByName })}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2.5 py-1 rounded-lg bg-black/15 text-[11px] font-bold uppercase tracking-wide">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="px-2 py-0.5 rounded-lg bg-black/15 text-[10px] font-bold uppercase tracking-wide si-modal-badge">
                   {meta.shortLabel}
                 </span>
                 {onMinimize && (
                   <button
                     type="button"
                     onClick={onMinimize}
-                    className={`min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg transition-colors ${
+                    className={`min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg transition-colors ${
                       isChance
                         ? 'hover:bg-black/10 text-slate-950'
                         : 'hover:bg-white/15 text-white'
@@ -209,27 +252,27 @@ export function DrawnCardModal({
               </div>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-4 text-center overflow-y-auto">
-              <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+            <div className="p-4 sm:p-5 space-y-2.5 sm:space-y-3.5 text-center overflow-y-auto flex-1">
+              <h2 className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 leading-snug si-modal-title">
                 {drawnCard.card.title}
               </h2>
 
-              <p className="text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-base text-slate-700 dark:text-slate-300 leading-snug sm:leading-relaxed si-modal-sub">
                 {drawnCard.card.description}
               </p>
 
-              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-950/50 px-4 py-3 text-xs font-semibold text-slate-700 dark:text-slate-200 space-y-1.5">
-                <p>{t('card.actionLabel', { summary: computedSummary })}</p>
+              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-950/50 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 space-y-1">
+                <p className="si-modal-sub">{t('card.actionLabel', { summary: computedSummary })}</p>
                 {isAutoAction && (
-                  <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                  <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 si-modal-badge">
                     {t('card.autoLabel', { desc: meta.description })}
                   </p>
                 )}
               </div>
 
               {isJailFree && (
-                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center justify-center gap-2">
-                  <KeyRound size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center justify-center gap-2 si-modal-sub">
+                  <KeyRound size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
                   <span>
                     {t('card.addedToHandHint', { name: drawnCard.drawnByName })}
                   </span>
@@ -237,50 +280,50 @@ export function DrawnCardModal({
               )}
 
               {drawnCard.card.isPlaceholder && (
-                <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5">
-                  <ShieldAlert size={14} />
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/40 px-3 py-1.5 text-[11px] text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5">
+                  <ShieldAlert size={13} />
                   {t('card.placeholderNotice')}
                 </div>
               )}
+            </div>
 
-              <div className="pt-2">
-                {canDismiss ? (
-                  <motion.button
-                    whileTap={{ scale: 0.97 }}
-                    type="button"
-                    disabled={dismissing}
-                    onClick={() => {
-                      void onDismiss();
-                    }}
-                    className={`w-full min-h-[48px] px-5 rounded-xl font-display font-bold text-sm tracking-wide transition-colors ${
-                      isChance
-                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                        : 'bg-sky-600 hover:bg-sky-700 text-white'
-                    }`}
-                  >
-                    {dismissing
-                      ? isAutoAction
-                        ? t('card.applyingCard')
-                        : t('card.closing')
-                      : isGoToJail
-                        ? t('card.goToJail')
-                        : isAutoAction
-                          ? t('card.applyContinue')
-                          : t('card.continueTurn')}
-                  </motion.button>
-                ) : (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {t('card.waitingAck', { name: drawnCard.drawnByName })}
-                  </p>
-                )}
-              </div>
+            <div className="px-4 sm:px-5 py-2.5 sm:py-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200/70 dark:border-slate-800/80 bg-white/85 dark:bg-slate-900/90 shrink-0 text-center">
+              {canDismiss ? (
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  type="button"
+                  disabled={dismissing}
+                  onClick={() => {
+                    void onDismiss();
+                  }}
+                  className={`w-full min-h-[44px] sm:min-h-[46px] px-4 rounded-xl font-display font-bold text-sm tracking-wide transition-colors si-modal-btn ${
+                    isChance
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white'
+                  }`}
+                >
+                  {dismissing
+                    ? isAutoAction
+                      ? t('card.applyingCard')
+                      : t('card.closing')
+                    : isGoToJail
+                      ? t('card.goToJail')
+                      : isAutoAction
+                        ? t('card.applyContinue')
+                        : t('card.continueTurn')}
+                </motion.button>
+              ) : (
+                <p className="text-xs py-1 text-slate-500 dark:text-slate-400 si-modal-sub">
+                  {t('card.waitingAck', { name: drawnCard.drawnByName })}
+                </p>
+              )}
             </div>
           </motion.div>
         </div>
       )}
     </AnimatePresence>
   );
-}
+});
 
 interface CardDeckManagerModalProps {
   open: boolean;
@@ -288,6 +331,9 @@ interface CardDeckManagerModalProps {
   customCards: BoardCard[];
   readOnly?: boolean;
   passGoAmount?: number;
+  chanceDeckName?: string;
+  communityChestDeckName?: string;
+  spaceOverrides?: Record<number, BoardSpaceOverride>;
 }
 
 export function CardDeckManagerModal({
@@ -296,6 +342,9 @@ export function CardDeckManagerModal({
   customCards,
   readOnly = false,
   passGoAmount = 2000,
+  chanceDeckName,
+  communityChestDeckName,
+  spaceOverrides,
 }: CardDeckManagerModalProps) {
   const { t } = useTranslation();
   const [activeDeck, setActiveDeck] = useState<CardDeckType>('chance');
@@ -303,6 +352,20 @@ export function CardDeckManagerModal({
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const resolvedChanceName = chanceDeckName?.trim() || t('card.chanceTitle');
+  const resolvedChestName = communityChestDeckName?.trim() || t('card.chestTitle');
+
+  const resolvedSpaces = useMemo(
+    () =>
+      spaceOverrides
+        ? MONOPOLY_GLOBAL_SPACES.map((space) => {
+            const overrideName = spaceOverrides[space.index]?.name?.trim();
+            return overrideName ? { ...space, name: overrideName } : space;
+          })
+        : MONOPOLY_GLOBAL_SPACES,
+    [spaceOverrides]
+  );
 
   const deckCustom = customCards.filter((c) => c.deck === activeDeck);
   const defaults =
@@ -322,13 +385,13 @@ export function CardDeckManagerModal({
         label: t('card.nearestUtility'),
         sublabel: t('card.nearestUtilitySub'),
       },
-      ...MONOPOLY_GLOBAL_SPACES.map((space) => ({
+      ...resolvedSpaces.map((space) => ({
         value: space.id,
         label: `#${space.index} ${space.name}`,
         sublabel: space.type.replace(/_/g, ' '),
       })),
     ],
-    [t]
+    [resolvedSpaces, t]
   );
 
   const actionTypeOptions = useMemo(
@@ -353,7 +416,8 @@ export function CardDeckManagerModal({
           params: sanitizeCardParams(editingActionType, editingParams),
           actionSummary: editingCard.actionSummary,
         },
-        passGoAmount
+        passGoAmount,
+        resolvedSpaces
       )
     : '';
 
@@ -441,7 +505,8 @@ export function CardDeckManagerModal({
       editingCard.actionSummary.trim() ||
       formatCardActionSummary(
         { actionType, params: cleanedParams, actionSummary: '' },
-        passGoAmount
+        passGoAmount,
+        resolvedSpaces
       );
 
     setSaving(true);
@@ -530,7 +595,7 @@ export function CardDeckManagerModal({
                   }`}
                 >
                   <HelpCircle size={14} />
-                  {t('card.chanceTitle')}
+                  {resolvedChanceName}
                 </button>
                 <button
                   type="button"
@@ -546,7 +611,7 @@ export function CardDeckManagerModal({
                   }`}
                 >
                   <Package size={14} />
-                  {t('card.chestTitle')}
+                  {resolvedChestName}
                 </button>
               </div>
 
@@ -575,11 +640,11 @@ export function CardDeckManagerModal({
               )}
             </div>
 
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+            <div className="p-4 pb-6 sm:p-5 overflow-y-auto space-y-3 flex-1">
               {usingDefaults && (
                 <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-300">
                   {t('card.usingDefaultDeck', {
-                    deck: activeDeck === 'chance' ? t('card.chanceTitle') : t('card.chestTitle'),
+                    deck: activeDeck === 'chance' ? resolvedChanceName : resolvedChestName,
                     count: defaults.length,
                   })}{' '}
                   {readOnly

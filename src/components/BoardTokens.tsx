@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { BOARD_TOKENS, type TokenOption } from '../config/monopolyBoardConfig';
 import type { Player } from '../types/monopoly';
 
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 interface BoardTokenIconProps {
   tokenId?: string;
@@ -24,7 +24,7 @@ export function getDefaultTokenForIndex(index: number): string {
   return BOARD_TOKENS[index % BOARD_TOKENS.length].id;
 }
 
-export function TokenSilhouette({
+export const TokenSilhouette = memo(function TokenSilhouette({
   tokenId,
   size = 20,
   className = '',
@@ -155,9 +155,9 @@ export function TokenSilhouette({
         </svg>
       );
   }
-}
+});
 
-export function BoardTokenIcon({
+export const BoardTokenIcon = memo(function BoardTokenIcon({
   tokenId,
   color = '#059669',
   photoUrl,
@@ -266,7 +266,7 @@ export function BoardTokenIcon({
       )}
     </span>
   );
-}
+});
 
 interface TokenPickerModalProps {
   open: boolean;
@@ -277,7 +277,7 @@ interface TokenPickerModalProps {
   saving?: boolean;
 }
 
-export function TokenPickerModal({
+export const TokenPickerModal = memo(function TokenPickerModal({
   open,
   onClose,
   players,
@@ -388,4 +388,4 @@ export function TokenPickerModal({
       )}
     </AnimatePresence>
   );
-}
+});

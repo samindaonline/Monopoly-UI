@@ -70,12 +70,18 @@ export function LobbyView({ user }: LobbyViewProps) {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const codeParam = params.get('room');
+    let focusTimer: number | null = null;
     if (codeParam) {
       const cleaned = codeParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
       setJoinCode(cleaned);
       setInviteDetected(cleaned.length > 0);
-      window.setTimeout(() => joinCodeInputRef.current?.focus(), 120);
+      focusTimer = window.setTimeout(() => joinCodeInputRef.current?.focus(), 120);
     }
+    return () => {
+      if (focusTimer !== null) {
+        window.clearTimeout(focusTimer);
+      }
+    };
   }, []);
 
   useEffect(() => {

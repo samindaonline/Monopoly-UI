@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
@@ -36,7 +36,6 @@ import {
 } from '../store/slices/uiSlice';
 import { isProposedTradeStatus, type SidebarView } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { MonivoLogoMark, MonivoWordmark } from './MonivoBrand';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -317,12 +316,32 @@ export function AppShell({ children }: AppShellProps) {
             return slots.includes(item.id);
           });
 
+  const copiedCodeTimerRef = useRef<number | null>(null);
+  const copiedLinkTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedCodeTimerRef.current !== null) {
+        window.clearTimeout(copiedCodeTimerRef.current);
+      }
+      if (copiedLinkTimerRef.current !== null) {
+        window.clearTimeout(copiedLinkTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleCopyCode = async () => {
     if (!room.code) return;
     try {
       await navigator.clipboard.writeText(room.code);
       setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 1800);
+      if (copiedCodeTimerRef.current !== null) {
+        window.clearTimeout(copiedCodeTimerRef.current);
+      }
+      copiedCodeTimerRef.current = window.setTimeout(() => {
+        copiedCodeTimerRef.current = null;
+        setCopiedCode(false);
+      }, 1800);
     } catch {
       // Fallback ignored
     }
@@ -334,7 +353,13 @@ export function AppShell({ children }: AppShellProps) {
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 1800);
+      if (copiedLinkTimerRef.current !== null) {
+        window.clearTimeout(copiedLinkTimerRef.current);
+      }
+      copiedLinkTimerRef.current = window.setTimeout(() => {
+        copiedLinkTimerRef.current = null;
+        setCopiedLink(false);
+      }, 1800);
     } catch {
       // Fallback ignored
     }
@@ -589,7 +614,7 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Current Seat & Leave Room Actions */}
         <div
-          className={`py-2 border-t border-slate-100 dark:border-slate-800 shrink-0 pb-safe ${
+          className={`py-2 pb-3 pb-safe-nav border-t border-slate-100 dark:border-slate-800 shrink-0 ${
             collapsed ? 'px-2 flex flex-col items-center gap-1.5' : 'px-2.5 space-y-1'
           }`}
         >
@@ -758,26 +783,15 @@ export function AppShell({ children }: AppShellProps) {
               <span className="hidden sm:inline text-xs font-mono text-slate-400 dark:text-slate-500">
                 {room.code}
               </span>
-              <span
-                className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
-                  room.boardEnabled
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70'
-                }`}
-              >
-                {room.boardEnabled ? t('nav.modeOnline') : t('nav.modePhysical')}
-              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {currentPlayer && (
-              <span className="hidden xs:inline sm:inline font-num text-sm sm:text-lg font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+              <span className="inline-flex items-center font-num tabular-nums text-xs sm:text-lg font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                 {formatMoney(currentPlayer.balance ?? 0, currency)}
               </span>
             )}
-
-            <LanguageSwitcher compact />
 
             <motion.button
               whileTap={{ scale: 0.94 }}
@@ -875,7 +889,7 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Scrollable Workspace Content */}
         <main
-          className={`flex-1 px-3 sm:px-5 lg:px-6 py-4 sm:py-6 pb-20 md:pb-8 w-full mx-auto ${
+          className={`flex-1 px-3 sm:px-5 lg:px-6 py-4 sm:py-6 pb-24 md:pb-10 w-full mx-auto ${
             ui.activeView === 'board'
               ? 'max-w-[1380px]'
               : ui.activeView === 'newspaper'
@@ -889,7 +903,7 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Mobile Bottom Thumb-Zone Navigation Bar (< 768px only) */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 pb-safe-nav"
         aria-label="Mobile navigation"
       >
         <div className="grid grid-cols-5 h-14">

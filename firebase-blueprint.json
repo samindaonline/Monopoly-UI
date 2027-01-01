@@ -12,6 +12,8 @@
         "boardName": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Custom main title displayed in the center of the board (e.g., MONOPOLY, CEYLONOPOLY)." },
         "edition": { "type": "string", "minLength": 1, "maxLength": 36, "description": "Custom edition/version subtitle displayed below the main board title." },
         "newspaperName": { "type": "string", "minLength": 1, "maxLength": 48, "description": "Custom masthead title for the in-game newspaper (default: The Mono Chronicle)." },
+        "chanceDeckName": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Optional custom label for the Chance deck and Chance board tiles (default: Chance)." },
+        "communityChestDeckName": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Optional custom label for the Community Chest deck and Community Chest board tiles (default: Community Chest)." },
         "boardAccentColor": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Optional custom hex accent color for the board center branding." },
         "boardSurfaceColor": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Optional custom hex surface tint color for the board center." },
         "startingCash": { "type": "number" },

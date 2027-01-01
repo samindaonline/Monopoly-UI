@@ -21,6 +21,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
+import { memo } from 'react';
 import { COLOR_GROUP_META } from '../config/monopolyBoardConfig';
 import type { BoardSpaceConfig } from '../types/monopoly';
 
@@ -188,7 +189,7 @@ const ICON_KEY_MAP: Record<string, { Icon: LucideIcon; defaultClass: string; ada
   },
 };
 
-export function BoardSpaceIllustration({
+export const BoardSpaceIllustration = memo(function BoardSpaceIllustration({
   space,
   size = 22,
   className = '',
@@ -410,4 +411,4 @@ export function BoardSpaceIllustration({
       );
     }
   }
-}
+});

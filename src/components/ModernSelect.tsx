@@ -500,7 +500,7 @@ export function ModernSelect({
                     animate={{ y: 0 }}
                     exit={{ y: '100%' }}
                     transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                    className="relative z-10 w-full bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 p-4 pb-6 pb-safe max-h-[75vh] flex flex-col"
+                    className="relative z-10 w-full bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[75vh] flex flex-col"
                   >
                     <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-3 shrink-0" />
                     <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">

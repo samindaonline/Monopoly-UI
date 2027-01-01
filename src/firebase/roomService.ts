@@ -68,6 +68,7 @@ import {
   type BoardActivityEntry,
   type BoardCard,
   type BoardGameState,
+  type BoardSpaceConfig,
   type BoardSpaceOverride,
   type CardDeckType,
   type DiceRollRecord,
@@ -220,6 +221,45 @@ function normalizeTradePropertyIndexes(raw: unknown): number[] {
     if (out.length >= 28) break;
   }
   return out;
+}
+
+function resolveDeckLabel(
+  deck: CardDeckType,
+  settings?: Partial<RoomSettings> | null
+): string {
+  if (deck === 'chance') {
+    return settings?.chanceDeckName?.trim() || 'Chance';
+  }
+  return settings?.communityChestDeckName?.trim() || 'Community Chest';
+}
+
+function resolveLiveSpaceName(
+  spaceIndex: number,
+  overrides?: Record<number, Partial<BoardSpaceOverride>> | null,
+  settings?: Partial<RoomSettings> | null
+): string {
+  const base = MONOPOLY_GLOBAL_SPACES[spaceIndex];
+  if (!base) return `Space #${spaceIndex}`;
+  const ovName = overrides?.[spaceIndex]?.name?.trim();
+  if (base.type === 'chance') {
+    if (ovName && ovName.toLowerCase() !== 'chance') return ovName;
+    return settings?.chanceDeckName?.trim() || ovName || base.name;
+  }
+  if (base.type === 'community_chest') {
+    if (ovName && ovName.toLowerCase() !== 'community chest') return ovName;
+    return settings?.communityChestDeckName?.trim() || ovName || base.name;
+  }
+  return ovName || base.name;
+}
+
+function buildThemeSpaces(
+  overrides?: Record<number, Partial<BoardSpaceOverride>> | null,
+  settings?: Partial<RoomSettings> | null
+): BoardSpaceConfig[] {
+  return MONOPOLY_GLOBAL_SPACES.map((space) => ({
+    ...space,
+    name: resolveLiveSpaceName(space.index, overrides, settings),
+  }));
 }
 
 function buildNotificationDoc(params: {
@@ -523,6 +563,7 @@ class FirebaseRoomService {
     let playersInitialized = false;
     let notificationsInitialized = false;
     let currentBoardEnabled = false;
+    let currentDiceEnabled = false;
     let fatalSyncHandled = false;
 
     const handleSubError = async (err: unknown, path: string, op: OperationType) => {
@@ -530,6 +571,11 @@ class FirebaseRoomService {
       const isBoardCardsPath = path.includes('/boardCards');
       if (isBoardCardsPath && !currentBoardEnabled) {
         detachBoardCardsListener();
+        return;
+      }
+      const isDiceStatePath = path.includes('/diceState');
+      if (isDiceStatePath && (currentBoardEnabled || !currentDiceEnabled)) {
+        detachDiceStateListener();
         return;
       }
 
@@ -685,14 +731,27 @@ class FirebaseRoomService {
         const activityLog: BoardActivityEntry[] = Array.isArray(data.activityLog)
           ? data.activityLog
               .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-              .map((item) => ({
-                id: String(item.id || ''),
-                actorId: String(item.actorId || ''),
-                actorName: String(item.actorName || ''),
-                summary: String(item.summary || ''),
-                kind: (item.kind as BoardActivityEntry['kind']) || 'move',
-                createdAt: Number(item.createdAt ?? Date.now()),
-              }))
+              .map((item) => {
+                const rawSpaceIdx = Number(item.spaceIndex);
+                const rawTargetIdx = Number(item.targetSpaceIndex);
+                return {
+                  id: String(item.id || ''),
+                  actorId: String(item.actorId || ''),
+                  actorName: String(item.actorName || ''),
+                  summary: String(item.summary || ''),
+                  kind: (item.kind as BoardActivityEntry['kind']) || 'move',
+                  ...(Number.isInteger(rawSpaceIdx) && rawSpaceIdx >= 0 && rawSpaceIdx <= 39
+                    ? { spaceIndex: rawSpaceIdx }
+                    : {}),
+                  ...(Number.isInteger(rawTargetIdx) && rawTargetIdx >= 0 && rawTargetIdx <= 39
+                    ? { targetSpaceIndex: rawTargetIdx }
+                    : {}),
+                  ...(item.deck === 'chance' || item.deck === 'community_chest'
+                    ? { deck: item.deck as CardDeckType }
+                    : {}),
+                  createdAt: Number(item.createdAt ?? Date.now()),
+                };
+              })
           : [];
         const rawDoubles =
           typeof data.doublesCount === 'number' && Number.isFinite(data.doublesCount)
@@ -751,62 +810,78 @@ class FirebaseRoomService {
       }
     );
 
-    // 7b. Standalone sidebar 3D dice state listener (dedicated compact doc for atomic rolls & low write cost)
-    const diceStatePath = `rooms/${cleanedCode}/diceState/current`;
-    const unsubDiceState = onSnapshot(
-      doc(db, 'rooms', cleanedCode, 'diceState', 'current'),
-      (snap) => {
-        if (this.activeRoomCode !== cleanedCode) return;
-        if (!snap.exists()) {
-          store.dispatch(setStandaloneDice(null));
-          return;
+    // 7b. Standalone sidebar 3D dice state listener (gated behind !boardEnabled && diceEnabled)
+    let diceStateUnsub: Unsubscribe | null = null;
+    const detachDiceStateListener = () => {
+      if (diceStateUnsub) {
+        try {
+          diceStateUnsub();
+        } catch {
+          // Ignore
         }
-        const rawDice = snap.data() as Record<string, unknown>;
-        const parsedDice: StandaloneDiceState | null =
-          Number.isFinite(Number(rawDice.rollSeq)) &&
-          Number(rawDice.die1) >= 1 &&
-          Number(rawDice.die2) >= 1
-            ? {
-                rollSeq: Number(rawDice.rollSeq),
-                die1: Number(rawDice.die1),
-                die2: Number(rawDice.die2),
-                total: Number(rawDice.total ?? Number(rawDice.die1) + Number(rawDice.die2)),
-                isDoubles: Boolean(rawDice.isDoubles ?? Number(rawDice.die1) === Number(rawDice.die2)),
-                rolledById: String(rawDice.rolledById || ''),
-                rolledByName: String(rawDice.rolledByName || 'Player'),
-                rolledByColor: String(rawDice.rolledByColor || '#10B981'),
-                rolledAt: tsToMillis(rawDice.rolledAt),
-                turnPhase:
-                  rawDice.turnPhase === 'ready_to_end' ? 'ready_to_end' : 'awaiting_roll',
-                nextTurnPlayerId:
-                  typeof rawDice.nextTurnPlayerId === 'string' && rawDice.nextTurnPlayerId
-                    ? rawDice.nextTurnPlayerId
-                    : undefined,
-                recentRolls: Array.isArray(rawDice.recentRolls)
-                  ? rawDice.recentRolls
-                      .slice(0, 10)
-                      .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
-                      .map((entry) => ({
-                        rollSeq: Number(entry.rollSeq ?? 0),
-                        die1: Number(entry.die1 ?? 1),
-                        die2: Number(entry.die2 ?? 1),
-                        total: Number(entry.total ?? 2),
-                        isDoubles: Boolean(entry.isDoubles),
-                        rolledById: String(entry.rolledById || ''),
-                        rolledByName: String(entry.rolledByName || 'Player'),
-                        rolledByColor: String(entry.rolledByColor || '#10B981'),
-                        rolledAt: tsToMillis(entry.rolledAt),
-                      }))
-                      .filter((entry) => entry.rollSeq >= 1)
-                  : [],
-              }
-            : null;
-        store.dispatch(setStandaloneDice(parsedDice));
-      },
-      (err) => {
-        void handleSubError(err, diceStatePath, OperationType.GET);
+        diceStateUnsub = null;
       }
-    );
+      store.dispatch(setStandaloneDice(null));
+    };
+
+    const attachDiceStateListener = () => {
+      if (diceStateUnsub || this.activeRoomCode !== cleanedCode) return;
+      const diceStatePath = `rooms/${cleanedCode}/diceState/current`;
+      diceStateUnsub = onSnapshot(
+        doc(db, 'rooms', cleanedCode, 'diceState', 'current'),
+        (snap) => {
+          if (this.activeRoomCode !== cleanedCode) return;
+          if (!snap.exists()) {
+            store.dispatch(setStandaloneDice(null));
+            return;
+          }
+          const rawDice = snap.data() as Record<string, unknown>;
+          const parsedDice: StandaloneDiceState | null =
+            Number.isFinite(Number(rawDice.rollSeq)) &&
+            Number(rawDice.die1) >= 1 &&
+            Number(rawDice.die2) >= 1
+              ? {
+                  rollSeq: Number(rawDice.rollSeq),
+                  die1: Number(rawDice.die1),
+                  die2: Number(rawDice.die2),
+                  total: Number(rawDice.total ?? Number(rawDice.die1) + Number(rawDice.die2)),
+                  isDoubles: Boolean(rawDice.isDoubles ?? Number(rawDice.die1) === Number(rawDice.die2)),
+                  rolledById: String(rawDice.rolledById || ''),
+                  rolledByName: String(rawDice.rolledByName || 'Player'),
+                  rolledByColor: String(rawDice.rolledByColor || '#10B981'),
+                  rolledAt: tsToMillis(rawDice.rolledAt),
+                  turnPhase:
+                    rawDice.turnPhase === 'ready_to_end' ? 'ready_to_end' : 'awaiting_roll',
+                  nextTurnPlayerId:
+                    typeof rawDice.nextTurnPlayerId === 'string' && rawDice.nextTurnPlayerId
+                      ? rawDice.nextTurnPlayerId
+                      : undefined,
+                  recentRolls: Array.isArray(rawDice.recentRolls)
+                    ? rawDice.recentRolls
+                        .slice(0, 10)
+                        .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+                        .map((entry) => ({
+                          rollSeq: Number(entry.rollSeq ?? 0),
+                          die1: Number(entry.die1 ?? 1),
+                          die2: Number(entry.die2 ?? 1),
+                          total: Number(entry.total ?? 2),
+                          isDoubles: Boolean(entry.isDoubles),
+                          rolledById: String(entry.rolledById || ''),
+                          rolledByName: String(entry.rolledByName || 'Player'),
+                          rolledByColor: String(entry.rolledByColor || '#10B981'),
+                          rolledAt: tsToMillis(entry.rolledAt),
+                        }))
+                        .filter((entry) => entry.rollSeq >= 1)
+                    : [],
+                }
+              : null;
+          store.dispatch(setStandaloneDice(parsedDice));
+        },
+        (err) => {
+          void handleSubError(err, diceStatePath, OperationType.GET);
+        }
+      );
+    };
 
     // 7c. Dedicated live property auction state listener (flat doc independent of boardEnabled)
     const auctionStatePath = `rooms/${cleanedCode}/auctionState/current`;
@@ -876,6 +951,7 @@ class FirebaseRoomService {
         if (!snap.exists()) {
           if (snap.metadata.fromCache) return;
           detachBoardCardsListener();
+          detachDiceStateListener();
           this.disconnectLocal('This room was deleted and cleared.');
           return;
         }
@@ -884,11 +960,14 @@ class FirebaseRoomService {
         if (!members.includes(uid)) {
           if (snap.metadata.fromCache) return;
           detachBoardCardsListener();
+          detachDiceStateListener();
           this.disconnectLocal('You are no longer a member of this room.');
           return;
         }
         const boardEnabled = Boolean(data.boardEnabled);
+        const diceEnabled = Boolean(data.diceEnabled) && !boardEnabled;
         currentBoardEnabled = boardEnabled;
+        currentDiceEnabled = diceEnabled;
         if (!snap.metadata.fromCache) {
           if (this.permRetryState.code === cleanedCode && this.permRetryState.count > 0) {
             this.permRetryState = { code: '', count: 0, lastAt: 0 };
@@ -906,7 +985,7 @@ class FirebaseRoomService {
             bankBalance: Number(data.bankBalance ?? 0),
             bankerId: String(data.ownerUid || data.bankerId || ''),
             boardEnabled,
-            diceEnabled: Boolean(data.diceEnabled) && !boardEnabled,
+            diceEnabled,
             diceOrderEnabled: Boolean(data.diceOrderEnabled),
             diceTurnOrder: Array.isArray(data.diceTurnOrder)
               ? data.diceTurnOrder.map((id: unknown) => String(id)).filter(Boolean)
@@ -920,9 +999,15 @@ class FirebaseRoomService {
         } else {
           detachBoardCardsListener();
         }
+        if (diceEnabled) {
+          attachDiceStateListener();
+        } else {
+          detachDiceStateListener();
+        }
       },
       (err) => {
         detachBoardCardsListener();
+        detachDiceStateListener();
         void handleSubError(err, `rooms/${cleanedCode}`, OperationType.GET);
       }
     );
@@ -1334,10 +1419,10 @@ class FirebaseRoomService {
       unsubNtfs,
       unsubBoardSpaces,
       unsubBoardState,
-      unsubDiceState,
       unsubAuctionState,
       unsubRentRequests,
       detachBoardCardsListener,
+      detachDiceStateListener,
     ];
   }
 
@@ -2775,6 +2860,7 @@ class FirebaseRoomService {
               actorName: 'Banker',
               summary: `${targetData.name} was sent directly to Jail by the Banker.`.slice(0, 160),
               kind: 'move',
+              spaceIndex: 10,
               createdAt: Date.now(),
             };
             tx.update(boardStateRef, {
@@ -2818,6 +2904,7 @@ class FirebaseRoomService {
               actorName: 'Banker',
               summary: `${targetData.name} jail dice attempt marked ${nextAttempts}/3 by the Banker.`.slice(0, 160),
               kind: 'roll',
+              spaceIndex: 10,
               createdAt: Date.now(),
             };
             tx.update(boardStateRef, {
@@ -2870,6 +2957,7 @@ class FirebaseRoomService {
               actorName: 'Banker',
               summary: `${targetData.name} was released from Jail by the Banker (fine waived).`.slice(0, 160),
               kind: 'move',
+              spaceIndex: 10,
               createdAt: Date.now(),
             };
             tx.update(boardStateRef, {
@@ -2976,6 +3064,16 @@ class FirebaseRoomService {
           prev.newspaperName?.trim() ||
           ''
         ).slice(0, 48);
+        const resolvedChanceDeckName = (
+          updates.chanceDeckName !== undefined
+            ? updates.chanceDeckName.trim()
+            : prev.chanceDeckName?.trim() || ''
+        ).slice(0, 40);
+        const resolvedChestDeckName = (
+          updates.communityChestDeckName !== undefined
+            ? updates.communityChestDeckName.trim()
+            : prev.communityChestDeckName?.trim() || ''
+        ).slice(0, 40);
         const rawAccent = (updates.boardAccentColor ?? prev.boardAccentColor ?? '').trim();
         const resolvedAccentColor = /^#[0-9A-Fa-f]{6}$/.test(rawAccent)
           ? rawAccent.toUpperCase()
@@ -2992,6 +3090,8 @@ class FirebaseRoomService {
           ...(resolvedBoardName ? { boardName: resolvedBoardName } : {}),
           ...(resolvedEdition ? { edition: resolvedEdition } : {}),
           ...(resolvedNewspaperName ? { newspaperName: resolvedNewspaperName } : {}),
+          ...(resolvedChanceDeckName ? { chanceDeckName: resolvedChanceDeckName } : {}),
+          ...(resolvedChestDeckName ? { communityChestDeckName: resolvedChestDeckName } : {}),
           ...(resolvedAccentColor ? { boardAccentColor: resolvedAccentColor } : {}),
           ...(resolvedSurfaceColor ? { boardSurfaceColor: resolvedSurfaceColor } : {}),
           startingCash:
@@ -6097,11 +6197,22 @@ class FirebaseRoomService {
         const effectiveToPos = effectiveSentToJail ? 10 : roll.toPosition;
         const effectivePassedGo = effectiveSentToJail ? false : roll.passedGo;
 
+        const roomData = roomSnap.data();
+        const rollSettings = roomData.settings as RoomSettings;
+        const liveOverrides = store.getState().board.spaceOverrides;
+        const landedSnapName =
+          landedSpaceSnap && landedSpaceSnap.exists() && typeof landedSpaceSnap.data().name === 'string'
+            ? landedSpaceSnap.data().name.trim()
+            : undefined;
+        const liveLandedSpaceName =
+          landedSnapName ||
+          resolveLiveSpaceName(roll.landedSpaceIndex, liveOverrides, rollSettings);
         const effectiveRoll: DiceRollRecord = {
           ...roll,
           toPosition: effectiveToPos,
           sentToJail: effectiveSentToJail,
           passedGo: effectivePassedGo,
+          landedSpaceName: liveLandedSpaceName,
         };
 
         let pendingLandingAction: PendingLandingAction | null = null;
@@ -6124,9 +6235,9 @@ class FirebaseRoomService {
           ) {
             // Merge live space snapshot into current overrides for accurate rent calculation
             const overridesCopy: Record<number, BoardSpaceOverride> = {
-              ...store.getState().board.spaceOverrides,
+              ...liveOverrides,
               [landedSpaceConfig.index]: {
-                ...(store.getState().board.spaceOverrides[landedSpaceConfig.index] ?? {}),
+                ...(liveOverrides[landedSpaceConfig.index] ?? {}),
                 name: typeof spaceData.name === 'string' ? spaceData.name : landedSpaceConfig.name,
                 colorHex:
                   typeof spaceData.colorHex === 'string' && /^#[0-9A-Fa-f]{6}$/.test(spaceData.colorHex)
@@ -6180,7 +6291,7 @@ class FirebaseRoomService {
             resolvedPhase = 'ready_to_end';
           }
         } else if (!roll.stayedInJail && landedSpaceConfig?.type === 'tax') {
-          const taxOverride = store.getState().board.spaceOverrides[landedSpaceConfig.index];
+          const taxOverride = liveOverrides[landedSpaceConfig.index];
           const taxAmt = Math.max(0, Math.round(getSpaceTaxAmount(landedSpaceConfig, taxOverride)));
           if (taxAmt > 0) {
             pendingLandingAction = {
@@ -6214,23 +6325,22 @@ class FirebaseRoomService {
         const moveText = roll.stayedInJail
           ? `${player.name} rolled ${roll.die1}+${roll.die2} (not doubles) and remains in Jail.`
           : roll.freedFromJail
-            ? `${player.name} rolled doubles (${roll.die1}+${roll.die2}) to escape Jail → ${roll.landedSpaceName}.`
+            ? `${player.name} rolled doubles (${roll.die1}+${roll.die2}) to escape Jail → ${liveLandedSpaceName}.`
             : finalTripleDoublesJail
               ? `${player.name} rolled 3rd consecutive doubles (${roll.die1}+${roll.die2}) and was sent to Jail!`
               : effectiveSentToJail
                 ? `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) and was sent to Jail.`
-                : `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) → ${roll.landedSpaceName}${effectivePassedGo ? ' (Passed GO)' : ''}${finalConsecutiveDoubles >= 1 ? ' · Doubles! Roll again' : ''}.`;
+                : `${player.name} rolled ${roll.die1}+${roll.die2} (${roll.total}) → ${liveLandedSpaceName}${effectivePassedGo ? ' (Passed GO)' : ''}${finalConsecutiveDoubles >= 1 ? ' · Doubles! Roll again' : ''}.`;
         const entry: BoardActivityEntry = {
           id: createSafeId('act'),
           actorId: uid,
           actorName: player.name,
           summary: moveText.slice(0, 160),
           kind: 'roll',
+          spaceIndex: effectiveToPos,
           createdAt: Date.now(),
         };
 
-        const roomData = roomSnap.data();
-        const rollSettings = roomData.settings as RoomSettings;
         const rollCurr = rollSettings?.currencySymbol || '$';
         const configuredPassGo = Math.max(0, Math.round(Number(rollSettings?.passGoAmount ?? 2000)));
         const actualGoPayout =
@@ -6483,13 +6593,15 @@ class FirebaseRoomService {
         const prevLog: BoardActivityEntry[] = Array.isArray(bsData.activityLog)
           ? bsData.activityLog
           : [];
-        const deckLabel = drawn.deck === 'chance' ? 'Chance' : 'Community Chest';
+        const deckLabel = resolveDeckLabel(drawn.deck, room.settings);
         const entry: BoardActivityEntry = {
           id: createSafeId('act'),
           actorId: uid,
           actorName: player.name,
           summary: `${player.name} drew ${deckLabel}: "${drawn.card.title}".`.slice(0, 160),
           kind: 'card',
+          spaceIndex: drawn.spaceIndex,
+          deck: drawn.deck,
           createdAt: Date.now(),
         };
 
@@ -6651,6 +6763,7 @@ class FirebaseRoomService {
           })
           .filter((p): p is { id: string; name: string; balance: number } => Boolean(p));
 
+        const themeSpaces = buildThemeSpaces(spaceOverridesByIdx, settings);
         const execution = executeCardAction(
           currentCard.card,
           {
@@ -6663,7 +6776,7 @@ class FirebaseRoomService {
             jailFreeCards: Math.max(0, Math.round(Number(actorData.jailFreeCards ?? 0))),
           },
           {
-            spaces: MONOPOLY_GLOBAL_SPACES,
+            spaces: themeSpaces,
             currencySymbol: curr,
             passGoAmount,
             otherPlayers,
@@ -6808,6 +6921,12 @@ class FirebaseRoomService {
             actorName: String(actorData.name || currentCard.drawnByName || 'Player').slice(0, 40),
             summary: execution.summary.slice(0, 160),
             kind: execution.activityKind,
+            ...(execution.targetSpaceIndex !== undefined
+              ? { spaceIndex: execution.targetSpaceIndex }
+              : typeof currentCard.spaceIndex === 'number'
+                ? { spaceIndex: currentCard.spaceIndex }
+                : {}),
+            deck: currentCard.deck,
             createdAt: Date.now(),
           };
           boardUpdate.activityLog = [entry, ...prevLog].slice(0, 25);
@@ -7356,6 +7475,7 @@ class FirebaseRoomService {
                   actorName: ownerLabel,
                   summary: defaultSummary,
                   kind: 'config',
+                  spaceIndex: spaceIdx,
                   createdAt: nowMs,
                 });
                 const ntfId = createSafeId('ntf');
@@ -7599,6 +7719,7 @@ class FirebaseRoomService {
           actorName: String(playerData.name),
           summary: `${playerData.name} bought ${resolved.propertyName} for ${formatMoneySimple(curr, price)}.`.slice(0, 160),
           kind: 'config',
+          spaceIndex: baseSpace.index,
           createdAt: Date.now(),
         };
 
@@ -7717,6 +7838,7 @@ class FirebaseRoomService {
             actorName: safeActorName,
             summary: `${safeActorName} declined ${safePropName} — live auction started (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
             kind: 'config',
+            spaceIndex: baseSpace.index,
             createdAt: nowMs,
           };
 
@@ -7913,6 +8035,7 @@ class FirebaseRoomService {
               actorName: safeActorName,
               summary: `${safeActorName} opened a live bank auction for ${safePropName} (${Math.round(durationMs / 1000)}s).`.slice(0, 160),
               kind: 'config',
+              spaceIndex: baseSpace.index,
               createdAt: nowMs,
             };
             tx.update(boardStateRef, {
@@ -8253,6 +8376,7 @@ class FirebaseRoomService {
                 actorName: String(winnerData.name),
                 summary: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}.`.slice(0, 160),
                 kind: 'config',
+                ...(baseSpace ? { spaceIndex: baseSpace.index } : {}),
                 createdAt: nowMs,
               };
               tx.update(boardStateRef, {
@@ -8301,6 +8425,7 @@ class FirebaseRoomService {
               : `Auction for ${propName} ended with no bids.`
             ).slice(0, 160),
             kind: 'config',
+            ...(baseSpace ? { spaceIndex: baseSpace.index } : {}),
             createdAt: nowMs,
           };
           tx.update(boardStateRef, {
@@ -8499,6 +8624,7 @@ class FirebaseRoomService {
                 actorName: String(winnerData.name),
                 summary: `${winnerData.name} won ${propName} at auction for ${formatMoneySimple(curr, winningBid)}.`.slice(0, 160),
                 kind: 'config',
+                ...(baseSpace ? { spaceIndex: baseSpace.index } : {}),
                 createdAt: nowMs,
               };
               tx.update(boardStateRef, {
@@ -8545,6 +8671,7 @@ class FirebaseRoomService {
                 : `Auction for ${propName} ended with no sale.`
               ).slice(0, 160),
               kind: 'config',
+              ...(baseSpace ? { spaceIndex: baseSpace.index } : {}),
               createdAt: nowMs,
             };
             tx.update(boardStateRef, {
@@ -9094,6 +9221,7 @@ class FirebaseRoomService {
             actorName: String(buyerData.name),
             summary: summaryText.slice(0, 160),
             kind: 'config',
+            spaceIndex: baseSpace.index,
             createdAt: Date.now(),
           };
           tx.update(boardStateRef, {
@@ -9277,6 +9405,7 @@ class FirebaseRoomService {
               actorName: String(sellerData.name),
               summary: `${sellerData.name} ${actionText}.`.slice(0, 160),
               kind: 'config',
+              spaceIndex: baseSpace.index,
               createdAt: Date.now(),
             };
             tx.update(boardStateRef, {
@@ -9375,6 +9504,8 @@ class FirebaseRoomService {
             actorName: String(sellerData.name),
             summary: summaryText.slice(0, 160),
             kind: 'config',
+            spaceIndex: baseSpace.index,
+            targetSpaceIndex: destSpace.index,
             createdAt: Date.now(),
           };
           tx.update(boardStateRef, {
@@ -9559,6 +9690,7 @@ class FirebaseRoomService {
             actorName: String(ownerData.name),
             summary: summaryText.slice(0, 160),
             kind: 'config',
+            spaceIndex: baseSpace.index,
             createdAt: Date.now(),
           };
           tx.update(boardStateRef, {
@@ -9692,6 +9824,7 @@ class FirebaseRoomService {
             actorName: String(ownerData.name),
             summary: summaryText.slice(0, 160),
             kind: 'config',
+            spaceIndex: baseSpace.index,
             createdAt: Date.now(),
           };
           tx.update(boardStateRef, {
@@ -9788,6 +9921,7 @@ class FirebaseRoomService {
             actorName: String(ownerData.name),
             summary: summaryText.slice(0, 160),
             kind: 'config',
+            spaceIndex: baseSpace.index,
             createdAt: Date.now(),
           };
           tx.update(boardStateRef, {
@@ -9884,6 +10018,7 @@ class FirebaseRoomService {
             actorName: 'Banker',
             summary: summaryText.slice(0, 160),
             kind: 'config',
+            spaceIndex: baseSpace.index,
             createdAt: Date.now(),
           };
           tx.update(boardStateRef, {
@@ -9948,6 +10083,7 @@ class FirebaseRoomService {
             actorName: String(playerData.name),
             summary: summaryText.slice(0, 160),
             kind: 'move',
+            spaceIndex: 10,
             createdAt: Date.now(),
           };
           tx.update(boardStateRef, {
@@ -10056,6 +10192,7 @@ class FirebaseRoomService {
             actorName: String(playerData.name),
             summary: summaryText.slice(0, 160),
             kind: 'move',
+            spaceIndex: 10,
             createdAt: Date.now(),
           };
           tx.update(boardStateRef, {
@@ -10452,6 +10589,20 @@ class FirebaseRoomService {
           Math.round(setup.settings?.passGoAmount ?? setup.meta.goSalary ?? prevSettings.passGoAmount)
         )
       );
+      const importedChanceTileName = setup.tiles.find((t) => t.index === 7)?.name?.trim();
+      const importedChestTileName = setup.tiles.find((t) => t.index === 2)?.name?.trim();
+      const resolvedChanceDeckName = (
+        setup.meta.chanceDeckName?.trim() ||
+        (importedChanceTileName && importedChanceTileName.toLowerCase() !== 'chance'
+          ? importedChanceTileName
+          : prevSettings.chanceDeckName?.trim() || '')
+      ).slice(0, 40);
+      const resolvedChestDeckName = (
+        setup.meta.communityChestDeckName?.trim() ||
+        (importedChestTileName && importedChestTileName.toLowerCase() !== 'community chest'
+          ? importedChestTileName
+          : prevSettings.communityChestDeckName?.trim() || '')
+      ).slice(0, 40);
       const nextSettings: RoomSettings = {
         name: (prevSettings.name || DEFAULT_THEME_NAME).slice(0, 40),
         currencySymbol: (setup.meta.currencySymbol?.trim() || prevSettings.currencySymbol || '$').slice(
@@ -10470,6 +10621,8 @@ class FirebaseRoomService {
         boardName: (setup.meta.boardName?.trim() || 'MONOPOLY').slice(0, 32),
         edition: (setup.meta.edition?.trim() || setup.meta.themeName?.trim() || DEFAULT_THEME_NAME).slice(0, 36),
         newspaperName: (setup.meta.newspaperName?.trim() || prevSettings.newspaperName?.trim() || 'The Mono Chronicle').slice(0, 48),
+        ...(resolvedChanceDeckName ? { chanceDeckName: resolvedChanceDeckName } : {}),
+        ...(resolvedChestDeckName ? { communityChestDeckName: resolvedChestDeckName } : {}),
         ...(setup.meta.accentColor && /^#[0-9A-Fa-f]{6}$/.test(setup.meta.accentColor)
           ? { boardAccentColor: setup.meta.accentColor.toUpperCase() }
           : prevSettings.boardAccentColor
@@ -10509,11 +10662,13 @@ class FirebaseRoomService {
 
       const batch = writeBatch(db);
 
-      // Update room settings (themeName, currencySymbol, currencyCode, goSalary, optional rules)
+      // Update room settings (themeName, currencySymbol, currencyCode, goSalary, deck names, optional rules)
       batch.update(roomRef, {
         settings: nextSettings,
         updatedAt: serverTimestamp(),
       });
+
+      const importedOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
 
       // Write all 40 board tiles while safely preserving active ownership/buildings on deed spaces
       for (const tile of setup.tiles) {
@@ -10522,11 +10677,23 @@ class FirebaseRoomService {
         const existing = existingSpacesById.get(baseSpace.id);
         const d = baseSpace.defaultDeed;
         const rentArr = tile.rent ?? [];
+        const rawTileName = tile.name.trim() || baseSpace.name;
+        const resolvedTileName =
+          baseSpace.type === 'chance' &&
+          rawTileName.toLowerCase() === 'chance' &&
+          resolvedChanceDeckName
+            ? resolvedChanceDeckName
+            : baseSpace.type === 'community_chest' &&
+                rawTileName.toLowerCase() === 'community chest' &&
+                resolvedChestDeckName
+              ? resolvedChestDeckName
+              : rawTileName;
+        importedOverrides[tile.index] = { name: resolvedTileName.slice(0, 48) };
 
         const payload: Record<string, unknown> = {
           id: baseSpace.id,
           index: baseSpace.index,
-          name: (tile.name.trim() || baseSpace.name).slice(0, 48),
+          name: resolvedTileName.slice(0, 48),
           purchasePrice: d ? clampMoney(tile.price, d.purchasePrice) : 0,
           mortgageValue: d
             ? clampMoney(
@@ -10606,6 +10773,8 @@ class FirebaseRoomService {
         batch.set(doc(db, 'rooms', code, 'boardSpaces', baseSpace.id), payload);
       }
 
+      const themeSpaces = buildThemeSpaces(importedOverrides, nextSettings);
+
       // Replace Chance & Community Chest card decks cleanly
       const allIncomingCards = [...setup.chanceCards, ...setup.communityChestCards];
       const incomingIds = new Set(allIncomingCards.map((c) => c.id));
@@ -10615,7 +10784,7 @@ class FirebaseRoomService {
         }
       }
       for (const card of allIncomingCards) {
-        const cardDoc = buildFirestoreBoardCardDoc(card, nextPassGo);
+        const cardDoc = buildFirestoreBoardCardDoc(card, nextPassGo, themeSpaces);
         batch.set(doc(db, 'rooms', code, 'boardCards', card.id), {
           ...cardDoc,
           updatedAt: serverTimestamp(),
@@ -11105,6 +11274,7 @@ class FirebaseRoomService {
               ? `${payerName} paid ${formatMoneySimple(curr, amount)} rent for ${propName}${canRollAgain ? ' · Doubles! Roll again' : ''}.`.slice(0, 160)
               : `${payerName} paid ${formatMoneySimple(curr, amount)} tax (${propName})${canRollAgain ? ' · Doubles! Roll again' : ''}.`.slice(0, 160),
           kind: 'config',
+          spaceIndex: liveAction.spaceIndex,
           createdAt: Date.now(),
         };
 

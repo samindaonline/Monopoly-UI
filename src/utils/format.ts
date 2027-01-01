@@ -85,3 +85,46 @@ export function calculateBillBreakdown(amount: number): Array<{ denom: number; c
   }
   return result;
 }
+
+const SINHALA_UNICODE_RE = /[\u0D80-\u0DFF]/;
+
+export function containsSinhalaText(value: string | null | undefined): boolean {
+  return typeof value === 'string' && value.length > 0 && SINHALA_UNICODE_RE.test(value);
+}
+
+export function hasSinhalaBoardTheme(params: {
+  language?: string;
+  settings?: Partial<RoomSettings> | null;
+  spaceOverrides?: Record<number, { name?: string; groupName?: string }>;
+  customCards?: Array<{ title?: string; description?: string }>;
+}): boolean {
+  if (params.language === 'si') return true;
+  const s = params.settings;
+  if (
+    s &&
+    (containsSinhalaText(s.boardName) ||
+      containsSinhalaText(s.edition) ||
+      containsSinhalaText(s.themeName) ||
+      containsSinhalaText(s.name) ||
+      containsSinhalaText(s.newspaperName) ||
+      containsSinhalaText(s.chanceDeckName) ||
+      containsSinhalaText(s.communityChestDeckName))
+  ) {
+    return true;
+  }
+  if (params.spaceOverrides) {
+    for (const ov of Object.values(params.spaceOverrides)) {
+      if (containsSinhalaText(ov?.name) || containsSinhalaText(ov?.groupName)) {
+        return true;
+      }
+    }
+  }
+  if (params.customCards) {
+    for (const card of params.customCards) {
+      if (containsSinhalaText(card?.title) || containsSinhalaText(card?.description)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}

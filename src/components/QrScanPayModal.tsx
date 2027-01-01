@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
@@ -35,7 +35,7 @@ interface QrScanPayModalProps {
 
 type CameraStatus = 'initializing' | 'scanning' | 'permission_denied' | 'unavailable';
 
-export function QrScanPayModal({
+export const QrScanPayModal = memo(function QrScanPayModal({
   open,
   onClose,
   roomCode,
@@ -367,23 +367,23 @@ export function QrScanPayModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full sm:max-w-md md:max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-4 sm:p-6 pb-6 pb-safe max-h-[92dvh] overflow-y-auto"
+            className="si-compact-modal relative z-10 w-full sm:max-w-md md:max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-3.5 sm:p-6 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:pb-6 max-h-[92dvh] overflow-y-auto"
           >
-            <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-3 sm:hidden" />
+            <div className="w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-2 sm:hidden" />
 
-            <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
+            <div className="flex items-center justify-between gap-2.5 mb-2.5 sm:mb-5">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-blue-600 text-white inline-flex items-center justify-center shrink-0">
-                  <ScanLine size={18} />
+                <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-600 text-white inline-flex items-center justify-center shrink-0">
+                  <ScanLine size={17} />
                 </span>
                 <div className="min-w-0">
                   <h2
                     id="qr-scan-pay-title"
-                    className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate"
+                    className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate si-modal-title"
                   >
                     {step === 'scan' ? t('qr.scanTitle') : t('qr.confirmQrTitle')}
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate si-modal-sub">
                     {step === 'scan'
                       ? t('qr.scanSubtitle')
                       : t('qr.confirmSubtitle')}
@@ -395,18 +395,18 @@ export function QrScanPayModal({
                 type="button"
                 disabled={submitting}
                 onClick={onClose}
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 shrink-0"
+                className="min-w-[38px] min-h-[38px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 shrink-0"
                 aria-label={t('qr.closeScannerAria')}
               >
-                <X size={20} />
+                <X size={19} />
               </button>
             </div>
 
             {step === 'scan' ? (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 items-stretch">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-6 items-stretch">
                 {/* Left: Camera Viewfinder */}
                 <div className="md:col-span-6 flex items-center justify-center">
-                  <div className="relative aspect-square w-full max-w-[260px] sm:max-w-[290px] md:max-w-none rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-slate-700">
+                  <div className="relative aspect-square w-full max-w-[205px] sm:max-w-[290px] md:max-w-none rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-slate-700">
                     <video
                       ref={videoRef}
                       playsInline
@@ -547,12 +547,12 @@ export function QrScanPayModal({
                     </div>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row md:flex-col gap-2.5">
+                  <div className="flex flex-col sm:flex-row md:flex-col gap-2">
                     <button
                       type="button"
                       disabled={decodingImage}
                       onClick={() => fileInputRef.current?.click()}
-                      className="md:hidden flex-1 min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                      className="md:hidden flex-1 min-h-[44px] sm:min-h-[48px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 si-modal-btn"
                     >
                       <ImageUp size={16} />
                       {decodingImage ? t('qr.readingImage') : t('qr.uploadQrImage')}
@@ -561,7 +561,7 @@ export function QrScanPayModal({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 md:border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition-colors"
+                      className="min-h-[44px] sm:min-h-[48px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 md:border-transparent text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold transition-colors si-modal-btn"
                     >
                       {t('common.cancel')}
                     </button>
@@ -571,7 +571,7 @@ export function QrScanPayModal({
             ) : targetPlayer ? (
               <form
                 onSubmit={handleConfirmSubmit}
-                className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 items-start"
+                className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-6 items-start"
               >
                 {/* Left Column on Tablet/Desktop: Recipient Summary */}
                 <div className="md:col-span-5 space-y-3">
@@ -698,14 +698,14 @@ export function QrScanPayModal({
                     className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-600"
                   />
 
-                  <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <div className="flex flex-col sm:flex-row gap-2 pt-0.5">
                     <motion.button
                       whileTap={{ scale: 0.985 }}
                       type="submit"
                       disabled={!canConfirmSend}
-                      className="flex-1 min-h-[48px] px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm sm:text-base font-num inline-flex items-center justify-center gap-2 transition-colors"
+                      className="flex-1 min-h-[44px] sm:min-h-[48px] px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm sm:text-base font-num inline-flex items-center justify-center gap-2 transition-colors si-modal-btn"
                     >
-                      <Send size={17} />
+                      <Send size={16} />
                       {submitting
                         ? t('qr.sending')
                         : t('qr.confirmAndSend', { amount: formatMoney(parsedAmount, currency) })}
@@ -715,7 +715,7 @@ export function QrScanPayModal({
                       type="button"
                       disabled={submitting}
                       onClick={onClose}
-                      className="min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-sm transition-colors disabled:opacity-50"
+                      className="min-h-[44px] sm:min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-sm transition-colors disabled:opacity-50 si-modal-btn"
                     >
                       {t('common.cancel')}
                     </button>
@@ -729,4 +729,4 @@ export function QrScanPayModal({
     </AnimatePresence>,
     document.body
   );
-}
+});

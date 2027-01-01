@@ -1,6 +1,6 @@
 import { Dices } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { playDiceRoll } from '../utils/soundEffects';
 
 export type DieSize = 'sm' | 'md' | 'lg';
@@ -14,6 +14,8 @@ interface SingleDie3DProps {
   size?: DieSize;
   spinOffset?: number;
 }
+
+const PIP_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 
 const PIP_LAYOUTS: Record<number, number[]> = {
   1: [4],
@@ -53,7 +55,7 @@ const FACE_DEFS: Array<{ face: number; transform: (half: number) => string }> = 
   { face: 5, transform: (h) => `rotateX(-90deg) translateZ(${h}px)` },
 ];
 
-export function SingleDie3D({
+export const SingleDie3D = memo(function SingleDie3D({
   value,
   rolling,
   rollTrigger,
@@ -67,6 +69,7 @@ export function SingleDie3D({
   const coreHalf = corePx / 2;
 
   const prevTriggerRef = useRef<string | number | undefined>(rollTrigger);
+  const settleTimerRef = useRef<number | null>(null);
   const cumAngleRef = useRef<{ x: number; y: number }>({
     x: FACE_ROTATIONS[safeVal].x,
     y: FACE_ROTATIONS[safeVal].y,
@@ -86,11 +89,23 @@ export function SingleDie3D({
     return minNext + mod;
   };
 
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+    };
+  }, []);
+
   // Trigger a fresh multi-axis forward tumble whenever rolling starts or rollTrigger changes
   useEffect(() => {
     const base = FACE_ROTATIONS[safeVal];
 
     if (rolling) {
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
       setIsSettling(false);
       const nextX = cumAngleRef.current.x + 540 + spinOffset * 90;
       const nextY = cumAngleRef.current.y + 720 + spinOffset * 180;
@@ -105,12 +120,23 @@ export function SingleDie3D({
     if (triggerChanged) {
       prevTriggerRef.current = rollTrigger;
       setIsSettling(true);
-      const timer = window.setTimeout(() => setIsSettling(false), 1150);
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+      settleTimerRef.current = window.setTimeout(() => {
+        settleTimerRef.current = null;
+        setIsSettling(false);
+      }, 1150);
       const nextX = nextForwardAngle(cumAngleRef.current.x, base.x, 2 + (spinOffset % 2));
       const nextY = nextForwardAngle(cumAngleRef.current.y, base.y, 2);
       cumAngleRef.current = { x: nextX, y: nextY };
       setRotation({ x: nextX, y: nextY, z: 0 });
-      return () => window.clearTimeout(timer);
+      return () => {
+        if (settleTimerRef.current !== null) {
+          window.clearTimeout(settleTimerRef.current);
+          settleTimerRef.current = null;
+        }
+      };
     }
 
     const nextX =
@@ -207,7 +233,7 @@ export function SingleDie3D({
                 style={{ transform: transform(dims.half) }}
                 className={`dice3d-face ${dims.radius} ${dims.pad} bg-gradient-to-br from-[#fffdf9] via-[#f4efe3] to-[#dcd3be] dark:from-[#303943] dark:via-[#232a33] dark:to-[#161b22] border border-[#bdb29c] dark:border-slate-500/80 shadow-[inset_0_2px_3px_rgba(255,255,255,0.9),inset_0_-2px_4px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_2px_3px_rgba(255,255,255,0.14),inset_0_-2px_4px_rgba(0,0,0,0.5)] grid grid-cols-3 grid-rows-3 place-items-center`}
               >
-                {Array.from({ length: 9 }).map((_, cellIdx) => {
+                {PIP_SLOTS.map((cellIdx) => {
                   const active = pips.includes(cellIdx);
                   return (
                     <span
@@ -250,7 +276,7 @@ export function SingleDie3D({
       />
     </div>
   );
-}
+});
 
 export interface DicePairProps {
   die1: number;
@@ -265,9 +291,12 @@ export interface DicePairProps {
   rollTrigger?: string | number;
   hideButton?: boolean;
   hideSummary?: boolean;
+  rollLabel?: string;
+  rollingLabel?: string;
+  isDoublesBonus?: boolean;
 }
 
-export function DicePair({
+export const DicePair = memo(function DicePair({
   die1,
   die2,
   rolling,
@@ -280,6 +309,9 @@ export function DicePair({
   rollTrigger,
   hideButton = false,
   hideSummary = false,
+  rollLabel = 'ROLL DICE',
+  rollingLabel = 'ROLLING...',
+  isDoublesBonus = false,
 }: DicePairProps) {
   const safe1 = Math.max(1, Math.min(6, Math.round(die1 || 1)));
   const safe2 = Math.max(1, Math.min(6, Math.round(die2 || 1)));
@@ -349,10 +381,14 @@ export function DicePair({
           type="button"
           disabled={!canRoll || rolling}
           onClick={handleClick}
-          className="w-full max-w-[220px] min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 text-white font-display font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+          className={`w-full max-w-[220px] min-h-[44px] px-5 py-2.5 rounded-xl disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 font-display font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:cursor-not-allowed ${
+            isDoublesBonus && canRoll
+              ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+          }`}
         >
           <Dices size={18} className={rolling ? 'animate-spin' : ''} />
-          {rolling ? 'ROLLING...' : 'ROLL DICE'}
+          {rolling ? rollingLabel : rollLabel}
         </motion.button>
       )}
 
@@ -363,4 +399,4 @@ export function DicePair({
       )}
     </div>
   );
-}
+});

@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   MONOPOLY_GLOBAL_SPACES,
   getDeedColorHex,
@@ -21,7 +21,11 @@ import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
-import { formatMoney } from '../utils/format';
+import {
+  containsSinhalaText,
+  formatMoney,
+  hasSinhalaBoardTheme,
+} from '../utils/format';
 
 export interface ResolveFundsModalProps {
   open: boolean;
@@ -35,7 +39,7 @@ export interface ResolveFundsModalProps {
   accentHex?: string;
 }
 
-export function ResolveFundsModal({
+export const ResolveFundsModal = memo(function ResolveFundsModal({
   open,
   onClose,
   title,
@@ -46,13 +50,27 @@ export function ResolveFundsModal({
   paying = false,
   accentHex,
 }: ResolveFundsModalProps) {
-  const { t } = useTranslation();
+  const { t, lang: language } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const boardCustomCards = useAppSelector((s) => s.board.customCards);
   const rentRequests = useAppSelector((s) => s.transactions.rentRequests);
   const agreements = useAppSelector((s) => s.agreements.items);
   const boardState = useAppSelector((s) => s.board.gameState);
   const currency = room.settings?.currencySymbol || '$';
+  const isSinhalaModal = useMemo(
+    () =>
+      hasSinhalaBoardTheme({
+        language,
+        settings: room.settings,
+        spaceOverrides,
+        customCards: boardCustomCards,
+      }) ||
+      containsSinhalaText(title) ||
+      containsSinhalaText(subtitle) ||
+      containsSinhalaText(recipientLabel),
+    [language, room.settings, spaceOverrides, boardCustomCards, title, subtitle, recipientLabel]
+  );
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId);
   const currentBalance = Math.max(0, Math.round(Number(currentPlayer?.balance ?? 0)));
   const safeOwed = Math.max(0, Math.round(amountOwed));
@@ -169,7 +187,9 @@ export function ResolveFundsModal({
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 ${
+            isSinhalaModal ? 'board-sinhala-font si-compact-modal' : ''
+          }`}
           role="dialog"
           aria-modal="true"
           aria-label={t('resolveFunds.ariaLabel')}
@@ -191,7 +211,7 @@ export function ResolveFundsModal({
           >
             {/* Header */}
             <div
-              className={`px-4 sm:px-5 py-3.5 flex items-start justify-between gap-3 border-b ${
+              className={`px-3.5 sm:px-5 py-2.5 sm:py-3.5 flex items-start justify-between gap-2.5 border-b ${
                 canAffordNow
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/60'
                   : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60'
@@ -202,21 +222,21 @@ export function ResolveFundsModal({
                   : undefined
               }
             >
-              <div className="flex items-start gap-2.5 min-w-0">
+              <div className="flex items-start gap-2 min-w-0">
                 <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 ${
                     canAffordNow
                       ? 'bg-emerald-600 text-white'
                       : 'bg-rose-600 text-white'
                   }`}
                 >
-                  {canAffordNow ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+                  {canAffordNow ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}
                 </div>
                 <div className="min-w-0">
-                  <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 leading-tight">
+                  <h2 className="font-display font-bold text-sm sm:text-lg text-slate-900 dark:text-slate-100 leading-tight si-modal-title">
                     {canAffordNow ? t('resolveFunds.readyToPayTitle') : title}
                   </h2>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 truncate si-modal-sub">
                     {subtitle || t('resolveFunds.payingLabel', { recipient: recipientLabel })}
                   </p>
                 </div>
@@ -224,7 +244,7 @@ export function ResolveFundsModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+                className="min-w-[36px] min-h-[36px] sm:min-w-[40px] sm:min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
                 aria-label={t('resolveFunds.closeAria')}
               >
                 <X size={18} />
@@ -232,22 +252,22 @@ export function ResolveFundsModal({
             </div>
 
             {/* Live balance & shortfall summary */}
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 space-y-2.5 shrink-0 bg-slate-50/70 dark:bg-slate-950/40">
-              <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 text-center">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-100 dark:border-slate-800 space-y-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/40">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1.5 sm:px-2.5 sm:py-2 text-center">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 si-modal-stat-label">
                     {t('resolveFunds.owedShort')}
                   </p>
-                  <p className="font-num font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 mt-0.5">
+                  <p className="font-num font-bold text-xs sm:text-base text-slate-900 dark:text-slate-100 mt-0.5">
                     {formatMoney(safeOwed, currency)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 text-center">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1.5 sm:px-2.5 sm:py-2 text-center">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 si-modal-stat-label">
                     {t('resolveFunds.balanceShort')}
                   </p>
                   <p
-                    className={`font-num font-bold text-sm sm:text-base mt-0.5 ${
+                    className={`font-num font-bold text-xs sm:text-base mt-0.5 ${
                       canAffordNow
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : 'text-slate-900 dark:text-slate-100'
@@ -257,14 +277,14 @@ export function ResolveFundsModal({
                   </p>
                 </div>
                 <div
-                  className={`rounded-xl border px-2.5 py-2 text-center ${
+                  className={`rounded-xl border px-2 py-1.5 sm:px-2.5 sm:py-2 text-center ${
                     canAffordNow
                       ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40'
                       : 'border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40'
                   }`}
                 >
                   <p
-                    className={`text-[10px] font-bold uppercase tracking-wider ${
+                    className={`text-[10px] font-bold uppercase tracking-wider si-modal-stat-label ${
                       canAffordNow
                         ? 'text-emerald-700 dark:text-emerald-400'
                         : 'text-rose-700 dark:text-rose-400'
@@ -273,7 +293,7 @@ export function ResolveFundsModal({
                     {t('resolveFunds.shortfall')}
                   </p>
                   <p
-                    className={`font-num font-bold text-sm sm:text-base mt-0.5 ${
+                    className={`font-num font-bold text-xs sm:text-base mt-0.5 ${
                       canAffordNow
                         ? 'text-emerald-700 dark:text-emerald-300'
                         : 'text-rose-700 dark:text-rose-300'
@@ -287,9 +307,9 @@ export function ResolveFundsModal({
               <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                 <motion.div
                   initial={false}
-                  animate={{ width: `${progressPct}%` }}
+                  animate={{ scaleX: Math.max(0, Math.min(1, progressPct / 100)) }}
                   transition={{ duration: 0.3, ease: 'easeOut' }}
-                  className={`h-full rounded-full ${
+                  className={`h-full w-full origin-left rounded-full ${
                     canAffordNow ? 'bg-emerald-500' : 'bg-rose-500'
                   }`}
                 />
@@ -319,28 +339,28 @@ export function ResolveFundsModal({
             </div>
 
             {/* Liquidate assets list */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 space-y-2.5">
+            <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-2.5 sm:py-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 si-modal-badge">
                   {t('resolveFunds.raiseFromProperties')}
                 </p>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 si-modal-badge">
                   {t('resolveFunds.ownedCount', { count: ownedProperties.length })}
                 </span>
               </div>
 
               {ownedProperties.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-1.5">
-                  <ShieldAlert size={22} className="mx-auto text-amber-500" />
-                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 text-center space-y-1">
+                  <ShieldAlert size={20} className="mx-auto text-amber-500" />
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 si-modal-sub">
                     {t('resolveFunds.noPropertiesToLiquidate')}
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 si-modal-sub">
                     {t('resolveFunds.noPropertiesHint')}
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   {ownedProperties.map((item) => {
                     const isBusy = busyKey !== null && busyKey.endsWith(`_${item.spaceIndex}`);
                     const isConfirmingSell = confirmSellIndex === item.spaceIndex;
@@ -468,12 +488,12 @@ export function ResolveFundsModal({
             </div>
 
             {/* Footer */}
-            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5 shrink-0">
+            <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 shrink-0">
               {bankruptcyEligibility.isEligible && (
-                <div className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 p-2 flex flex-wrap items-center justify-between gap-2">
                   {confirmBankrupt ? (
                     <>
-                      <span className="text-[11px] font-semibold text-rose-800 dark:text-rose-200">
+                      <span className="text-[11px] font-semibold text-rose-800 dark:text-rose-200 si-modal-sub">
                         {t('resolveFunds.confirmBankruptPrompt')}
                       </span>
                       <div className="flex items-center gap-1.5">
@@ -481,7 +501,7 @@ export function ResolveFundsModal({
                           type="button"
                           disabled={declaringBankrupt}
                           onClick={() => setConfirmBankrupt(false)}
-                          className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                          className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 si-modal-btn"
                         >
                           {t('common.cancel')}
                         </button>
@@ -489,7 +509,7 @@ export function ResolveFundsModal({
                           type="button"
                           disabled={declaringBankrupt}
                           onClick={() => void handleDeclareBankruptcy()}
-                          className="min-h-[34px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                          className="min-h-[34px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold si-modal-btn"
                         >
                           {declaringBankrupt
                             ? t('resolveFunds.filing')
@@ -499,13 +519,13 @@ export function ResolveFundsModal({
                     </>
                   ) : (
                     <>
-                      <span className="text-[11px] text-rose-800 dark:text-rose-200">
+                      <span className="text-[11px] text-rose-800 dark:text-rose-200 si-modal-sub">
                         {t('resolveFunds.cannotCoverEvenAfter')}
                       </span>
                       <button
                         type="button"
                         onClick={() => setConfirmBankrupt(true)}
-                        className="min-h-[36px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold whitespace-nowrap"
+                        className="min-h-[36px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold whitespace-nowrap si-modal-btn"
                       >
                         {t('resolveFunds.declareBankruptcy')}
                       </button>
@@ -514,11 +534,11 @@ export function ResolveFundsModal({
                 </div>
               )}
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="min-h-[42px] sm:min-h-[46px] px-3.5 sm:px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 si-modal-btn"
                 >
                   {t('resolveFunds.later')}
                 </button>
@@ -527,7 +547,7 @@ export function ResolveFundsModal({
                   type="button"
                   disabled={!canAffordNow || paying}
                   onClick={() => void onPayNow()}
-                  className={`flex-1 min-h-[46px] px-5 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
+                  className={`flex-1 min-h-[42px] sm:min-h-[46px] px-4 sm:px-5 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors si-modal-btn ${
                     canAffordNow
                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                       : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
@@ -546,4 +566,4 @@ export function ResolveFundsModal({
       )}
     </AnimatePresence>
   );
-}
+});

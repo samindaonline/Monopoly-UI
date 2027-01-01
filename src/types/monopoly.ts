@@ -189,6 +189,8 @@ export interface RoomSettings {
   boardName?: string;
   edition?: string;
   newspaperName?: string;
+  chanceDeckName?: string;
+  communityChestDeckName?: string;
   boardAccentColor?: string;
   boardSurfaceColor?: string;
   startingCash: number;
@@ -508,6 +510,9 @@ export interface BoardActivityEntry {
   actorName: string;
   summary: string;
   kind: 'roll' | 'move' | 'card' | 'turn' | 'token' | 'config';
+  spaceIndex?: number;
+  targetSpaceIndex?: number;
+  deck?: CardDeckType;
   createdAt: number;
 }
 

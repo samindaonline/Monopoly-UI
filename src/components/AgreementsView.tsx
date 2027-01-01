@@ -53,7 +53,10 @@ export function AgreementsView() {
   const { items, filterStatus } = useAppSelector((s) => s.agreements);
   const currency = room.settings?.currencySymbol || '$';
   const currentPlayerId = room.currentPlayerId;
-  const otherPlayers = room.players.filter((p) => p.id !== currentPlayerId && !p.isBankrupt);
+  const otherPlayers = useMemo(
+    () => room.players.filter((p) => p.id !== currentPlayerId && !p.isBankrupt),
+    [room.players, currentPlayerId]
+  );
   const currentPlayer = room.players.find((p) => p.id === currentPlayerId);
 
   // Create / Edit trade modal state
@@ -1028,7 +1031,7 @@ export function AgreementsView() {
                 </div>
               </div>
 
-              <div className="p-4 sm:px-5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-b-none sm:rounded-b-2xl pb-safe shrink-0">
+              <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-b-none sm:rounded-b-2xl shrink-0">
                 <button
                   type="submit"
                   disabled={!hasSubmitContent || Boolean(busyKey)}
@@ -1064,7 +1067,7 @@ export function AgreementsView() {
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
               role="dialog"
               aria-modal="true"
-              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 pb-safe"
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>

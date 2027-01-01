@@ -29,7 +29,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react';
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   COLOR_GROUP_META,
   DEFAULT_CHANCE_CARDS,
@@ -50,6 +50,8 @@ import {
   DEFAULT_BOARD_EDITION,
   DEFAULT_BOARD_NAME,
   DEFAULT_BOARD_SURFACE_COLOR,
+  DEFAULT_CHANCE_DECK_NAME,
+  DEFAULT_CHEST_DECK_NAME,
   DEFAULT_NEWSPAPER_NAME,
   DEFAULT_THEME_NAME,
   buildTemplateBoardSetupJson,
@@ -61,15 +63,21 @@ import {
   type BoardSetupSummary,
 } from '../utils/boardSetupSchema';
 import { formatMoney, getJailBailFine, getMortgageDefaultRounds } from '../utils/format';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { playSoundToggleConfirm } from '../utils/soundEffects';
-import { CardDeckManagerModal } from './BoardCardModal';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { ColorSwatchFilter } from './ColorSwatchFilter';
-import { DeedCardModal } from './DeedCardModal';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ModernSelect } from './ModernSelect';
 import { PlayerAvatar } from './PlayerAvatar';
 import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
+
+const LazyCardDeckManagerModal = lazyWithRetry(() =>
+  import('./BoardCardModal').then((m) => ({ default: m.CardDeckManagerModal }))
+);
+const LazyDeedCardModal = lazyWithRetry(() =>
+  import('./DeedCardModal').then((m) => ({ default: m.DeedCardModal }))
+);
 
 type SettingsSectionTab = 'modes' | 'table' | 'board' | 'device';
 
@@ -228,7 +236,17 @@ export function SettingsView() {
     'all'
   );
   const [editingSpaceIndex, setEditingSpaceIndex] = useState<number | null>(null);
+  const [deedModalMounted, setDeedModalMounted] = useState(false);
   const [cardManagerOpen, setCardManagerOpen] = useState(false);
+  const [cardManagerMounted, setCardManagerMounted] = useState(false);
+
+  useEffect(() => {
+    if (editingSpaceIndex !== null) setDeedModalMounted(true);
+  }, [editingSpaceIndex]);
+
+  useEffect(() => {
+    if (cardManagerOpen) setCardManagerMounted(true);
+  }, [cardManagerOpen]);
 
   // Import / Export Board Setup & Theme state (Banker only)
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -249,10 +267,31 @@ export function SettingsView() {
   const [draftBoardName, setDraftBoardName] = useState(DEFAULT_BOARD_NAME);
   const [draftEdition, setDraftEdition] = useState(DEFAULT_BOARD_EDITION);
   const [draftNewspaperName, setDraftNewspaperName] = useState(DEFAULT_NEWSPAPER_NAME);
+  const [draftChanceDeckName, setDraftChanceDeckName] = useState(DEFAULT_CHANCE_DECK_NAME);
+  const [draftCommunityChestDeckName, setDraftCommunityChestDeckName] = useState(
+    DEFAULT_CHEST_DECK_NAME
+  );
   const [draftAccentColor, setDraftAccentColor] = useState(DEFAULT_BOARD_ACCENT_COLOR);
   const [draftSurfaceColor, setDraftSurfaceColor] = useState(DEFAULT_BOARD_SURFACE_COLOR);
   const [savingBranding, setSavingBranding] = useState(false);
   const [brandingSavedNotice, setBrandingSavedNotice] = useState(false);
+  const savedNoticeTimerRef = useRef<number | null>(null);
+  const orderNoticeTimerRef = useRef<number | null>(null);
+  const brandingNoticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedNoticeTimerRef.current !== null) {
+        window.clearTimeout(savedNoticeTimerRef.current);
+      }
+      if (orderNoticeTimerRef.current !== null) {
+        window.clearTimeout(orderNoticeTimerRef.current);
+      }
+      if (brandingNoticeTimerRef.current !== null) {
+        window.clearTimeout(brandingNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const playerIdsKey = room.players.map((p) => p.id).join(',');
   const savedOrderKey = room.diceTurnOrder.join(',');
@@ -294,6 +333,12 @@ export function SettingsView() {
     setDraftNewspaperName(
       room.settings?.newspaperName?.trim() || DEFAULT_NEWSPAPER_NAME
     );
+    setDraftChanceDeckName(
+      room.settings?.chanceDeckName?.trim() || DEFAULT_CHANCE_DECK_NAME
+    );
+    setDraftCommunityChestDeckName(
+      room.settings?.communityChestDeckName?.trim() || DEFAULT_CHEST_DECK_NAME
+    );
     setDraftAccentColor(
       room.settings?.boardAccentColor && /^#[0-9A-Fa-f]{6}$/.test(room.settings.boardAccentColor)
         ? room.settings.boardAccentColor.toUpperCase()
@@ -315,6 +360,8 @@ export function SettingsView() {
     room.settings?.boardName,
     room.settings?.edition,
     room.settings?.newspaperName,
+    room.settings?.chanceDeckName,
+    room.settings?.communityChestDeckName,
     room.settings?.themeName,
     room.settings?.boardAccentColor,
     room.settings?.boardSurfaceColor,
@@ -350,7 +397,13 @@ export function SettingsView() {
       });
       if (ok) {
         setSavedNotice(true);
-        setTimeout(() => setSavedNotice(false), 2400);
+        if (savedNoticeTimerRef.current !== null) {
+          window.clearTimeout(savedNoticeTimerRef.current);
+        }
+        savedNoticeTimerRef.current = window.setTimeout(() => {
+          savedNoticeTimerRef.current = null;
+          setSavedNotice(false);
+        }, 2400);
       }
     } finally {
       setSaving(false);
@@ -367,7 +420,13 @@ export function SettingsView() {
         setOrderSavedNotice(
           resetToFirst ? t('settings.orderSavedRestarted') : t('settings.orderSaved')
         );
-        setTimeout(() => setOrderSavedNotice(null), 2600);
+        if (orderNoticeTimerRef.current !== null) {
+          window.clearTimeout(orderNoticeTimerRef.current);
+        }
+        orderNoticeTimerRef.current = window.setTimeout(() => {
+          orderNoticeTimerRef.current = null;
+          setOrderSavedNotice(null);
+        }, 2600);
       }
     } finally {
       setSavingOrder(false);
@@ -383,7 +442,13 @@ export function SettingsView() {
       const ok = await roomService.setDiceTurnOrder(false, []);
       if (ok) {
         setOrderSavedNotice(t('settings.freeRollEnabled'));
-        setTimeout(() => setOrderSavedNotice(null), 2600);
+        if (orderNoticeTimerRef.current !== null) {
+          window.clearTimeout(orderNoticeTimerRef.current);
+        }
+        orderNoticeTimerRef.current = window.setTimeout(() => {
+          orderNoticeTimerRef.current = null;
+          setOrderSavedNotice(null);
+        }, 2600);
       }
     } finally {
       setSavingOrder(false);
@@ -486,6 +551,10 @@ export function SettingsView() {
   const activeEdition =
     room.settings?.edition?.trim() || room.settings?.themeName?.trim() || DEFAULT_BOARD_EDITION;
   const activeThemeName = room.settings?.themeName?.trim() || activeEdition || DEFAULT_THEME_NAME;
+  const activeChanceDeckName =
+    room.settings?.chanceDeckName?.trim() || DEFAULT_CHANCE_DECK_NAME;
+  const activeChestDeckName =
+    room.settings?.communityChestDeckName?.trim() || DEFAULT_CHEST_DECK_NAME;
   const activeCurrencyCode = (room.settings?.currencyCode?.trim() || currency).toUpperCase();
   const groupColorOverrides = useMemo(
     () => getGroupColorOverrides(spaceOverrides),
@@ -498,6 +567,10 @@ export function SettingsView() {
     const cleanName = draftBoardName.trim().slice(0, 32) || DEFAULT_BOARD_NAME;
     const cleanEdition = draftEdition.trim().slice(0, 36) || DEFAULT_BOARD_EDITION;
     const cleanNewspaper = draftNewspaperName.trim().slice(0, 48) || DEFAULT_NEWSPAPER_NAME;
+    const cleanChanceDeck =
+      draftChanceDeckName.trim().slice(0, 40) || DEFAULT_CHANCE_DECK_NAME;
+    const cleanChestDeck =
+      draftCommunityChestDeckName.trim().slice(0, 40) || DEFAULT_CHEST_DECK_NAME;
     const cleanAccent = /^#[0-9A-Fa-f]{6}$/.test(draftAccentColor)
       ? draftAccentColor.toUpperCase()
       : DEFAULT_BOARD_ACCENT_COLOR;
@@ -511,13 +584,21 @@ export function SettingsView() {
         boardName: cleanName,
         edition: cleanEdition,
         newspaperName: cleanNewspaper,
+        chanceDeckName: cleanChanceDeck,
+        communityChestDeckName: cleanChestDeck,
         themeName: cleanEdition,
         boardAccentColor: cleanAccent,
         boardSurfaceColor: cleanSurface,
       });
       if (ok) {
         setBrandingSavedNotice(true);
-        window.setTimeout(() => setBrandingSavedNotice(false), 2400);
+        if (brandingNoticeTimerRef.current !== null) {
+          window.clearTimeout(brandingNoticeTimerRef.current);
+        }
+        brandingNoticeTimerRef.current = window.setTimeout(() => {
+          brandingNoticeTimerRef.current = null;
+          setBrandingSavedNotice(false);
+        }, 2400);
       }
     } finally {
       setSavingBranding(false);
@@ -861,13 +942,20 @@ export function SettingsView() {
           </div>
         </section>
 
-        <CardDeckManagerModal
-          open={cardManagerOpen}
-          onClose={() => setCardManagerOpen(false)}
-          customCards={customCards}
-          readOnly
-          passGoAmount={room.settings?.passGoAmount ?? 2000}
-        />
+        {cardManagerMounted && (
+          <Suspense fallback={null}>
+            <LazyCardDeckManagerModal
+              open={cardManagerOpen}
+              onClose={() => setCardManagerOpen(false)}
+              customCards={customCards}
+              readOnly
+              passGoAmount={room.settings?.passGoAmount ?? 2000}
+              chanceDeckName={activeChanceDeckName}
+              communityChestDeckName={activeChestDeckName}
+              spaceOverrides={spaceOverrides}
+            />
+          </Suspense>
+        )}
       </div>
     );
   }
@@ -1746,6 +1834,44 @@ export function SettingsView() {
                   />
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="settings-chance-deck-name"
+                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
+                    >
+                      {t('settings.chanceDeckNameLabel')}
+                    </label>
+                    <input
+                      id="settings-chance-deck-name"
+                      type="text"
+                      maxLength={40}
+                      value={draftChanceDeckName}
+                      onChange={(e) => setDraftChanceDeckName(e.target.value)}
+                      placeholder={DEFAULT_CHANCE_DECK_NAME}
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="settings-chest-deck-name"
+                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
+                    >
+                      {t('settings.chestDeckNameLabel')}
+                    </label>
+                    <input
+                      id="settings-chest-deck-name"
+                      type="text"
+                      maxLength={40}
+                      value={draftCommunityChestDeckName}
+                      onChange={(e) => setDraftCommunityChestDeckName(e.target.value)}
+                      placeholder={DEFAULT_CHEST_DECK_NAME}
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+
                 {/* Preset Color Themes */}
                 <div className="space-y-2">
                   <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -1835,6 +1961,9 @@ export function SettingsView() {
                       onClick={() => {
                         setDraftBoardName(DEFAULT_BOARD_NAME);
                         setDraftEdition(DEFAULT_BOARD_EDITION);
+                        setDraftNewspaperName(DEFAULT_NEWSPAPER_NAME);
+                        setDraftChanceDeckName(DEFAULT_CHANCE_DECK_NAME);
+                        setDraftCommunityChestDeckName(DEFAULT_CHEST_DECK_NAME);
                         setDraftAccentColor(DEFAULT_BOARD_ACCENT_COLOR);
                         setDraftSurfaceColor(DEFAULT_BOARD_SURFACE_COLOR);
                       }}
@@ -1910,16 +2039,16 @@ export function SettingsView() {
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {t('settings.chanceDeckLabel')}
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
+                    {activeChanceDeckName}
                   </p>
                   <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
                     {t('settings.cardsCount', { count: chanceCardCount })}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {t('settings.chestDeckLabel')}
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
+                    {activeChestDeckName}
                   </p>
                   <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
                     {t('settings.cardsCount', { count: chestCardCount })}
@@ -2152,7 +2281,7 @@ export function SettingsView() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-6 sm:p-6 pb-safe space-y-4"
+              className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 space-y-4"
             >
               <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
               <div className="flex items-start gap-3">
@@ -2194,25 +2323,36 @@ export function SettingsView() {
       </AnimatePresence>
 
       {/* Banker Property Edit Modal */}
-      <DeedCardModal
-        open={editingSpace !== null}
-        onClose={() => setEditingSpaceIndex(null)}
-        space={editingSpace}
-        deed={editingDeed}
-        override={editingSpace ? spaceOverrides[editingSpace.index] : undefined}
-        players={room.players}
-        isBanker
-        allowEdit
-        currencySymbol={currency}
-      />
+      {deedModalMounted && (
+        <Suspense fallback={null}>
+          <LazyDeedCardModal
+            open={editingSpace !== null}
+            onClose={() => setEditingSpaceIndex(null)}
+            space={editingSpace}
+            deed={editingDeed}
+            override={editingSpace ? spaceOverrides[editingSpace.index] : undefined}
+            players={room.players}
+            isBanker
+            allowEdit
+            currencySymbol={currency}
+          />
+        </Suspense>
+      )}
 
       {/* Banker Chance & Community Chest Deck Manager */}
-      <CardDeckManagerModal
-        open={cardManagerOpen}
-        onClose={() => setCardManagerOpen(false)}
-        customCards={customCards}
-        passGoAmount={room.settings?.passGoAmount ?? 2000}
-      />
+      {cardManagerMounted && (
+        <Suspense fallback={null}>
+          <LazyCardDeckManagerModal
+            open={cardManagerOpen}
+            onClose={() => setCardManagerOpen(false)}
+            customCards={customCards}
+            passGoAmount={room.settings?.passGoAmount ?? 2000}
+            chanceDeckName={activeChanceDeckName}
+            communityChestDeckName={activeChestDeckName}
+            spaceOverrides={spaceOverrides}
+          />
+        </Suspense>
+      )}
 
       {/* Import Board Setup Confirmation Modal */}
       <PropertyActionConfirmModal
@@ -2294,16 +2434,16 @@ export function SettingsView() {
                 </p>
               </div>
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  {t('settings.chanceCardsLabel')}
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                  {pendingImport.summary.chanceDeckName || t('settings.chanceCardsLabel')}
                 </p>
                 <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
                   {pendingImport.summary.chanceCount}
                 </p>
               </div>
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  {t('settings.chestCardsLabel')}
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                  {pendingImport.summary.communityChestDeckName || t('settings.chestCardsLabel')}
                 </p>
                 <p className="font-num font-semibold text-slate-900 dark:text-slate-100">
                   {pendingImport.summary.communityChestCount}

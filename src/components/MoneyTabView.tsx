@@ -13,19 +13,27 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import { MAX_JAIL_ATTEMPTS, type RentRequest } from '../types/monopoly';
 import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
 import { clampJailAttempts, formatMoney, getJailBailFine } from '../utils/format';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { MONIVO_OWL_SRC, MonivoWordmark } from './MonivoBrand';
 import { PlayerAvatar } from './PlayerAvatar';
 import { PlayerDeedsPanel } from './PlayerDeedsPanel';
-import { PlayerQrModal } from './PlayerQrModal';
-import { QrScanPayModal } from './QrScanPayModal';
-import { ResolveFundsModal } from './ResolveFundsModal';
+
+const LazyPlayerQrModal = lazyWithRetry(() =>
+  import('./PlayerQrModal').then((m) => ({ default: m.PlayerQrModal }))
+);
+const LazyQrScanPayModal = lazyWithRetry(() =>
+  import('./QrScanPayModal').then((m) => ({ default: m.QrScanPayModal }))
+);
+const LazyResolveFundsModal = lazyWithRetry(() =>
+  import('./ResolveFundsModal').then((m) => ({ default: m.ResolveFundsModal }))
+);
 
 const QUICK_CHIPS = [10, 20, 50, 100, 500, 1000];
 
@@ -43,7 +51,10 @@ export function MoneyTabView() {
     currentPlayer &&
       (room.ownerUid ? room.ownerUid === currentPlayer.id : room.bankerId === currentPlayer.id)
   );
-  const otherPlayers = room.players.filter((p) => p.id !== room.currentPlayerId);
+  const otherPlayers = useMemo(
+    () => room.players.filter((p) => p.id !== room.currentPlayerId),
+    [room.players, room.currentPlayerId]
+  );
   const myBalance = currentPlayer?.balance ?? 0;
   const reservedAuctionBid =
     activeAuction?.highestBidderId === currentPlayer?.id
@@ -57,13 +68,28 @@ export function MoneyTabView() {
   const [payingBail, setPayingBail] = useState(false);
   const [usingJailCard, setUsingJailCard] = useState(false);
   const [showMyQr, setShowMyQr] = useState(false);
+  const [myQrMounted, setMyQrMounted] = useState(false);
   const [showScanQr, setShowScanQr] = useState(false);
+  const [scanQrMounted, setScanQrMounted] = useState(false);
 
   // Pending payment requests state
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [resolveReq, setResolveReq] = useState<RentRequest | null>(null);
+  const [resolveModalMounted, setResolveModalMounted] = useState(false);
   const [confirmBankrupt, setConfirmBankrupt] = useState(false);
   const [declaringBankrupt, setDeclaringBankrupt] = useState(false);
+
+  useEffect(() => {
+    if (showMyQr) setMyQrMounted(true);
+  }, [showMyQr]);
+
+  useEffect(() => {
+    if (showScanQr) setScanQrMounted(true);
+  }, [showScanQr]);
+
+  useEffect(() => {
+    if (resolveReq) setResolveModalMounted(true);
+  }, [resolveReq]);
 
   const bankruptcyEligibility = useMemo(
     () =>
@@ -1165,59 +1191,71 @@ export function MoneyTabView() {
         <PlayerDeedsPanel spendableBalance={spendableBalance} />
       </div>
 
-      <PlayerQrModal
-        open={showMyQr}
-        onClose={() => setShowMyQr(false)}
-        roomCode={room.code || ''}
-        player={currentPlayer}
-      />
+      {myQrMounted && (
+        <Suspense fallback={null}>
+          <LazyPlayerQrModal
+            open={showMyQr}
+            onClose={() => setShowMyQr(false)}
+            roomCode={room.code || ''}
+            player={currentPlayer}
+          />
+        </Suspense>
+      )}
 
-      <QrScanPayModal
-        open={showScanQr}
-        onClose={() => setShowScanQr(false)}
-        roomCode={room.code || ''}
-        currency={currency}
-        currentPlayer={currentPlayer}
-        players={room.players}
-        initialAmount={amountInput}
-        onPaymentSuccess={(paidRecipientId) => {
-          setRecipientId(paidRecipientId);
-        }}
-      />
+      {scanQrMounted && (
+        <Suspense fallback={null}>
+          <LazyQrScanPayModal
+            open={showScanQr}
+            onClose={() => setShowScanQr(false)}
+            roomCode={room.code || ''}
+            currency={currency}
+            currentPlayer={currentPlayer}
+            players={room.players}
+            initialAmount={amountInput}
+            onPaymentSuccess={(paidRecipientId) => {
+              setRecipientId(paidRecipientId);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ResolveFundsModal
-        open={Boolean(resolveReq)}
-        onClose={() => setResolveReq(null)}
-        title={
-          resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
-            ? t('money.insufficientBankFunds')
-            : t('money.insufficientRentFunds')
-        }
-        subtitle={
-          resolveReq
-            ? resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK'
-              ? t('money.requestedByBank', { label: resolveReq.reason || resolveReq.propertyName })
-              : t('money.requestedByPlayer', { label: resolveReq.propertyName, name: resolveReq.fromName })
-            : undefined
-        }
-        recipientLabel={
-          resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
-            ? t('common.bank')
-            : resolveReq?.fromName || t('board.ownerLabel')
-        }
-        amountOwed={resolveReq?.amount ?? 0}
-        accentHex={
-          resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
-            ? '#059669'
-            : resolveReq?.colorHex
-        }
-        paying={Boolean(resolveReq && busyReqId === resolveReq.id)}
-        onPayNow={async () => {
-          if (resolveReq) {
-            await handlePayPendingRequest(resolveReq);
-          }
-        }}
-      />
+      {resolveModalMounted && (
+        <Suspense fallback={null}>
+          <LazyResolveFundsModal
+            open={Boolean(resolveReq)}
+            onClose={() => setResolveReq(null)}
+            title={
+              resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
+                ? t('money.insufficientBankFunds')
+                : t('money.insufficientRentFunds')
+            }
+            subtitle={
+              resolveReq
+                ? resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK'
+                  ? t('money.requestedByBank', { label: resolveReq.reason || resolveReq.propertyName })
+                  : t('money.requestedByPlayer', { label: resolveReq.propertyName, name: resolveReq.fromName })
+                : undefined
+            }
+            recipientLabel={
+              resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
+                ? t('common.bank')
+                : resolveReq?.fromName || t('board.ownerLabel')
+            }
+            amountOwed={resolveReq?.amount ?? 0}
+            accentHex={
+              resolveReq && (resolveReq.requestType === 'bank_payment' || resolveReq.fromId === 'BANK')
+                ? '#059669'
+                : resolveReq?.colorHex
+            }
+            paying={Boolean(resolveReq && busyReqId === resolveReq.id)}
+            onPayNow={async () => {
+              if (resolveReq) {
+                await handlePayPendingRequest(resolveReq);
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

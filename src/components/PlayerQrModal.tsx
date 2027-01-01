@@ -1,6 +1,6 @@
 import { Check, Download, QrCode, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../i18n';
 import type { Player } from '../types/monopoly';
@@ -15,9 +15,18 @@ interface PlayerQrModalProps {
   player: Player;
 }
 
-export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModalProps) {
+export const PlayerQrModal = memo(function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModalProps) {
   const { t } = useTranslation();
   const [savedPng, setSavedPng] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -42,7 +51,13 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
       .replace(/^-|-$/g, '');
     await downloadPlayerQrPng(qrValue, `monivo-${roomCode}-${safeName || 'qr'}.png`);
     setSavedPng(true);
-    window.setTimeout(() => setSavedPng(false), 2000);
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = window.setTimeout(() => {
+      savedTimerRef.current = null;
+      setSavedPng(false);
+    }, 2000);
   };
 
   return createPortal(
@@ -69,23 +84,23 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full sm:max-w-md md:max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-4 sm:p-6 pb-6 pb-safe max-h-[92dvh] overflow-y-auto"
+            className="si-compact-modal relative z-10 w-full sm:max-w-md md:max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-3.5 sm:p-6 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:pb-6 max-h-[92dvh] overflow-y-auto"
           >
-            <div className="w-10 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-3 sm:hidden" />
+            <div className="w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-2 sm:hidden" />
 
-            <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
+            <div className="flex items-center justify-between gap-2.5 mb-2.5 sm:mb-5">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-slate-800 text-white inline-flex items-center justify-center shrink-0">
-                  <QrCode size={18} />
+                <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 dark:bg-slate-800 text-white inline-flex items-center justify-center shrink-0">
+                  <QrCode size={17} />
                 </span>
                 <div className="min-w-0">
                   <h2
                     id="player-qr-title"
-                    className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate"
+                    className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 truncate si-modal-title"
                   >
                     {t('qr.myQrTitle')}
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate si-modal-sub">
                     Monivo <span className="text-[#009E60] font-semibold">{t('common.byLazarus')}</span> ·{' '}
                     {t('qr.roomMeta', { code: roomCode })}
                   </p>
@@ -95,32 +110,32 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
               <button
                 type="button"
                 onClick={onClose}
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                className="min-w-[38px] min-h-[38px] sm:min-w-[44px] sm:min-h-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
                 aria-label={t('qr.closeMyQrAria')}
               >
-                <X size={20} />
+                <X size={19} />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-6 items-stretch">
               {/* Right on desktop/tablet, Top-center on mobile (QR box stays pure white for scanner reliability) */}
-              <div className="md:col-span-6 md:order-2 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-4 sm:p-5 flex flex-col items-center justify-center">
-                <div className="p-3 sm:p-4 rounded-2xl bg-white border border-slate-200 dark:border-slate-700 shadow-xs">
+              <div className="md:col-span-6 md:order-2 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-3 sm:p-5 flex flex-col items-center justify-center">
+                <div className="p-2.5 sm:p-4 rounded-2xl bg-white border border-slate-200 dark:border-slate-700 shadow-xs">
                   <QrCodeMatrix
                     value={qrValue}
                     size={236}
-                    className="w-[192px] h-[192px] sm:w-[220px] sm:h-[220px] md:w-[236px] md:h-[236px]"
+                    className="w-[156px] h-[156px] sm:w-[220px] sm:h-[220px] md:w-[236px] md:h-[236px]"
                   />
                 </div>
-                <p className="mt-3 text-[11px] font-mono font-semibold tracking-wider text-slate-500 dark:text-slate-400">
+                <p className="mt-2 sm:mt-3 text-[11px] font-mono font-semibold tracking-wider text-slate-500 dark:text-slate-400">
                   {t('qr.scanToPayName', { name: player.name.toUpperCase() })}
                 </p>
               </div>
 
               {/* Left on desktop/tablet, Bottom on mobile */}
-              <div className="md:col-span-6 md:order-1 flex flex-col justify-between gap-4">
-                <div className="space-y-3.5">
-                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-3.5 sm:p-4 flex items-center gap-3">
+              <div className="md:col-span-6 md:order-1 flex flex-col justify-between gap-2.5 sm:gap-4">
+                <div className="space-y-2 sm:space-y-3.5">
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-2.5 sm:p-4 flex items-center gap-3">
                     <PlayerAvatar
                       name={player.name}
                       color={player.color}
@@ -132,7 +147,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                       <p className="font-semibold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
                         {player.name}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 si-modal-sub">
                         <span>{player.isBanker ? t('common.banker') : t('common.player')}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
@@ -142,7 +157,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                     </div>
                   </div>
 
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-snug sm:leading-relaxed si-modal-sub">
                     {t('qr.instructionPrefix')}{' '}
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                       {t('money.sendMoney')}
@@ -155,20 +170,20 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-1 gap-2.5 pt-1">
+                <div className="grid grid-cols-2 md:grid-cols-1 gap-2 sm:gap-2.5 pt-0.5">
                   <button
                     type="button"
                     onClick={() => void handleDownloadQr()}
-                    className="min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                    className="min-h-[44px] sm:min-h-[48px] px-3 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors si-modal-btn"
                   >
                     {savedPng ? (
                       <>
-                        <Check size={16} className="text-emerald-600 dark:text-emerald-400" />
+                        <Check size={15} className="text-emerald-600 dark:text-emerald-400" />
                         <span>{t('qr.savedQr')}</span>
                       </>
                     ) : (
                       <>
-                        <Download size={16} />
+                        <Download size={15} />
                         <span>{t('qr.saveQrImage')}</span>
                       </>
                     )}
@@ -177,7 +192,7 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
                   <button
                     type="button"
                     onClick={onClose}
-                    className="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white font-semibold text-sm transition-colors"
+                    className="min-h-[44px] sm:min-h-[48px] px-3 sm:px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm transition-colors si-modal-btn"
                   >
                     {t('common.done')}
                   </button>
@@ -190,4 +205,4 @@ export function PlayerQrModal({ open, onClose, roomCode, player }: PlayerQrModal
     </AnimatePresence>,
     document.body
   );
-}
+});

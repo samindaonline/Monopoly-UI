@@ -1,7 +1,37 @@
 import { jsPDF } from 'jspdf';
+import type { AppLanguage } from '../i18n/core';
 import { formatMoney } from './format';
 import { formatGrowthRate, getGdpRegimeLabel } from './gdpCalculator';
 import type { NewspaperArticle, NewspaperEdition } from './newspaperEngine';
+
+const SINHALA_CHAR_RE = /[\u0D80-\u0DFF]/;
+
+function editionContainsSinhala(edition: NewspaperEdition): boolean {
+  if (
+    SINHALA_CHAR_RE.test(edition.newspaperName || '') ||
+    SINHALA_CHAR_RE.test(edition.roomName || '') ||
+    SINHALA_CHAR_RE.test(edition.bankerName || '')
+  ) {
+    return true;
+  }
+  for (const w of edition.wealthRankings) {
+    if (SINHALA_CHAR_RE.test(w.playerName)) return true;
+  }
+  for (const a of edition.topAssets) {
+    if (SINHALA_CHAR_RE.test(a.propertyName) || SINHALA_CHAR_RE.test(a.ownerName)) return true;
+  }
+  for (const art of edition.allArticles) {
+    if (
+      SINHALA_CHAR_RE.test(art.headline) ||
+      SINHALA_CHAR_RE.test(art.deck || '') ||
+      SINHALA_CHAR_RE.test(art.body) ||
+      SINHALA_CHAR_RE.test(art.commentary || '')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function sanitizePdfText(input: string): string {
   return input
@@ -25,8 +55,8 @@ function truncateTextToWidth(doc: jsPDF, text: string, maxWidth: number): string
   return trimmed.trimEnd() + ellipsis;
 }
 
-function formatEditorialDate(ts: number): string {
-  return new Date(ts).toLocaleDateString(undefined, {
+function formatEditorialDate(ts: number, lang: AppLanguage = 'en'): string {
+  return new Date(ts).toLocaleDateString(lang === 'si' ? 'si-LK' : undefined, {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -204,9 +234,913 @@ interface DeskSectionSpec {
   emptyBody: string;
 }
 
-export async function exportNewspaperToPdf(
-  edition: NewspaperEdition
+async function ensureSinhalaFontsReady(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  try {
+    await document.fonts.ready;
+    await Promise.allSettled([
+      document.fonts.load('400 22px "Noto Sans Sinhala"'),
+      document.fonts.load('600 22px "Noto Sans Sinhala"'),
+      document.fonts.load('700 32px "Noto Sans Sinhala"'),
+      document.fonts.load('800 48px "Noto Sans Sinhala"'),
+    ]);
+  } catch {
+    // Proceed cleanly if font API partially resolves
+  }
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const clean = (text || '').replace(/\r/g, '');
+  if (!clean.trim()) return [];
+  const paragraphs = clean.split('\n');
+  const lines: string[] = [];
+
+  for (const para of paragraphs) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      lines.push('');
+      continue;
+    }
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) {
+          lines.push(current);
+          current = '';
+        }
+        if (ctx.measureText(word).width <= maxWidth) {
+          current = word;
+        } else {
+          // Break exceptionally long unbroken tokens safely
+          let slice = '';
+          for (const ch of Array.from(word)) {
+            if (ctx.measureText(slice + ch).width > maxWidth && slice) {
+              lines.push(slice);
+              slice = ch;
+            } else {
+              slice += ch;
+            }
+          }
+          current = slice;
+        }
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
+
+function truncateCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  const raw = text || '';
+  if (ctx.measureText(raw).width <= maxWidth) return raw;
+  const chars = Array.from(raw);
+  while (chars.length > 0 && ctx.measureText(chars.join('') + '…').width > maxWidth) {
+    chars.pop();
+  }
+  return chars.join('').trimEnd() + '…';
+}
+
+async function exportNewspaperCanvasPdf(
+  edition: NewspaperEdition,
+  lang: AppLanguage
 ): Promise<string> {
+  await ensureSinhalaFontsReady();
+
+  const isSi = lang === 'si';
+  const FONT = isSi
+    ? '"Noto Sans Sinhala", "Nirmala UI", sans-serif'
+    : '"Source Serif 4", "Noto Sans Sinhala", Georgia, serif';
+  const UI_FONT = isSi
+    ? '"Noto Sans Sinhala", "Nirmala UI", sans-serif'
+    : '"Plus Jakarta Sans", "Noto Sans Sinhala", sans-serif';
+
+  // A4 @ ~150 DPI (matches 595.28 x 841.89 pt ratio cleanly)
+  const W = 1240;
+  const H = 1754;
+  const M = 68;
+  const CW = W - M * 2;
+  const TOP_CONT_Y = 68;
+  const BOTTOM_LIMIT = H - 82;
+  const COL_GAP = 36;
+
+  const pages: HTMLCanvasElement[] = [];
+
+  const createPageCanvas = (): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } => {
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    ctx.fillStyle = '#FBF9F5';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textBaseline = 'alphabetic';
+    pages.push(canvas);
+    return { canvas, ctx };
+  };
+
+  const hRule = (
+    ctx: CanvasRenderingContext2D,
+    x1: number,
+    x2: number,
+    y: number,
+    width = 1.2,
+    color = '#D6CEBE'
+  ) => {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y);
+    ctx.lineTo(x2, y);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const vRule = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y1: number,
+    y2: number,
+    width = 1.2,
+    color = '#D6CEBE'
+  ) => {
+    if (y2 <= y1) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x, y1);
+    ctx.lineTo(x, y2);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const drawWrapped = (
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    maxWidth: number,
+    lineHeight: number
+  ): number => {
+    const lines = wrapCanvasText(ctx, text, maxWidth);
+    for (const line of lines) {
+      ctx.fillText(line, x, y);
+      y += lineHeight;
+    }
+    return y;
+  };
+
+  const measureCanvasArticle = (
+    ctx: CanvasRenderingContext2D,
+    article: NewspaperArticle,
+    colWidth: number
+  ): number => {
+    ctx.font = `700 22px ${FONT}`;
+    const hLines = wrapCanvasText(ctx, article.headline, colWidth);
+    ctx.font = `400 17px ${FONT}`;
+    const dLines = article.deck ? wrapCanvasText(ctx, article.deck, colWidth) : [];
+    ctx.font = `400 18px ${FONT}`;
+    const bLines = wrapCanvasText(ctx, article.body, colWidth);
+    ctx.font = `400 16px ${FONT}`;
+    const cLines = article.commentary ? wrapCanvasText(ctx, article.commentary, colWidth - 20) : [];
+    return (
+      24 +
+      hLines.length * 30 +
+      (dLines.length > 0 ? dLines.length * 24 + 4 : 0) +
+      24 +
+      bLines.length * 26 +
+      (cLines.length > 0 ? cLines.length * 22 + 16 : 0) +
+      36
+    );
+  };
+
+  const renderCanvasArticle = (
+    ctx: CanvasRenderingContext2D,
+    article: NewspaperArticle,
+    x: number,
+    y: number,
+    colWidth: number,
+    accentHex: string
+  ): number => {
+    ctx.font = `700 14px ${UI_FONT}`;
+    ctx.fillStyle = accentHex;
+    ctx.fillText(
+      truncateCanvasText(ctx, `${article.kicker} · ${formatShortTime(article.createdAt)}`, colWidth),
+      x,
+      y
+    );
+    y += 26;
+
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillStyle = '#1C1917';
+    y = drawWrapped(ctx, article.headline, x, y, colWidth, 30);
+
+    if (article.deck) {
+      ctx.font = `400 17px ${FONT}`;
+      ctx.fillStyle = '#57534E';
+      y = drawWrapped(ctx, article.deck, x, y + 2, colWidth, 24);
+    }
+
+    y += 4;
+    ctx.font = `600 14px ${UI_FONT}`;
+    ctx.fillStyle = '#78716C';
+    const byline = article.amount
+      ? `${article.byline} · ${formatMoney(article.amount, edition.currency)}`
+      : article.byline;
+    ctx.fillText(truncateCanvasText(ctx, byline, colWidth), x, y);
+    y += 25;
+
+    ctx.font = `400 18px ${FONT}`;
+    ctx.fillStyle = '#292524';
+    y = drawWrapped(ctx, article.body, x, y, colWidth, 26);
+
+    if (article.commentary) {
+      const startNoteY = y + 2;
+      ctx.font = `400 16px ${FONT}`;
+      ctx.fillStyle = '#57534E';
+      y = drawWrapped(ctx, article.commentary, x + 16, y + 10, colWidth - 20, 22);
+      vRule(ctx, x + 4, startNoteY, y - 8, 2.8, accentHex);
+      y += 4;
+    }
+
+    y += 12;
+    hRule(ctx, x, x + colWidth, y, 1, '#D6CEBE');
+    return y + 24;
+  };
+
+  // =========================================================================
+  // PAGE 1 — FRONT PAGE
+  // =========================================================================
+  const p1 = createPageCanvas().ctx;
+  let y = 68;
+
+  p1.font = `700 15px ${UI_FONT}`;
+  p1.fillStyle = '#57534E';
+  const topLeft = isSi
+    ? `කාමරය ${edition.roomCode} · ${edition.roomName}`
+    : `ROOM ${edition.roomCode} · ${edition.roomName.toUpperCase()}`;
+  const topRight = isSi
+    ? `කලාපය #${edition.editionNumber} · බැංකුකරු: ${edition.bankerName}`
+    : `EDITION NO. ${edition.editionNumber} · BANKER: ${edition.bankerName.toUpperCase()}`;
+
+  p1.fillText(truncateCanvasText(p1, topLeft, CW * 0.48), M, y);
+  p1.textAlign = 'right';
+  p1.fillText(truncateCanvasText(p1, topRight, CW * 0.48), W - M, y);
+  p1.textAlign = 'left';
+
+  y += 18;
+  hRule(p1, M, W - M, y, 2.8, '#1C1917');
+
+  // Masthead
+  y += 64;
+  p1.font = `800 56px ${FONT}`;
+  p1.fillStyle = '#1C1917';
+  p1.textAlign = 'center';
+  p1.fillText(
+    truncateCanvasText(p1, edition.newspaperName || (isSi ? 'මොනෝ ක්‍රොනිකල්' : 'The Mono Chronicle'), CW),
+    W / 2,
+    y
+  );
+
+  y += 28;
+  p1.font = `400 18px ${FONT}`;
+  p1.fillStyle = '#57534E';
+  p1.fillText(
+    isSi
+      ? 'මුල් පිටුව · දේපළ වෙළඳපොළ · භාණ්ඩාගාරය · සිරගෙදර හා නගර'
+      : 'Front Page · Real Estate · Treasury & Transfers · Jail & Civic',
+    W / 2,
+    y
+  );
+  p1.textAlign = 'left';
+
+  // Dateline
+  y += 20;
+  hRule(p1, M, W - M, y, 1.4, '#1C1917');
+  y += 25;
+  p1.font = `400 16px ${UI_FONT}`;
+  p1.fillStyle = '#44403C';
+  p1.fillText(formatEditorialDate(edition.publishedAt, lang), M, y);
+  p1.textAlign = 'right';
+  const reserveLabel = isSi
+    ? `බැංකු සංචිතය: ${edition.unlimitedBank ? 'සීමා රහිතයි' : formatMoney(edition.bankBalance, edition.currency)}`
+    : `Bank Reserve: ${edition.unlimitedBank ? 'Unlimited' : formatMoney(edition.bankBalance, edition.currency)}`;
+  p1.fillText(reserveLabel, W - M, y);
+  p1.textAlign = 'left';
+  y += 12;
+  hRule(p1, M, W - M, y, 2.4, '#1C1917');
+  y += 4;
+  hRule(p1, M, W - M, y, 1.0, '#1C1917');
+
+  // Market Pulse Strip
+  y += 24;
+  const pulse = edition.marketPulse;
+  const pulseCells = isSi
+    ? [
+        { label: 'මුළු ශුද්ධ වත්කම', value: formatMoney(pulse.totalMarketNetWorth, edition.currency) },
+        {
+          label: `සාමාන්‍ය GDP (${getGdpRegimeLabel(pulse.gdpRegime, lang)})`,
+          value: `${formatMoney(pulse.averageGdp, edition.currency)}${
+            (pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent) !== null
+              ? ` (${formatGrowthRate(pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent)})`
+              : ''
+          }`,
+        },
+        { label: 'සංසරණ මුදල්', value: formatMoney(pulse.totalCashInFlow, edition.currency) },
+        { label: 'සක්‍රිය ණය', value: formatMoney(pulse.totalActiveDebt, edition.currency) },
+        {
+          label: 'ඔප්පු',
+          value: `${pulse.ownedDeedsCount}/${pulse.totalDeedsCount} (උකස් ${pulse.mortgagedDeedsCount})`,
+        },
+        { label: 'බැංකු තොගය', value: `නිවාස ${pulse.remainingHouses} / හෝටල් ${pulse.remainingHotels}` },
+      ]
+    : [
+        { label: 'TOTAL NET WORTH', value: formatMoney(pulse.totalMarketNetWorth, edition.currency) },
+        {
+          label: `AVG GDP (${getGdpRegimeLabel(pulse.gdpRegime, lang).toUpperCase()})`,
+          value: `${formatMoney(pulse.averageGdp, edition.currency)}${
+            (pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent) !== null
+              ? ` (${formatGrowthRate(pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent)})`
+              : ''
+          }`,
+        },
+        { label: 'CASH IN FLOW', value: formatMoney(pulse.totalCashInFlow, edition.currency) },
+        { label: 'ACTIVE DEBT', value: formatMoney(pulse.totalActiveDebt, edition.currency) },
+        {
+          label: 'TITLE DEEDS',
+          value: `${pulse.ownedDeedsCount}/${pulse.totalDeedsCount} (${pulse.mortgagedDeedsCount} MORT)`,
+        },
+        { label: 'BANK STOCK', value: `${pulse.remainingHouses}H / ${pulse.remainingHotels} HTL` },
+      ];
+
+  const cellWidth = CW / pulseCells.length;
+  pulseCells.forEach((cell, idx) => {
+    const cx = M + idx * cellWidth;
+    p1.font = `700 11.5px ${UI_FONT}`;
+    p1.fillStyle = '#78716C';
+    p1.fillText(truncateCanvasText(p1, cell.label, cellWidth - 10), cx, y);
+    p1.font = `700 15px ${UI_FONT}`;
+    p1.fillStyle = '#1C1917';
+    p1.fillText(truncateCanvasText(p1, cell.value, cellWidth - 10), cx, y + 21);
+  });
+
+  y += 34;
+  hRule(p1, M, W - M, y, 1.4, '#D6CEBE');
+  y += 32;
+
+  const gridTopY = y;
+  const leftColW = CW * 0.58;
+  const rightColX = M + leftColW + COL_GAP;
+  const rightColW = CW - leftColW - COL_GAP;
+  const frontDividerX = M + leftColW + COL_GAP / 2;
+
+  let leftY = gridTopY;
+  const lead = edition.leadStory;
+
+  p1.font = `700 15px ${UI_FONT}`;
+  p1.fillStyle = '#9A3412';
+  p1.fillText(truncateCanvasText(p1, lead.kicker, leftColW), M, leftY);
+  leftY += 30;
+
+  p1.font = `700 34px ${FONT}`;
+  p1.fillStyle = '#1C1917';
+  leftY = drawWrapped(p1, lead.headline, M, leftY, leftColW, 44);
+
+  if (lead.deck) {
+    leftY += 4;
+    p1.font = `400 19px ${FONT}`;
+    p1.fillStyle = '#44403C';
+    leftY = drawWrapped(p1, lead.deck, M, leftY, leftColW, 27);
+  }
+
+  leftY += 6;
+  p1.font = `600 14.5px ${UI_FONT}`;
+  p1.fillStyle = '#78716C';
+  const leadMeta = lead.amount
+    ? isSi
+      ? `වාර්තාව: ${lead.byline} · ${formatShortTime(lead.createdAt)} · වටිනාකම ${formatMoney(lead.amount, edition.currency)}`
+      : `By ${lead.byline} · ${formatShortTime(lead.createdAt)} · Value ${formatMoney(lead.amount, edition.currency)}`
+    : isSi
+      ? `වාර්තාව: ${lead.byline} · ${formatShortTime(lead.createdAt)}`
+      : `By ${lead.byline} · ${formatShortTime(lead.createdAt)}`;
+  p1.fillText(truncateCanvasText(p1, leadMeta, leftColW), M, leftY);
+  leftY += 28;
+
+  p1.font = `400 19px ${FONT}`;
+  p1.fillStyle = '#1C1917';
+  leftY = drawWrapped(p1, lead.body, M, leftY, leftColW, 28);
+
+  if (lead.commentary) {
+    const noteStart = leftY + 4;
+    p1.font = `400 17px ${FONT}`;
+    p1.fillStyle = '#57534E';
+    leftY = drawWrapped(p1, lead.commentary, M + 18, leftY + 12, leftColW - 22, 24);
+    vRule(p1, M + 4, noteStart, leftY - 8, 3, '#9A3412');
+    leftY += 4;
+  }
+
+  leftY += 16;
+  hRule(p1, M, M + leftColW, leftY, 1.6, '#1C1917');
+  leftY += 28;
+
+  for (const story of edition.featureStories.slice(0, 2)) {
+    const needed = measureCanvasArticle(p1, story, leftColW);
+    if (leftY + needed > BOTTOM_LIMIT) break;
+    leftY = renderCanvasArticle(p1, story, M, leftY, leftColW, '#14532D');
+  }
+
+  // Right column: Rankings, Top Cities, Complete Edition Index
+  let rightY = gridTopY;
+  p1.font = `700 17px ${UI_FONT}`;
+  p1.fillStyle = '#1C1917';
+  p1.fillText(
+    isSi ? 'වෙළඳපොළ ධන ශ්‍රේණිගත කිරීම' : 'MARKET WEALTH RANKINGS',
+    rightColX,
+    rightY
+  );
+  rightY += 12;
+  hRule(p1, rightColX, rightColX + rightColW, rightY, 2, '#1C1917');
+  rightY += 18;
+  p1.font = `400 13px ${FONT}`;
+  p1.fillStyle = '#78716C';
+  p1.fillText(
+    truncateCanvasText(
+      p1,
+      isSi
+        ? 'මුළු ධනය = මුදල් + දේපළ වටිනාකම + ගොඩනැගිලි - ණය'
+        : 'Total Wealth = Cash + Property Equity + Building Value - Active Debt',
+      rightColW
+    ),
+    rightColX,
+    rightY
+  );
+  rightY += 20;
+
+  if (edition.wealthRankings.length === 0) {
+    p1.font = `400 17px ${FONT}`;
+    p1.fillStyle = '#57534E';
+    p1.fillText(
+      isSi ? 'තවමත් සක්‍රිය ක්‍රීඩකයින් නොමැත.' : 'No active players seated yet.',
+      rightColX,
+      rightY
+    );
+    rightY += 32;
+  } else {
+    p1.font = `700 13px ${UI_FONT}`;
+    p1.fillStyle = '#78716C';
+    p1.fillText(isSi ? '#  ක්‍රීඩකයා' : '#  PLAYER', rightColX, rightY);
+    p1.textAlign = 'right';
+    p1.fillText(isSi ? 'ඔප්පු' : 'DEEDS', rightColX + rightColW * 0.56, rightY);
+    p1.fillText(isSi ? 'මුළු ධනය' : 'TOTAL WEALTH', rightColX + rightColW, rightY);
+    p1.textAlign = 'left';
+    rightY += 10;
+    hRule(p1, rightColX, rightColX + rightColW, rightY, 1, '#D6CEBE');
+    rightY += 22;
+
+    for (const row of edition.wealthRankings.slice(0, 7)) {
+      if (rightY + 54 > BOTTOM_LIMIT) break;
+      p1.font = `700 17px ${FONT}`;
+      p1.fillStyle = '#1C1917';
+      const pLabel = `${row.rank}. ${row.playerName}${row.isBankrupt ? (isSi ? ' (බංකොලොත්)' : ' (BK)') : ''}`;
+      p1.fillText(truncateCanvasText(p1, pLabel, rightColW * 0.48), rightColX, rightY);
+
+      p1.font = `600 15px ${UI_FONT}`;
+      p1.fillStyle = '#44403C';
+      p1.textAlign = 'right';
+      p1.fillText(String(row.deedsCount), rightColX + rightColW * 0.56, rightY);
+
+      p1.font = `700 16px ${UI_FONT}`;
+      p1.fillStyle = row.netWorth >= 0 ? '#14532D' : '#9A3412';
+      p1.fillText(
+        truncateCanvasText(p1, formatMoney(row.netWorth, edition.currency), rightColW * 0.39),
+        rightColX + rightColW,
+        rightY
+      );
+      p1.textAlign = 'left';
+
+      rightY += 19;
+      p1.font = `400 13px ${UI_FONT}`;
+      p1.fillStyle = '#78716C';
+      const subParts: string[] = [];
+      if (row.propertyEquity > 0) subParts.push(`${isSi ? 'දේපළ' : 'Eq'} ${formatMoney(row.propertyEquity, edition.currency)}`);
+      if (row.buildingValue > 0) subParts.push(`${isSi ? 'ගොඩනැගිලි' : 'Bldg'} ${formatMoney(row.buildingValue, edition.currency)}`);
+      if (row.hotelsCount > 0) subParts.push(`${row.hotelsCount} ${isSi ? 'හෝටල්' : 'HTL'}`);
+      if (row.housesCount > 0) subParts.push(`${row.housesCount} ${isSi ? 'නිවාස' : 'HSE'}`);
+      if (row.activeDebt > 0) subParts.push(`${isSi ? 'ණය' : 'Debt'} ${formatMoney(row.activeDebt, edition.currency)}`);
+      if (subParts.length === 0) subParts.push(isSi ? 'දේපළ හිමිකම් නැත' : 'No property holdings');
+      p1.fillText(truncateCanvasText(p1, subParts.join(' · '), rightColW - 14), rightColX + 14, rightY);
+
+      rightY += 12;
+      hRule(p1, rightColX, rightColX + rightColW, rightY, 0.8, '#EBE6DF');
+      rightY += 19;
+    }
+  }
+
+  if (rightY + 110 < BOTTOM_LIMIT) {
+    rightY += 14;
+    p1.font = `700 17px ${UI_FONT}`;
+    p1.fillStyle = '#1C1917';
+    p1.fillText(
+      isSi ? 'ප්‍රමුඛ දියුණු නගර සහ ඔප්පු' : 'TOP DEVELOPED CITIES & DEEDS',
+      rightColX,
+      rightY
+    );
+    rightY += 12;
+    hRule(p1, rightColX, rightColX + rightColW, rightY, 2, '#1C1917');
+    rightY += 22;
+
+    if (edition.topAssets.length === 0) {
+      p1.font = `400 17px ${FONT}`;
+      p1.fillStyle = '#57534E';
+      rightY = drawWrapped(
+        p1,
+        isSi
+          ? 'සියලුම ඔප්පු 28 තවමත් මධ්‍යම බැංකු සුරක්ෂිතාගාරයේ පවතී.'
+          : 'All 28 title deeds remain available in the Central Bank stack.',
+        rightColX,
+        rightY,
+        rightColW,
+        24
+      );
+      rightY += 8;
+    } else {
+      p1.font = `700 13px ${UI_FONT}`;
+      p1.fillStyle = '#78716C';
+      p1.fillText(isSi ? 'දේපළ / හිමිකරු' : 'PROPERTY / OWNER', rightColX, rightY);
+      p1.textAlign = 'right';
+      p1.fillText(isSi ? 'සක්‍රිය කුලිය' : 'ACTIVE RENT', rightColX + rightColW, rightY);
+      p1.textAlign = 'left';
+      rightY += 10;
+      hRule(p1, rightColX, rightColX + rightColW, rightY, 1, '#D6CEBE');
+      rightY += 22;
+
+      for (const asset of edition.topAssets.slice(0, 6)) {
+        if (rightY + 52 > BOTTOM_LIMIT) break;
+        p1.font = `700 16.5px ${FONT}`;
+        p1.fillStyle = '#1C1917';
+        p1.fillText(truncateCanvasText(p1, asset.propertyName, rightColW * 0.65), rightColX, rightY);
+
+        p1.font = `700 15.5px ${UI_FONT}`;
+        p1.fillStyle = asset.ownershipStatus === 'mortgaged' ? '#9A3412' : '#1C1917';
+        p1.textAlign = 'right';
+        const rentDisplay =
+          asset.ownershipStatus === 'mortgaged'
+            ? isSi ? 'උකස්' : 'MORT'
+            : asset.colorGroup === 'utility' || asset.groupLabel === 'Utility'
+              ? isSi ? `දාදු × ${asset.activeRent}` : `${asset.activeRent}x Roll`
+              : formatMoney(asset.activeRent, edition.currency);
+        p1.fillText(truncateCanvasText(p1, rentDisplay, rightColW * 0.31), rightColX + rightColW, rightY);
+        p1.textAlign = 'left';
+
+        rightY += 19;
+        p1.font = `400 13px ${UI_FONT}`;
+        p1.fillStyle = '#78716C';
+        const buildText =
+          asset.ownershipStatus === 'mortgaged'
+            ? isSi ? 'උකස්' : 'Mortgaged'
+            : asset.hasHotel
+              ? isSi ? 'හෝටලය' : 'Hotel'
+              : asset.houses > 0
+                ? isSi ? `නිවාස ${asset.houses}` : `${asset.houses} ${asset.houses === 1 ? 'House' : 'Houses'}`
+                : asset.ownsFullGroup
+                  ? isSi ? 'සම්පූර්ණ කට්ටලය 2×' : 'Full Set 2x'
+                  : asset.groupLabel.replace(' Group', '');
+        p1.fillText(truncateCanvasText(p1, `${asset.ownerName} · ${buildText}`, rightColW), rightColX, rightY);
+
+        rightY += 12;
+        hRule(p1, rightColX, rightColX + rightColW, rightY, 0.8, '#EBE6DF');
+        rightY += 19;
+      }
+    }
+  }
+
+  if (rightY + 156 <= BOTTOM_LIMIT) {
+    rightY += 12;
+    p1.save();
+    p1.fillStyle = '#F7F4EE';
+    p1.strokeStyle = '#D6CEBE';
+    p1.lineWidth = 1.4;
+    p1.fillRect(rightColX, rightY, rightColW, 146);
+    p1.strokeRect(rightColX, rightY, rightColW, 146);
+    p1.restore();
+
+    p1.font = `700 14px ${UI_FONT}`;
+    p1.fillStyle = '#57534E';
+    p1.fillText(
+      isSi ? 'සම්පූර්ණ කලාප පටුන' : 'COMPLETE EDITION INDEX',
+      rightColX + 16,
+      rightY + 26
+    );
+
+    p1.font = `400 15.5px ${FONT}`;
+    p1.fillStyle = '#292524';
+    const indexLines = isSi
+      ? [
+          'I කොටස   මුල් පිටුව සහ ධන වගු',
+          'II කොටස  දේපළ සහ වෙන්දේසි වාර්තා',
+          'III කොටස මධ්‍යම බැංකු භාණ්ඩාගාරය',
+          'IV කොටස  සිරගෙදර හා නගර පුවත්',
+        ]
+      : [
+          'Sec. I    Front Page & Wealth Tables',
+          'Sec. II   Real Estate & Auction Results',
+          'Sec. III  Central Bank Treasury & Transfers',
+          'Sec. IV   Jail & Civic Court Dispatch',
+        ];
+    indexLines.forEach((line, idx) => {
+      p1.fillText(truncateCanvasText(p1, line, rightColW - 32), rightColX + 16, rightY + 54 + idx * 23);
+    });
+    rightY += 154;
+  }
+
+  vRule(p1, frontDividerX, gridTopY, Math.min(BOTTOM_LIMIT, Math.max(leftY, rightY)), 1.2, '#D6CEBE');
+
+  // =========================================================================
+  // PAGES 2+ — DESK SECTIONS
+  // =========================================================================
+  const realEstateArticles = edition.allArticles.filter((a) => a.beat === 'real_estate');
+  const treasuryArticles = edition.allArticles.filter((a) => a.beat === 'transfers_treasury');
+  const civicJailArticles = edition.allArticles.filter((a) => a.beat === 'civic_jail');
+
+  const deskSections: DeskSectionSpec[] = isSi
+    ? [
+        {
+          roman: 'II කොටස',
+          title: 'දේපළ වෙළඳපොළ සහ සංවර්ධන අංශය',
+          subtitle: 'ඔප්පු ගනුදෙනු, වෙන්දේසි ප්‍රතිඵල, නිවාස සහ හෝටල් ඉදිකිරීම්, උකස් සහ ඒකාධිකාර නිරීක්ෂණ.',
+          accentRgb: [20, 83, 45],
+          articles: realEstateArticles,
+          emptyHeadline: 'ඔප්පු ලේඛනය පළමු ගනුදෙනුව අපේක්ෂාවෙන්',
+          emptyBody: 'දේපළ ඔප්පු 28ම තවමත් බැංකු සුරක්ෂිතාගාරයේ පවතී. දේපළ මිලදී ගැනීම්, වෙන්දේසි, උකස් සහ ඉදිකිරීම් මෙහි ස්වයංක්‍රීයව වාර්තා වේ.',
+        },
+        {
+          roman: 'III කොටස',
+          title: 'මධ්‍යම බැංකු භාණ්ඩාගාරය සහ ගනුදෙනු',
+          subtitle: 'විශාල මුදල් හුවමාරු, Pass GO සන්ධිස්ථාන, GDP දත්ත සහ භාණ්ඩාගාර යාවත්කාලීන.',
+          accentRgb: [154, 52, 18],
+          articles: treasuryArticles,
+          emptyHeadline: 'මුද්‍රණ මොහොතේ භාණ්ඩාගාර ලේඛනය නිහඬයි',
+          emptyBody: `ආරම්භක භාණ්ඩාගාර සංචිතය ${edition.unlimitedBank ? 'සීමා රහිතයි' : formatMoney(edition.bankBalance, edition.currency)} වන අතර ක්‍රීඩක ගිණුම්වල ${formatMoney(pulse.totalCashInFlow, edition.currency)} සංසරණය වේ.`,
+        },
+        {
+          roman: 'IV කොටස',
+          title: 'සිරගෙදර සහ නගර අධිකරණ පුවත්',
+          subtitle: 'රඳවා තැබීම්, ඇප ගෙවීම්, සම දාදු වලින් නිදහස් වීම් සහ නිදහස් කාඩ්පත් හුවමාරු.',
+          accentRgb: [120, 53, 15],
+          articles: civicJailArticles,
+          emptyHeadline: 'මෙම කලාපයේ සිරගෙදර වාර්තා නොමැත',
+          emptyBody: 'සියලුම ක්‍රීඩකයින් නිදහසේ පුවරුවේ ගමන් කරයි. සිරගෙදර යෑම් සහ ඇප ගෙවීම් මෙහි වාර්තා වේ.',
+        },
+      ]
+    : [
+        {
+          roman: 'SECTION II',
+          title: 'REAL ESTATE & DEVELOPMENT DESK',
+          subtitle: 'Title deed closings, final auction results, residential builds, hotels, mortgages, and monopoly watches.',
+          accentRgb: [20, 83, 45],
+          articles: realEstateArticles,
+          emptyHeadline: 'Deed Registry Awaits First Closing',
+          emptyBody: 'All 28 title deeds currently remain untouched in the Bank vault. Property purchases, final auction results, transfers, mortgages, and hotel completions will file under this desk automatically.',
+        },
+        {
+          roman: 'SECTION III',
+          title: 'CENTRAL BANK TREASURY & TRANSFERS',
+          subtitle: 'Record game-high transfers, 10,000 Pass GO & remit milestones, GDP bulletins, and Central Bank treasury updates.',
+          accentRgb: [154, 52, 18],
+          articles: treasuryArticles,
+          emptyHeadline: 'Treasury Ledger Quiet at Press Time',
+          emptyBody: `Opening treasury holds ${edition.unlimitedBank ? 'unlimited liquidity' : formatMoney(edition.bankBalance, edition.currency)} alongside ${formatMoney(pulse.totalCashInFlow, edition.currency)} circulating across player accounts.`,
+        },
+        {
+          roman: 'SECTION IV',
+          title: 'JAIL & CIVIC COURT DISPATCH',
+          subtitle: 'Detentions, bail postings, doubles escapes, Banker warrants, and Get Out of Jail Free card transfers.',
+          accentRgb: [120, 53, 15],
+          articles: civicJailArticles,
+          emptyHeadline: 'No Jail Detentions Filed This Edition',
+          emptyBody: 'All contenders remain free across the board. Go to Jail landings, Banker detentions, bail payments, and escape card uses or transfers appear on this docket as they happen.',
+        },
+      ];
+
+  const deskColW = (CW - COL_GAP) / 2;
+  const deskDividerX = M + deskColW + COL_GAP / 2;
+
+  let activeCtx: CanvasRenderingContext2D | null = null;
+  let curY = 0;
+  let colIndex = 0;
+  let colStartY = 0;
+  let col0MaxY = 0;
+  let col1MaxY = 0;
+
+  const flushDivider = () => {
+    if (!activeCtx) return;
+    const endY = Math.min(BOTTOM_LIMIT, Math.max(col0MaxY, col1MaxY));
+    vRule(activeCtx, deskDividerX, colStartY, endY, 1.2, '#D6CEBE');
+  };
+
+  const paintDeskHeader = (ctx: CanvasRenderingContext2D, runningLabel: string) => {
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillStyle = '#1C1917';
+    ctx.fillText(
+      truncateCanvasText(
+        ctx,
+        `${edition.newspaperName || (isSi ? 'මොනෝ ක්‍රොනිකල්' : 'THE MONO CHRONICLE')} — ${runningLabel}`,
+        CW * 0.72
+      ),
+      M,
+      TOP_CONT_Y
+    );
+    ctx.font = `400 15px ${UI_FONT}`;
+    ctx.fillStyle = '#78716C';
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      isSi
+        ? `කලාපය #${edition.editionNumber} · කාමරය ${edition.roomCode}`
+        : `Edition #${edition.editionNumber} · Room ${edition.roomCode}`,
+      W - M,
+      TOP_CONT_Y
+    );
+    ctx.textAlign = 'left';
+    hRule(ctx, M, W - M, TOP_CONT_Y + 14, 2, '#1C1917');
+  };
+
+  const startFreshDeskPage = (runningLabel: string) => {
+    flushDivider();
+    activeCtx = createPageCanvas().ctx;
+    paintDeskHeader(activeCtx, runningLabel);
+    colIndex = 0;
+    colStartY = TOP_CONT_Y + 44;
+    curY = colStartY;
+    col0MaxY = colStartY;
+    col1MaxY = colStartY;
+  };
+
+  const advanceCol = (runningLabel: string) => {
+    if (colIndex === 0) {
+      col0MaxY = Math.max(col0MaxY, curY);
+      colIndex = 1;
+      curY = colStartY;
+    } else {
+      col1MaxY = Math.max(col1MaxY, curY);
+      startFreshDeskPage(runningLabel);
+    }
+  };
+
+  const ensureCanvasBlock = (blockHeight: number, runningLabel: string) => {
+    if (curY + blockHeight <= BOTTOM_LIMIT) return;
+    advanceCol(runningLabel);
+    if (curY + blockHeight > BOTTOM_LIMIT && colIndex === 1) {
+      advanceCol(runningLabel);
+    }
+  };
+
+  startFreshDeskPage(isSi ? 'සම්පූර්ණ අංශ වාර්තා' : 'COMPLETE DESK SECTIONS');
+
+  for (let sIdx = 0; sIdx < deskSections.length; sIdx++) {
+    const section = deskSections[sIdx];
+    const runningLabel = `${section.roman}: ${section.title}`;
+    const accentHex = `rgb(${section.accentRgb[0]}, ${section.accentRgb[1]}, ${section.accentRgb[2]})`;
+
+    if (sIdx > 0 && activeCtx) {
+      const prevEnd = Math.max(col0MaxY, col1MaxY, curY);
+      vRule(activeCtx, deskDividerX, colStartY, prevEnd, 1.2, '#D6CEBE');
+      const nextBannerTop = prevEnd + 32;
+      if (nextBannerTop + 370 > BOTTOM_LIMIT) {
+        activeCtx = createPageCanvas().ctx;
+        paintDeskHeader(activeCtx, section.roman);
+        curY = TOP_CONT_Y + 48;
+      } else {
+        curY = nextBannerTop;
+      }
+    } else {
+      curY = TOP_CONT_Y + 48;
+    }
+
+    if (!activeCtx) continue;
+    hRule(activeCtx, M, W - M, curY, 2.8, '#1C1917');
+    curY += 28;
+
+    activeCtx.font = `700 15px ${UI_FONT}`;
+    activeCtx.fillStyle = accentHex;
+    const dispatchText = isSi
+      ? `${section.roman} · වාර්තා ${section.articles.length}`
+      : `${section.roman} · ${section.articles.length} ${section.articles.length === 1 ? 'DISPATCH' : 'DISPATCHES'}`;
+    activeCtx.fillText(dispatchText, M, curY);
+    curY += 29;
+
+    activeCtx.font = `700 30px ${FONT}`;
+    activeCtx.fillStyle = '#1C1917';
+    activeCtx.fillText(truncateCanvasText(activeCtx, section.title, CW), M, curY);
+    curY += 26;
+
+    activeCtx.font = `400 17px ${FONT}`;
+    activeCtx.fillStyle = '#57534E';
+    curY = drawWrapped(activeCtx, section.subtitle, M, curY, CW, 24);
+    hRule(activeCtx, M, W - M, curY + 4, 1.2, '#D6CEBE');
+
+    colIndex = 0;
+    colStartY = curY + 32;
+    curY = colStartY;
+    col0MaxY = colStartY;
+    col1MaxY = colStartY;
+
+    const itemsToDraw: NewspaperArticle[] =
+      section.articles.length > 0
+        ? section.articles
+        : [
+            {
+              id: `empty-${section.roman}`,
+              beat: 'real_estate',
+              kicker: isSi ? 'අංශ තත්ත්වය' : 'DESK STATUS',
+              headline: section.emptyHeadline,
+              deck: '',
+              body: section.emptyBody,
+              byline: section.title,
+              playersInvolved: [],
+              score: 0,
+              createdAt: edition.publishedAt,
+            },
+          ];
+
+    for (const art of itemsToDraw) {
+      if (!activeCtx) break;
+      const needed = measureCanvasArticle(activeCtx, art, deskColW);
+      ensureCanvasBlock(needed, runningLabel);
+      const activeX = M + colIndex * (deskColW + COL_GAP);
+      curY = renderCanvasArticle(activeCtx, art, activeX, curY, deskColW, accentHex);
+      if (colIndex === 0) col0MaxY = Math.max(col0MaxY, curY);
+      else col1MaxY = Math.max(col1MaxY, curY);
+    }
+  }
+
+  flushDivider();
+
+  // Stamp uniform footers and build jsPDF document
+  const totalPages = pages.length;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+
+  pages.forEach((canvas, idx) => {
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      hRule(ctx, M, W - M, H - 62, 1, '#D6CEBE');
+      ctx.font = `400 14.5px ${UI_FONT}`;
+      ctx.fillStyle = '#78716C';
+      const footerLeft = isSi
+        ? `${edition.newspaperName || 'මොනෝ ක්‍රොනිකල්'} · Monivo by Lazarus · කාමරය ${edition.roomCode} · #${edition.editionNumber}`
+        : `${edition.newspaperName || 'The Mono Chronicle'} · Monivo by Lazarus · Room ${edition.roomCode} · Edition #${edition.editionNumber}`;
+      ctx.fillText(truncateCanvasText(ctx, footerLeft, CW * 0.78), M, H - 38);
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        isSi ? `පිටුව ${idx + 1} / ${totalPages}` : `Page ${idx + 1} of ${totalPages}`,
+        W - M,
+        H - 38
+      );
+      ctx.textAlign = 'left';
+    }
+    if (idx > 0) doc.addPage();
+    const imgData = canvas.toDataURL('image/jpeg', 0.92);
+    doc.addImage(imgData, 'JPEG', 0, 0, pageWidth, pageHeight, undefined, 'FAST');
+  });
+
+  const safeCode = (edition.roomCode || 'table')
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '');
+  const safePaperSlug =
+    (edition.newspaperName || 'the-mono-chronicle')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'the-mono-chronicle';
+  const filename = `${safePaperSlug}-${safeCode}-ed${edition.editionNumber}.pdf`;
+  doc.save(filename);
+  return filename;
+}
+
+export async function exportNewspaperToPdf(
+  edition: NewspaperEdition,
+  lang?: AppLanguage
+): Promise<string> {
+  const activeLang: AppLanguage = lang || edition.lang || 'en';
+  if (
+    typeof document !== 'undefined' &&
+    (activeLang === 'si' || editionContainsSinhala(edition))
+  ) {
+    return exportNewspaperCanvasPdf(edition, activeLang);
+  }
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'pt',
@@ -281,7 +1215,7 @@ export async function exportNewspaperToPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(68, 64, 60);
-  doc.text(sanitizePdfText(formatEditorialDate(edition.publishedAt)), marginX, y);
+  doc.text(sanitizePdfText(formatEditorialDate(edition.publishedAt, activeLang)), marginX, y);
   doc.text(
     sanitizePdfText(
       `Bank Reserve: ${
@@ -308,7 +1242,7 @@ export async function exportNewspaperToPdf(
       value: formatMoney(pulse.totalMarketNetWorth, edition.currency),
     },
     {
-      label: `AVG GDP (${getGdpRegimeLabel(pulse.gdpRegime).toUpperCase()})`,
+      label: `AVG GDP (${getGdpRegimeLabel(pulse.gdpRegime, activeLang).toUpperCase()})`,
       value: `${formatMoney(pulse.averageGdp, edition.currency)}${
         (pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent) !== null
           ? ` (${formatGrowthRate(pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent)})`
@@ -589,7 +1523,7 @@ export async function exportNewspaperToPdf(
         const rentDisplay =
           asset.ownershipStatus === 'mortgaged'
             ? 'MORT'
-            : asset.groupLabel === 'Utility'
+            : asset.colorGroup === 'utility' || asset.groupLabel === 'Utility'
               ? `${asset.activeRent}x Roll`
               : formatMoney(asset.activeRent, edition.currency);
         doc.text(

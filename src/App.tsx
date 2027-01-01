@@ -1,48 +1,58 @@
 import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { ActionErrorToast } from './components/ActionErrorToast';
 import { AppShell } from './components/AppShell';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
-import { LobbyView } from './components/LobbyView';
+import { MoneyTabView } from './components/MoneyTabView';
 import { MonivoLogoMark, MonivoWordmark } from './components/MonivoBrand';
 import { MonivoLoadingScreen } from './components/MonivoLoadingScreen';
-import { MoneyTabView } from './components/MoneyTabView';
+import { NotificationToastStack } from './components/NotificationToastStack';
 import { useTranslation } from './i18n';
-import {
-  NotificationSidebar,
-  NotificationToastStack,
-} from './components/NotificationSidebar';
-import { PropertyAuctionModal } from './components/PropertyAuctionModal';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const AgreementsView = lazy(() =>
+const LobbyView = lazyWithRetry(() =>
+  import('./components/LobbyView').then((m) => ({ default: m.LobbyView }))
+);
+const NotificationSidebar = lazyWithRetry(() =>
+  import('./components/NotificationSidebar').then((m) => ({
+    default: m.NotificationSidebar,
+  }))
+);
+const PropertyAuctionModal = lazyWithRetry(() =>
+  import('./components/PropertyAuctionModal').then((m) => ({
+    default: m.PropertyAuctionModal,
+  }))
+);
+
+const AgreementsView = lazyWithRetry(() =>
   import('./components/AgreementsView').then((m) => ({ default: m.AgreementsView }))
 );
-const BankerTabView = lazy(() =>
+const BankerTabView = lazyWithRetry(() =>
   import('./components/BankerTabView').then((m) => ({ default: m.BankerTabView }))
 );
-const EconomicStatsView = lazy(() =>
+const EconomicStatsView = lazyWithRetry(() =>
   import('./components/EconomicStatsPanel').then((m) => ({ default: m.EconomicStatsView }))
 );
-const LoansView = lazy(() =>
+const LoansView = lazyWithRetry(() =>
   import('./components/LoansView').then((m) => ({ default: m.LoansView }))
 );
-const MonopolyBoardView = lazy(() =>
+const MonopolyBoardView = lazyWithRetry(() =>
   import('./components/MonopolyBoardView').then((m) => ({ default: m.MonopolyBoardView }))
 );
-const NewspaperView = lazy(() =>
+const NewspaperView = lazyWithRetry(() =>
   import('./components/NewspaperView').then((m) => ({ default: m.NewspaperView }))
 );
-const RollDiceView = lazy(() =>
+const RollDiceView = lazyWithRetry(() =>
   import('./components/RollDiceView').then((m) => ({ default: m.RollDiceView }))
 );
-const RulesGuideView = lazy(() =>
+const RulesGuideView = lazyWithRetry(() =>
   import('./components/RulesGuideView').then((m) => ({ default: m.RulesGuideView }))
 );
-const SettingsView = lazy(() =>
+const SettingsView = lazyWithRetry(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
-const TransactionHistoryView = lazy(() =>
+const TransactionHistoryView = lazyWithRetry(() =>
   import('./components/TransactionHistoryView').then((m) => ({
     default: m.TransactionHistoryView,
   }))
@@ -359,7 +369,13 @@ export default function App() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
             >
-              <LobbyView user={user} />
+              <Suspense
+                fallback={
+                  <MonivoLoadingScreen variant="fullscreen" statusText={t('loading.connecting')} />
+                }
+              >
+                <LobbyView user={user} />
+              </Suspense>
             </motion.div>
           )
         ) : (
@@ -392,8 +408,10 @@ export default function App() {
                 </motion.div>
               </AnimatePresence>
             </AppShell>
-            <PropertyAuctionModal />
-            <NotificationSidebar />
+            <Suspense fallback={null}>
+              <PropertyAuctionModal />
+              <NotificationSidebar />
+            </Suspense>
             <NotificationToastStack />
             <ActionErrorToast />
           </motion.div>

@@ -54,6 +54,10 @@ export function ActionErrorToast({ message: propMessage, onDismiss }: ActionErro
   };
 
   useEffect(() => {
+    setPaused(false);
+  }, [message]);
+
+  useEffect(() => {
     if (!message || paused) return;
     const timer = window.setTimeout(() => {
       if (onDismiss) {

@@ -1,4 +1,4 @@
-import { t } from '../i18n/core';
+import { t, translate, type AppLanguage } from '../i18n/core';
 import type { Player, RoomSettings, Transaction } from '../types/monopoly';
 import { formatMoney } from './format';
 
@@ -261,28 +261,30 @@ export function evaluateGdpNewsAlert(
   return null;
 }
 
-export function getGdpRegimeLabel(regime: GdpRegime): string {
+export function getGdpRegimeLabel(regime: GdpRegime, lang?: AppLanguage): string {
+  const tr = lang ? (key: string) => translate(lang, key) : t;
   switch (regime) {
     case 'high':
-      return t('gdp.regimeHigh');
+      return tr('gdp.regimeHigh');
     case 'low':
-      return t('gdp.regimeLow');
+      return tr('gdp.regimeLow');
     case 'steady':
-      return t('gdp.regimeSteady');
+      return tr('gdp.regimeSteady');
     case 'awaiting':
-      return t('gdp.regimeAwaiting');
+      return tr('gdp.regimeAwaiting');
   }
 }
 
-export function getGdpGrowthTrendLabel(trend: GdpGrowthTrend): string {
+export function getGdpGrowthTrendLabel(trend: GdpGrowthTrend, lang?: AppLanguage): string {
+  const tr = lang ? (key: string) => translate(lang, key) : t;
   switch (trend) {
     case 'accelerating':
-      return t('gdp.trendAccelerating');
+      return tr('gdp.trendAccelerating');
     case 'cooling':
-      return t('gdp.trendCooling');
+      return tr('gdp.trendCooling');
     case 'stable':
-      return t('gdp.trendStable');
+      return tr('gdp.trendStable');
     case 'awaiting':
-      return t('gdp.trendAwaiting');
+      return tr('gdp.trendAwaiting');
   }
 }

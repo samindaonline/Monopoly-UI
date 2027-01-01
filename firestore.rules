@@ -53,7 +53,7 @@ service cloud.firestore {
     function isValidRoomSettings(s) {
       return s is map
         && s.keys().hasAll(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
-        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'boardName', 'edition', 'newspaperName', 'boardAccentColor', 'boardSurfaceColor', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
+        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'boardName', 'edition', 'newspaperName', 'chanceDeckName', 'communityChestDeckName', 'boardAccentColor', 'boardSurfaceColor', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
         && s.name is string && s.name.size() >= 1 && s.name.size() <= 40
         && s.currencySymbol is string && s.currencySymbol.size() >= 1 && s.currencySymbol.size() <= 4
         && (!('currencyCode' in s) || (s.currencyCode is string && s.currencyCode.size() >= 1 && s.currencyCode.size() <= 8))
@@ -61,6 +61,8 @@ service cloud.firestore {
         && (!('boardName' in s) || (s.boardName is string && s.boardName.size() >= 1 && s.boardName.size() <= 32))
         && (!('edition' in s) || (s.edition is string && s.edition.size() >= 1 && s.edition.size() <= 36))
         && (!('newspaperName' in s) || (s.newspaperName is string && s.newspaperName.size() >= 1 && s.newspaperName.size() <= 48))
+        && (!('chanceDeckName' in s) || (s.chanceDeckName is string && s.chanceDeckName.size() >= 1 && s.chanceDeckName.size() <= 40))
+        && (!('communityChestDeckName' in s) || (s.communityChestDeckName is string && s.communityChestDeckName.size() >= 1 && s.communityChestDeckName.size() <= 40))
         && (!('boardAccentColor' in s) || (s.boardAccentColor is string && s.boardAccentColor.size() == 7 && s.boardAccentColor.matches('^#[0-9A-Fa-f]{6}$')))
         && (!('boardSurfaceColor' in s) || (s.boardSurfaceColor is string && s.boardSurfaceColor.size() == 7 && s.boardSurfaceColor.matches('^#[0-9A-Fa-f]{6}$')))
         && s.startingCash is number && s.startingCash >= 0 && s.startingCash <= 1000000

@@ -8,9 +8,10 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MONOPOLY_GLOBAL_SPACES, resolveSpaceDeed } from '../config/monopolyBoardConfig';
 import { useTranslation } from '../i18n';
+import type { AppLanguage } from '../i18n/core';
 import { useAppSelector } from '../store';
 import { formatMoney } from '../utils/format';
 import { formatGrowthRate, getGdpRegimeLabel } from '../utils/gdpCalculator';
@@ -61,15 +62,15 @@ function writeSeenTimestamp(roomCode: string, ts: number): void {
   }
 }
 
-function formatStoryTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], {
+function formatStoryTime(ts: number, lang: AppLanguage = 'en'): string {
+  return new Date(ts).toLocaleTimeString(lang === 'si' ? 'si-LK' : [], {
     hour: '2-digit',
     minute: '2-digit',
   });
 }
 
-function formatPublishedDate(ts: number): string {
-  return new Date(ts).toLocaleDateString(undefined, {
+function formatPublishedDate(ts: number, lang: AppLanguage = 'en'): string {
+  return new Date(ts).toLocaleDateString(lang === 'si' ? 'si-LK' : undefined, {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -83,11 +84,11 @@ function escapeRegExp(text: string): string {
 
 function isBoundaryChar(ch: string | undefined): boolean {
   if (!ch) return true;
-  return !/[a-zA-Z0-9]/.test(ch);
+  return !/[\p{L}\p{M}\p{N}]/u.test(ch);
 }
 
 export function NewspaperView() {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const transactions = useAppSelector((s) => s.transactions.items);
   const loans = useAppSelector((s) => s.loans.items);
@@ -112,6 +113,15 @@ export function NewspaperView() {
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [mobileRailTab, setMobileRailTab] = useState<RailTab>('rankings');
+  const pdfTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pdfTimerRef.current !== null) {
+        window.clearTimeout(pdfTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setLastSeenTs(readSeenTimestamp(roomCode));
@@ -121,6 +131,7 @@ export function NewspaperView() {
     () =>
       buildNewspaperEdition({
         roomCode,
+        lang,
         settings: room.settings || {
           name: 'Table',
           currencySymbol: 'LKR',
@@ -139,6 +150,7 @@ export function NewspaperView() {
       }),
     [
       roomCode,
+      lang,
       room.settings,
       room.bankBalance,
       room.players,
@@ -315,18 +327,24 @@ export function NewspaperView() {
 
   const handleExportPdf = async () => {
     if (pdfFeedback === 'exporting') return;
+    if (pdfTimerRef.current !== null) {
+      window.clearTimeout(pdfTimerRef.current);
+      pdfTimerRef.current = null;
+    }
     setPdfFeedback('exporting');
     try {
       const { exportNewspaperToPdf } = await import('../utils/newspaperPdf');
-      await exportNewspaperToPdf(edition);
+      await exportNewspaperToPdf(edition, lang);
       setPdfFeedback('exported');
-      window.setTimeout(() => {
+      pdfTimerRef.current = window.setTimeout(() => {
         setPdfFeedback('idle');
+        pdfTimerRef.current = null;
       }, 2600);
     } catch {
       setPdfFeedback('error');
-      window.setTimeout(() => {
+      pdfTimerRef.current = window.setTimeout(() => {
         setPdfFeedback('idle');
+        pdfTimerRef.current = null;
       }, 3000);
     }
   };
@@ -470,7 +488,7 @@ export function NewspaperView() {
             const rentLabel =
               asset.ownershipStatus === 'mortgaged'
                 ? t('newspaper.mortShort')
-                : asset.groupLabel === 'Utility'
+                : asset.colorGroup === 'utility' || asset.groupLabel === 'Utility'
                   ? t('newspaper.rollMult', { mult: asset.activeRent })
                   : formatMoney(asset.activeRent, edition.currency);
 
@@ -605,7 +623,7 @@ export function NewspaperView() {
 
         {/* Double-Rule Dateline Bar */}
         <div className="mt-5 border-t border-b-2 border-[#1C1917] dark:border-stone-300 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#44403C] dark:text-stone-300">
-          <span>{formatPublishedDate(edition.publishedAt)}</span>
+          <span>{formatPublishedDate(edition.publishedAt, lang)}</span>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono tabular-nums">
             <span>
               {t('newspaper.treasuryLabel')}{' '}
@@ -654,7 +672,7 @@ export function NewspaperView() {
             {formatMoney(pulse.averageGdp, edition.currency)}
           </p>
           <p className="text-[10px] font-medium text-[#57534E] dark:text-stone-400 font-mono tabular-nums">
-            {getGdpRegimeLabel(pulse.gdpRegime)}
+            {getGdpRegimeLabel(pulse.gdpRegime, lang)}
             {(pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent) !== null
               ? ` · ${formatGrowthRate(pulse.gdpGrowthRatePercent ?? pulse.gdpBaselineGrowthPercent)}`
               : ''}
@@ -819,7 +837,7 @@ export function NewspaperView() {
                       <span>{leadStory.kicker}</span>
                       <span aria-hidden="true">·</span>
                       <span className="text-[#57534E] dark:text-stone-400">
-                        {formatStoryTime(leadStory.createdAt)}
+                        {formatStoryTime(leadStory.createdAt, lang)}
                       </span>
                       {isUnread(leadStory) && (
                         <span className="px-1.5 py-0.5 text-[10px] font-bold tracking-wider bg-[#9A3412] dark:bg-amber-500 text-[#FBF9F5] dark:text-[#1C1917]">
@@ -891,7 +909,7 @@ export function NewspaperView() {
                                   <span>{story.kicker}</span>
                                   <span aria-hidden="true">·</span>
                                   <span className="text-[#57534E] dark:text-stone-400">
-                                    {formatStoryTime(story.createdAt)}
+                                    {formatStoryTime(story.createdAt, lang)}
                                   </span>
                                   {isUnread(story) && (
                                     <span className="px-1 py-0.5 text-[9px] font-bold tracking-wider bg-[#9A3412] dark:bg-amber-500 text-[#FBF9F5] dark:text-[#1C1917]">
@@ -948,7 +966,7 @@ export function NewspaperView() {
                             <div className="flex flex-wrap items-baseline justify-between gap-2">
                               <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[#9A3412] dark:text-amber-400">
                                 <span>
-                                  {brief.kicker} · {formatStoryTime(brief.createdAt)}
+                                  {brief.kicker} · {formatStoryTime(brief.createdAt, lang)}
                                 </span>
                                 {isUnread(brief) && (
                                   <span className="px-1 py-0.5 text-[9px] font-bold tracking-wider bg-[#9A3412] dark:bg-amber-500 text-[#FBF9F5] dark:text-[#1C1917]">

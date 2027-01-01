@@ -10,6 +10,7 @@ import {
   DEFAULT_MORTGAGE_DEFAULT_ROUNDS,
   type BoardCard,
   type BoardCardParams,
+  type BoardSpaceConfig,
   type BoardSpaceOverride,
   type BoardSpaceType,
   type CardActionType,
@@ -30,6 +31,8 @@ export const DEFAULT_BOARD_EDITION = 'Global Edition';
 export const DEFAULT_NEWSPAPER_NAME = 'The Mono Chronicle';
 export const DEFAULT_THEME_NAME = 'Global Edition';
 export const DEFAULT_CURRENCY_CODE = 'LKR';
+export const DEFAULT_CHANCE_DECK_NAME = 'Chance';
+export const DEFAULT_CHEST_DECK_NAME = 'Community Chest';
 export const DEFAULT_BOARD_ACCENT_COLOR = '#E11D48';
 export const DEFAULT_BOARD_SURFACE_COLOR = '#F8FAFC';
 
@@ -114,6 +117,8 @@ export interface BoardSetupMeta {
   version: string;
   accentColor?: string;
   surfaceColor?: string;
+  chanceDeckName?: string;
+  communityChestDeckName?: string;
 }
 
 export interface BoardSetupTile {
@@ -164,6 +169,8 @@ export interface BoardSetupSummary {
   goSalary: number;
   accentColor?: string;
   surfaceColor?: string;
+  chanceDeckName?: string;
+  communityChestDeckName?: string;
   tileCount: number;
   propertyCount: number;
   chanceCount: number;
@@ -257,6 +264,10 @@ export function exportBoardSetupJson(params: {
     settings.boardSurfaceColor && HEX_COLOR_RE.test(settings.boardSurfaceColor)
       ? settings.boardSurfaceColor.toUpperCase()
       : DEFAULT_BOARD_SURFACE_COLOR;
+  const chanceDeckName = (settings.chanceDeckName?.trim() || DEFAULT_CHANCE_DECK_NAME).slice(0, 40);
+  const communityChestDeckName = (
+    settings.communityChestDeckName?.trim() || DEFAULT_CHEST_DECK_NAME
+  ).slice(0, 40);
   const goSalary = Math.max(0, Math.min(100_000, Math.round(settings.passGoAmount ?? 2000)));
 
   const tiles: BoardSetupTile[] = MONOPOLY_GLOBAL_SPACES.map((space) => {
@@ -331,6 +342,8 @@ export function exportBoardSetupJson(params: {
       version: BOARD_SETUP_SCHEMA_VERSION,
       accentColor,
       surfaceColor,
+      chanceDeckName,
+      communityChestDeckName,
     },
     tiles,
     chanceCards: (activeChance.length > 0 ? activeChance : DEFAULT_CHANCE_CARDS).map(toExportCard),
@@ -378,6 +391,8 @@ export function buildTemplateBoardSetupJson(params?: {
       newspaperName: DEFAULT_NEWSPAPER_NAME,
       boardAccentColor: DEFAULT_BOARD_ACCENT_COLOR,
       boardSurfaceColor: DEFAULT_BOARD_SURFACE_COLOR,
+      chanceDeckName: DEFAULT_CHANCE_DECK_NAME,
+      communityChestDeckName: DEFAULT_CHEST_DECK_NAME,
       currencySymbol,
       currencyCode,
       startingCash: 15000,
@@ -412,6 +427,9 @@ export function buildTemplateBoardSetupJson(params?: {
         boardName: 'Main title shown in the center of the board (1–32 chars).',
         edition: 'Edition subtitle shown below the board title (1–36 chars).',
         newspaperName: 'Custom masthead name for the in-game newspaper (1–48 chars).',
+        chanceDeckName: 'Optional custom display name for the Chance card deck (1–40 chars).',
+        communityChestDeckName:
+          'Optional custom display name for the Community Chest card deck (1–40 chars).',
         accentColor: 'Hex color (#RRGGBB) for the board center accent bar.',
         surfaceColor: 'Hex color (#RRGGBB) for the board center tint.',
       },
@@ -536,6 +554,38 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
       pushErr('"meta.surfaceColor" must be a valid hex color (#RRGGBB).');
     } else {
       surfaceColor = rawMeta.surfaceColor.trim().toUpperCase();
+    }
+  }
+
+  let chanceDeckName: string | undefined;
+  if ('chanceDeckName' in rawMeta && rawMeta.chanceDeckName !== undefined && rawMeta.chanceDeckName !== '') {
+    if (
+      typeof rawMeta.chanceDeckName !== 'string' ||
+      !rawMeta.chanceDeckName.trim() ||
+      rawMeta.chanceDeckName.trim().length > 40
+    ) {
+      pushErr('"meta.chanceDeckName" must be a 1–40 character string (e.g., "Destiny Cards").');
+    } else {
+      chanceDeckName = rawMeta.chanceDeckName.trim().slice(0, 40);
+    }
+  }
+
+  let communityChestDeckName: string | undefined;
+  if (
+    'communityChestDeckName' in rawMeta &&
+    rawMeta.communityChestDeckName !== undefined &&
+    rawMeta.communityChestDeckName !== ''
+  ) {
+    if (
+      typeof rawMeta.communityChestDeckName !== 'string' ||
+      !rawMeta.communityChestDeckName.trim() ||
+      rawMeta.communityChestDeckName.trim().length > 40
+    ) {
+      pushErr(
+        '"meta.communityChestDeckName" must be a 1–40 character string (e.g., "Royal Treasury").'
+      );
+    } else {
+      communityChestDeckName = rawMeta.communityChestDeckName.trim().slice(0, 40);
     }
   }
 
@@ -928,6 +978,8 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
       version,
       ...(accentColor ? { accentColor } : {}),
       ...(surfaceColor ? { surfaceColor } : {}),
+      ...(chanceDeckName ? { chanceDeckName } : {}),
+      ...(communityChestDeckName ? { communityChestDeckName } : {}),
     },
     tiles: normalizedTiles,
     chanceCards,
@@ -948,6 +1000,8 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
       goSalary: resolvedGoSalary,
       ...(accentColor ? { accentColor } : {}),
       ...(surfaceColor ? { surfaceColor } : {}),
+      ...(chanceDeckName ? { chanceDeckName } : {}),
+      ...(communityChestDeckName ? { communityChestDeckName } : {}),
       tileCount: normalizedTiles.length,
       propertyCount,
       chanceCount: chanceCards.length,
@@ -958,7 +1012,11 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
   };
 }
 
-export function buildFirestoreBoardCardDoc(card: BoardSetupCard, passGoAmount: number) {
+export function buildFirestoreBoardCardDoc(
+  card: BoardSetupCard,
+  passGoAmount: number,
+  spaces: BoardSpaceConfig[] = MONOPOLY_GLOBAL_SPACES
+) {
   const sanitizedParams = sanitizeCardParams(card.actionType, card.params);
   return {
     id: card.id,
@@ -969,7 +1027,7 @@ export function buildFirestoreBoardCardDoc(card: BoardSetupCard, passGoAmount: n
     actionSummary: formatCardActionSummary(
       { actionType: card.actionType, params: sanitizedParams, actionSummary: '' },
       passGoAmount,
-      MONOPOLY_GLOBAL_SPACES
+      spaces
     ),
     actionType: card.actionType,
     params: sanitizedParams,

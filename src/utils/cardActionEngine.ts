@@ -430,6 +430,7 @@ export interface CardActionExecutionResult {
   nextLastRoll?: DiceRollRecord;
   summary: string;
   activityKind: 'move' | 'card';
+  targetSpaceIndex?: number;
   rentTriggered?: {
     spaceIndex: number;
     propertyName: string;
@@ -495,23 +496,25 @@ export function executeCardAction(
       nextConsecutiveDoubles = 0;
       nextTurnPhase = 'ready_to_end';
       activityKind = 'move';
-      summary = `${player.name} drew "${safeCardTitle}" and went directly to Jail.`;
+      const jailSpaceCfg = spaces.find((s) => s.index === 10);
+      const liveJailName =
+        context.spaceOverrides[10]?.name?.trim() || jailSpaceCfg?.name || 'Jail';
+      summary = `${player.name} drew "${safeCardTitle}" and went directly to ${liveJailName}.`;
       notifications.push({
         category: 'room',
         title: safeCardTitle,
-        message: `${player.name} was sent directly to Jail (no Pass GO bonus).`.slice(0, 200),
+        message: `${player.name} was sent directly to ${liveJailName} (no Pass GO bonus).`.slice(0, 200),
         highlight: true,
       });
       if (context.lastRoll) {
-        const jailSpace = spaces.find((s) => s.index === 10);
         nextLastRoll = {
           ...context.lastRoll,
           toPosition: 10,
           passedGo: false,
           sentToJail: true,
           landedSpaceIndex: 10,
-          landedSpaceName: jailSpace?.name || 'Jail',
-          landedSpaceType: jailSpace?.type || 'corner_jail',
+          landedSpaceName: liveJailName,
+          landedSpaceType: jailSpaceCfg?.type || 'corner_jail',
         };
       }
       break;
@@ -885,21 +888,23 @@ export function executeCardAction(
         }
       }
 
+      const landedCfg = spaces.find((s) => s.index === nextPosition) ?? targetSpace;
+      const liveTargetName =
+        context.spaceOverrides[nextPosition]?.name?.trim() || landedCfg.name || targetSpace.name;
       if (context.lastRoll) {
-        const landedCfg = spaces.find((s) => s.index === nextPosition) ?? targetSpace;
         nextLastRoll = {
           ...context.lastRoll,
           toPosition: nextPosition,
           passedGo,
           sentToJail: nextInJail,
           landedSpaceIndex: nextPosition,
-          landedSpaceName: landedCfg.name,
+          landedSpaceName: liveTargetName,
           landedSpaceType: landedCfg.type,
         };
       }
 
       const goSuffix = passedGo && goBonusPaid > 0 ? ` (+${moneyLabel(curr, goBonusPaid)} Pass GO)` : '';
-      summary = `${player.name} moved to ${nextInJail ? 'Jail' : targetSpace.name}${goSuffix}${landingSuffix}.`;
+      summary = `${player.name} moved to ${liveTargetName}${goSuffix}${landingSuffix}.`;
       break;
     }
 
@@ -940,6 +945,7 @@ export function executeCardAction(
     nextLastRoll,
     summary,
     activityKind,
+    targetSpaceIndex: positionChanged ? nextPosition : undefined,
     rentTriggered,
   };
 }

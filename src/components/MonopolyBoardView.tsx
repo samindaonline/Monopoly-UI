@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Clock,
   Crown,
-  Dices,
   Eye,
   Gavel,
   Home,
@@ -21,7 +20,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BANK_TOTAL_HOTELS,
   BANK_TOTAL_HOUSES,
@@ -45,7 +44,14 @@ import {
   setAuctionModalMinimized,
   setDecisionModalMinimized,
 } from '../store/slices/uiSlice';
-import type { BoardSpaceConfig, CardDeckType, Player, PropertyDeedData } from '../types/monopoly';
+import type {
+  BoardActivityEntry,
+  BoardSpaceConfig,
+  BoardSpaceOverride,
+  CardDeckType,
+  Player,
+  PropertyDeedData,
+} from '../types/monopoly';
 import {
   formatLoanDefaultCountdown,
   formatMoney,
@@ -54,6 +60,7 @@ import {
   formatTimeShort,
   getJailBailFine,
   getMortgageDefaultRounds,
+  hasSinhalaBoardTheme,
 } from '../utils/format';
 import { getSharedDoublesState } from '../utils/rentHelpers';
 import { playBoardStep, playCardDraw } from '../utils/soundEffects';
@@ -67,22 +74,404 @@ import {
 } from './BoardMiniatures';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { BoardTokenIcon } from './BoardTokens';
-import { DeedCardModal } from './DeedCardModal';
 import { DicePair } from './DicePair';
-import { LandingActionModal } from './LandingActionModal';
 import { ModernSelect } from './ModernSelect';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
-import { ResolveFundsModal } from './ResolveFundsModal';
+
+const LazyDeedCardModal = lazyWithRetry(() =>
+  import('./DeedCardModal').then((m) => ({ default: m.DeedCardModal }))
+);
+const LazyLandingActionModal = lazyWithRetry(() =>
+  import('./LandingActionModal').then((m) => ({ default: m.LandingActionModal }))
+);
+const LazyResolveFundsModal = lazyWithRetry(() =>
+  import('./ResolveFundsModal').then((m) => ({ default: m.ResolveFundsModal }))
+);
+
+const EMPTY_TILE_PLAYERS: Player[] = [];
+const BOARD_GRID_POSITIONS = MONOPOLY_GLOBAL_SPACES.map((space) =>
+  getGridPositionForSpace(space.index)
+);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+interface BoardTileCellProps {
+  space: BoardSpaceConfig;
+  pos: ReturnType<typeof getGridPositionForSpace>;
+  override?: BoardSpaceOverride;
+  deed: PropertyDeedData | null;
+  spaceName: string;
+  playersHere: Player[];
+  isActiveSpot: boolean;
+  shouldPromptDraw: boolean;
+  ownerColor?: string;
+  isPledged: boolean;
+  mortgageRoundsLeft: number | null;
+  loanRoundsLeft: number | null;
+  mortgageDefaultRounds: number;
+  currency: string;
+  currentTurnPlayerId?: string;
+  onSelect: (space: BoardSpaceConfig) => void;
+}
+
+const BoardTileCell = memo(function BoardTileCell({
+  space,
+  pos,
+  override,
+  deed,
+  spaceName,
+  playersHere,
+  isActiveSpot,
+  shouldPromptDraw,
+  ownerColor,
+  isPledged,
+  mortgageRoundsLeft,
+  loanRoundsLeft,
+  mortgageDefaultRounds,
+  currency,
+  currentTurnPlayerId,
+  onSelect,
+}: BoardTileCellProps) {
+  const { t } = useTranslation();
+  const groupKey = deed?.colorGroup ?? space.colorGroup;
+  const groupMeta = groupKey ? COLOR_GROUP_META[groupKey] : null;
+  const isCityProperty = space.type === 'property';
+  const hasColorBand = Boolean(
+    groupMeta && (isCityProperty || space.type === 'railroad' || space.type === 'utility')
+  );
+  const isMortgaged = deed?.ownershipStatus === 'mortgaged';
+  const isOwned = Boolean(deed && deed.ownershipStatus !== 'unowned' && deed.ownerId);
+  const countdownCandidates = [mortgageRoundsLeft, loanRoundsLeft].filter(
+    (v): v is number => typeof v === 'number'
+  );
+  const tileCountdownRounds =
+    countdownCandidates.length > 0 ? Math.min(...countdownCandidates) : null;
+  const mortgageTooltipText =
+    mortgageRoundsLeft !== null
+      ? formatMortgageCountdown(mortgageDefaultRounds, deed?.mortgageRoundsRemaining)
+      : null;
+  const loanTooltipText =
+    loanRoundsLeft !== null ? formatLoanDefaultCountdown(loanRoundsLeft) : null;
+  const isCorner = pos.side === 'corner';
+
+  const drawPromptRing = shouldPromptDraw
+    ? space.type === 'chance'
+      ? 'animate-pulse ring-2 ring-inset ring-amber-500 dark:ring-amber-400 z-20'
+      : 'animate-pulse ring-2 ring-inset ring-sky-500 dark:ring-sky-400 z-20'
+    : '';
+
+  const jailedPlayers =
+    space.type === 'corner_jail' ? playersHere.filter((p) => p.inJail) : EMPTY_TILE_PLAYERS;
+  const visitingPlayers =
+    space.type === 'corner_jail' ? playersHere.filter((p) => !p.inJail) : playersHere;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(space)}
+      style={{
+        gridRowStart: pos.row,
+        gridColumnStart: pos.col,
+      }}
+      title={`${space.index}. ${spaceName}${
+        deed && deed.ownershipStatus !== 'unowned'
+          ? t('board.tileTitleOwned', {
+              name: deed.ownerName || t('common.player'),
+              mortgaged: isMortgaged ? ` (${t('common.mortgaged')})` : '',
+            })
+          : ''
+      }${mortgageTooltipText ? ` · ${mortgageTooltipText}` : ''}${
+        isPledged
+          ? ` · ${t('board.loanCollateral')}${loanTooltipText ? ` (${loanTooltipText})` : ''}`
+          : ''
+      }`}
+      className={`relative z-[1] flex flex-col justify-between overflow-hidden text-left select-none transition-colors duration-150 focus:outline-none focus:z-20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
+        isActiveSpot
+          ? 'bg-emerald-50/90 dark:bg-emerald-950/50 ring-2 ring-inset ring-emerald-500 dark:ring-emerald-400 z-10'
+          : isMortgaged
+            ? 'bg-slate-100/95 dark:bg-slate-950/80 hover:bg-slate-100 dark:hover:bg-slate-900'
+            : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/90'
+      } ${drawPromptRing}`}
+    >
+      {/* Crisp outer-edge Owner Color Bar */}
+      {!isCorner && isOwned && ownerColor && (
+        <span
+          aria-hidden="true"
+          style={{ backgroundColor: ownerColor }}
+          className={`pointer-events-none absolute z-10 ${
+            pos.side === 'bottom'
+              ? 'inset-x-0 bottom-0 h-[3px]'
+              : pos.side === 'top'
+                ? 'inset-x-0 top-0 h-[3px]'
+                : pos.side === 'left'
+                  ? 'inset-y-0 left-0 w-[3px]'
+                  : 'inset-y-0 right-0 w-[3px]'
+          }`}
+        />
+      )}
+
+      {/* Clean Flat Color Header Strip oriented toward center */}
+      {hasColorBand && groupMeta && (
+        <div
+          style={{
+            backgroundColor: deed ? getDeedColorHex(deed) : groupMeta.hex,
+          }}
+          className={`z-[2] flex items-center justify-center gap-[2px] ${
+            isMortgaged ? 'opacity-50' : ''
+          } ${
+            pos.side === 'bottom'
+              ? `relative w-full ${isCityProperty ? 'h-[22%]' : 'h-[12%]'} border-b border-black/10 dark:border-white/10 shrink-0`
+              : pos.side === 'top'
+                ? `relative w-full ${isCityProperty ? 'h-[22%]' : 'h-[12%]'} border-t border-black/10 dark:border-white/10 order-last shrink-0`
+                : pos.side === 'left'
+                  ? `absolute inset-y-0 right-0 ${isCityProperty ? 'w-[20%]' : 'w-[12%]'} border-l border-black/10 dark:border-white/10 flex-col`
+                  : `absolute inset-y-0 left-0 ${isCityProperty ? 'w-[20%]' : 'w-[12%]'} border-r border-black/10 dark:border-white/10 flex-col`
+          }`}
+        >
+          {isCityProperty && deed && deed.ownershipStatus === 'owned' && deed.hasHotel && (
+            <MiniHotel
+              size={pos.side === 'left' || pos.side === 'right' ? 13 : 16}
+              title={t('playerDeeds.hotel')}
+            />
+          )}
+          {isCityProperty &&
+            deed &&
+            deed.ownershipStatus === 'owned' &&
+            !deed.hasHotel &&
+            deed.houses > 0 &&
+            Array.from({ length: deed.houses }).map((_, idx) => (
+              <MiniHouse
+                key={idx}
+                size={pos.side === 'left' || pos.side === 'right' ? 10 : 12}
+                title={`${deed.houses} ${deed.houses === 1 ? t('playerDeeds.houseSingle') : t('playerDeeds.housePlural')}`}
+              />
+            ))}
+        </div>
+      )}
+
+      {/* Clean Minimal Mortgaged Overlay & Countdown Badge */}
+      {!isCorner && isMortgaged && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-[2px] bg-slate-100/45 dark:bg-slate-950/50"
+        >
+          <span className="px-1.5 py-[2px] rounded-[4px] border border-rose-300/90 dark:border-rose-700/80 bg-white/95 dark:bg-slate-900/95 text-[6px] sm:text-[6.5px] font-bold tracking-wide text-rose-700 dark:text-rose-400 shadow-2xs leading-none">
+            {t('common.mortgaged')}
+          </span>
+          {tileCountdownRounds !== null && (
+            <span
+              className={`px-1.5 py-[1.5px] rounded-[4px] border font-mono text-[6px] sm:text-[7px] font-bold tabular-nums leading-none shadow-2xs ${
+                tileCountdownRounds <= 1
+                  ? 'border-rose-400 bg-rose-600 text-white'
+                  : tileCountdownRounds === 2
+                    ? 'border-amber-400 bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200'
+                    : 'border-slate-300 dark:border-slate-600 bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              {formatTileRoundsShort(tileCountdownRounds)}
+            </span>
+          )}
+        </span>
+      )}
+
+      {/* Corner Content */}
+      {isCorner ? (
+        <BoardCornerArtwork space={space} iconOverride={override?.icon} />
+      ) : (
+        <div
+          className={`flex-1 flex flex-col items-center justify-between text-center px-1 py-1.5 min-w-0 ${
+            isMortgaged ? 'opacity-55' : ''
+          } ${
+            hasColorBand && pos.side === 'left'
+              ? isCityProperty
+                ? 'pr-[22%]'
+                : 'pr-[14%]'
+              : hasColorBand && pos.side === 'right'
+                ? isCityProperty
+                  ? 'pl-[22%]'
+                  : 'pl-[14%]'
+                : ''
+          }`}
+        >
+          <span className="text-[7px] sm:text-[8.5px] font-semibold leading-[1.1] tracking-[-0.01em] text-slate-900 dark:text-slate-100 line-clamp-2 break-words w-full">
+            {spaceName}
+          </span>
+
+          <BoardSpaceIllustration
+            space={space}
+            size={pos.side === 'left' || pos.side === 'right' ? 16 : 19}
+            iconOverride={override?.icon}
+            darkAdaptive
+            className="shrink-0"
+          />
+
+          {deed ? (
+            <div className="flex flex-col items-center gap-[1px] max-w-full">
+              {!isMortgaged && loanRoundsLeft !== null && (
+                <span
+                  className={`inline-flex items-center gap-[2px] px-1 py-[1px] rounded-[3px] border font-mono text-[5.5px] sm:text-[6.5px] font-bold tabular-nums leading-none ${
+                    loanRoundsLeft <= 1
+                      ? 'border-rose-300 dark:border-rose-800 bg-rose-100 dark:bg-rose-950/90 text-rose-700 dark:text-rose-300'
+                      : loanRoundsLeft === 2
+                        ? 'border-amber-300 dark:border-amber-800 bg-amber-100 dark:bg-amber-950/90 text-amber-800 dark:text-amber-300'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Lock size={6} strokeWidth={2.2} className="shrink-0" />
+                  {formatTileRoundsShort(loanRoundsLeft)}
+                </span>
+              )}
+              <div className="flex items-center justify-center gap-1 max-w-full">
+                {isOwned && ownerColor && (
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: ownerColor }}
+                    className="w-[5px] h-[5px] rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/25"
+                  />
+                )}
+                {isPledged && loanRoundsLeft === null && (
+                  <Lock
+                    size={7}
+                    strokeWidth={2}
+                    className="text-amber-600 dark:text-amber-400 shrink-0"
+                    aria-label={t('board.loanCollateral')}
+                  />
+                )}
+                <span className="font-mono text-[6.5px] sm:text-[7.5px] font-medium tabular-nums text-slate-600 dark:text-slate-400 truncate">
+                  {deed.purchasePrice > 0
+                    ? formatMoney(deed.purchasePrice, currency)
+                    : t('board.tileDeedFallback')}
+                </span>
+              </div>
+            </div>
+          ) : space.type === 'tax' ? (
+            <span className="font-mono text-[6.5px] sm:text-[7.5px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+              {formatMoney(getSpaceTaxAmount(space, override), currency)}
+            </span>
+          ) : (
+            <span className="font-mono text-[6px] tabular-nums text-slate-400 dark:text-slate-500">
+              #{space.index}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Player Tokens: separate In Jail inner square vs Just Visiting on corner_jail */}
+      {space.type === 'corner_jail' ? (
+        <>
+          {jailedPlayers.length > 0 && (
+            <div className="absolute top-0 right-0 w-[68%] h-[68%] z-20 flex flex-wrap items-center justify-center gap-0.5 pointer-events-none pt-5 px-0.5">
+              {jailedPlayers.map((p) => {
+                const isTurnOwner = currentTurnPlayerId === p.id;
+                const tokenSize = jailedPlayers.length > 2 ? 17 : 21;
+                return (
+                  <div
+                    key={p.id}
+                    title={`${p.name}${isTurnOwner ? t('board.activeTurnParen') : ''} · ${t('common.inJail')}`}
+                    className="rounded-full transition-transform duration-150"
+                  >
+                    <BoardTokenIcon
+                      variant="board"
+                      tokenId={p.tokenId}
+                      color={p.color}
+                      photoUrl={p.photoUrl}
+                      name={p.name}
+                      size={tokenSize}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {visitingPlayers.length > 0 && (
+            <div className="absolute inset-x-0.5 bottom-1 z-20 flex flex-wrap items-center justify-center gap-0.5 pointer-events-none">
+              {visitingPlayers.map((p) => {
+                const isTurnOwner = currentTurnPlayerId === p.id;
+                const tokenSize = visitingPlayers.length > 2 ? 18 : 22;
+                return (
+                  <div
+                    key={p.id}
+                    title={`${p.name}${isTurnOwner ? t('board.activeTurnParen') : ''}`}
+                    className="rounded-full transition-transform duration-150"
+                  >
+                    <BoardTokenIcon
+                      variant="board"
+                      tokenId={p.tokenId}
+                      color={p.color}
+                      photoUrl={p.photoUrl}
+                      name={p.name}
+                      size={tokenSize}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      ) : (
+        playersHere.length > 0 && (
+          <div
+            className={`absolute inset-x-0.5 z-20 flex flex-wrap items-center justify-center gap-0.5 pointer-events-none ${
+              pos.side === 'bottom' ? 'bottom-1.5' : 'bottom-1'
+            }`}
+          >
+            {playersHere.map((p) => {
+              const isTurnOwner = currentTurnPlayerId === p.id;
+              const tokenSize = isCorner
+                ? playersHere.length > 2
+                  ? 20
+                  : 25
+                : playersHere.length > 2
+                  ? 17
+                  : 21;
+              return (
+                <div
+                  key={p.id}
+                  title={`${p.name}${isTurnOwner ? t('board.activeTurnParen') : ''}`}
+                  className="rounded-full transition-transform duration-150"
+                >
+                  <BoardTokenIcon
+                    variant="board"
+                    tokenId={p.tokenId}
+                    color={p.color}
+                    photoUrl={p.photoUrl}
+                    name={p.name}
+                    size={tokenSize}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )
+      )}
+    </button>
+  );
+});
 
 export function MonopolyBoardView() {
-  const { t } = useTranslation();
+  const { t, lang: language } = useTranslation();
   const dispatch = useAppDispatch();
   const room = useAppSelector((s) => s.room);
   const board = useAppSelector((s) => s.board.gameState);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const boardCustomCards = useAppSelector((s) => s.board.customCards);
   const rolling = useAppSelector((s) => s.board.rolling);
   const drawingCard = useAppSelector((s) => s.board.drawingCard);
   const loans = useAppSelector((s) => s.loans.items);
+
+  const isSinhalaBoardTheme = useMemo(
+    () =>
+      hasSinhalaBoardTheme({
+        language,
+        settings: room.settings,
+        spaceOverrides,
+        customCards: boardCustomCards,
+      }),
+    [language, room.settings, spaceOverrides, boardCustomCards]
+  );
 
   const currency = room.settings?.currencySymbol || '$';
   const currentPlayer =
@@ -90,6 +479,11 @@ export function MonopolyBoardView() {
   const isBanker = Boolean(currentPlayer?.isBanker);
 
   const [selectedSpaceIndex, setSelectedSpaceIndex] = useState<number | null>(null);
+  const [deedModalMounted, setDeedModalMounted] = useState(false);
+  const [landingModalMounted, setLandingModalMounted] = useState(false);
+  const [resolveModalMounted, setResolveModalMounted] = useState(false);
+  const [drawnCardMounted, setDrawnCardMounted] = useState(false);
+  const [propActionModalMounted, setPropActionModalMounted] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
   const [playerPropAction, setPlayerPropAction] = useState<{
     spaceIndex: number;
@@ -117,6 +511,28 @@ export function MonopolyBoardView() {
   const [mobilePanelTab, setMobilePanelTab] = useState<'controls' | 'players' | 'activity'>('controls');
   const [activityPlayerFilter, setActivityPlayerFilter] = useState<string>('all');
 
+  useEffect(() => {
+    if (selectedSpaceIndex !== null) setDeedModalMounted(true);
+  }, [selectedSpaceIndex]);
+
+  useEffect(() => {
+    if (resolveFundsState?.open) setResolveModalMounted(true);
+  }, [resolveFundsState?.open]);
+
+  const isLandingModalVisible = Boolean(
+    board?.pendingLandingAction &&
+      currentPlayer &&
+      board.pendingLandingAction.playerId === currentPlayer.id &&
+      !landingActionMinimized
+  );
+  useEffect(() => {
+    if (isLandingModalVisible) setLandingModalMounted(true);
+  }, [isLandingModalVisible]);
+
+  useEffect(() => {
+    if (playerPropAction !== null) setPropActionModalMounted(true);
+  }, [playerPropAction]);
+
   // Responsive board fit + zoom state (zoom = 1 means fit-to-viewport width)
   const BASE_BOARD_SIZE = 760;
   const MIN_ZOOM = 0.7;
@@ -138,6 +554,7 @@ export function MonopolyBoardView() {
     scrollTop: number;
   }>({ active: false, moved: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
   const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
 
   // Step-by-step animated token positions keyed by playerId
@@ -145,6 +562,14 @@ export function MonopolyBoardView() {
   const handledRollIdRef = useRef<string | null>(board?.lastRoll?.rollId ?? null);
   const animTimerRef = useRef<number | null>(null);
   const jailAnimTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const el = boardMeasureRef.current;
@@ -164,20 +589,63 @@ export function MonopolyBoardView() {
   }, []);
 
   const fitScale = Math.min(1.08, Math.max(0.32, viewportWidth / BASE_BOARD_SIZE));
+  const fittedBoardPx = Math.round(BASE_BOARD_SIZE * fitScale);
   const effectiveScale = Number((fitScale * zoom).toFixed(4));
   const renderedBoardPx = Math.round(BASE_BOARD_SIZE * effectiveScale);
+  const zoomSpacerPx = Math.max(fittedBoardPx, renderedBoardPx);
+  const zoomOffsetPx =
+    renderedBoardPx < fittedBoardPx ? Math.round((fittedBoardPx - renderedBoardPx) / 2) : 0;
   const zoomPercent = Math.round(zoom * 100);
+  const zoomRef = useRef<number>(zoom);
+  zoomRef.current = zoom;
 
   const clampZoom = (val: number) =>
     Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(val.toFixed(2))));
 
-  const handleZoomIn = () => setZoom((z) => clampZoom(z + 0.25));
-  const handleZoomOut = () => setZoom((z) => clampZoom(z - 0.25));
+  const applyZoomCentered = useCallback(
+    (nextZoomRaw: number) => {
+      const nextZoom = clampZoom(nextZoomRaw);
+      const prevZoom = zoomRef.current;
+      if (nextZoom === prevZoom) return;
+      const vp = boardViewportRef.current;
+      if (!vp) {
+        setZoom(nextZoom);
+        return;
+      }
+      const prevRendered = Math.max(1, BASE_BOARD_SIZE * fitScale * prevZoom);
+      const nextRendered = BASE_BOARD_SIZE * fitScale * nextZoom;
+      const prevOffset =
+        prevRendered < fittedBoardPx ? (fittedBoardPx - prevRendered) / 2 : 0;
+      const centerRelX = (vp.scrollLeft + vp.clientWidth / 2 - prevOffset) / prevRendered;
+      const centerRelY = (vp.scrollTop + vp.clientHeight / 2 - prevOffset) / prevRendered;
+      setZoom(nextZoom);
+      if (nextZoom <= 1.01) {
+        vp.scrollTo({ top: 0, left: 0 });
+      } else {
+        requestAnimationFrame(() => {
+          vp.scrollTo({
+            left: Math.max(0, centerRelX * nextRendered - vp.clientWidth / 2),
+            top: Math.max(0, centerRelY * nextRendered - vp.clientHeight / 2),
+          });
+        });
+      }
+    },
+    [fitScale, fittedBoardPx]
+  );
+
+  const handleZoomIn = useCallback(
+    () => applyZoomCentered(zoomRef.current + 0.25),
+    [applyZoomCentered]
+  );
+  const handleZoomOut = useCallback(
+    () => applyZoomCentered(zoomRef.current - 0.25),
+    [applyZoomCentered]
+  );
   const isDefaultZoom = Math.abs(zoom - 1) < 0.01;
-  const handleZoomReset = () => {
+  const handleZoomReset = useCallback(() => {
     setZoom(1);
     boardViewportRef.current?.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-  };
+  }, []);
 
   const getTouchDistance = (touches: React.TouchList) => {
     const dx = touches[0].clientX - touches[1].clientX;
@@ -230,8 +698,10 @@ export function MonopolyBoardView() {
       return;
     }
     const rect = vp.getBoundingClientRect();
-    const relX = (clientX - rect.left + vp.scrollLeft) / Math.max(1, renderedBoardPx);
-    const relY = (clientY - rect.top + vp.scrollTop) / Math.max(1, renderedBoardPx);
+    const relX =
+      (clientX - rect.left + vp.scrollLeft - zoomOffsetPx) / Math.max(1, renderedBoardPx);
+    const relY =
+      (clientY - rect.top + vp.scrollTop - zoomOffsetPx) / Math.max(1, renderedBoardPx);
     const targetZoom = 1.9;
     const nextRendered = BASE_BOARD_SIZE * fitScale * targetZoom;
     setZoom(targetZoom);
@@ -278,7 +748,11 @@ export function MonopolyBoardView() {
   const handlePointerUp = () => {
     if (dragStateRef.current.moved) {
       suppressClickRef.current = true;
-      window.setTimeout(() => {
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+      }
+      suppressClickTimerRef.current = window.setTimeout(() => {
+        suppressClickTimerRef.current = null;
         suppressClickRef.current = false;
       }, 60);
     }
@@ -326,20 +800,22 @@ export function MonopolyBoardView() {
   useEffect(() => {
     setVisualPositions((prev) => {
       const next: Record<string, number> = {};
+      let changed = Object.keys(prev).length !== room.players.length;
       for (const p of room.players) {
         const stored = typeof p.boardPosition === 'number' ? p.boardPosition : 0;
         // Preserve in-progress animation for the active roll player only if timer active
-        if (
+        const val =
           animTimerRef.current !== null &&
           board?.lastRoll?.rolledById === p.id &&
           prev[p.id] !== undefined
-        ) {
-          next[p.id] = prev[p.id];
-        } else {
-          next[p.id] = stored;
+            ? prev[p.id]
+            : stored;
+        next[p.id] = val;
+        if (prev[p.id] !== val) {
+          changed = true;
         }
       }
-      return next;
+      return changed ? next : prev;
     });
   }, [room.players, board?.lastRoll?.rolledById]);
 
@@ -477,6 +953,7 @@ export function MonopolyBoardView() {
       : null;
 
   useEffect(() => {
+    if (activePendingCard) setDrawnCardMounted(true);
     setCardModalMinimized(false);
   }, [activePendingCard?.drawId]);
 
@@ -546,11 +1023,18 @@ export function MonopolyBoardView() {
     ? Math.max(0, Math.ceil(roomService.getAuctionRemainingMs(activeAuction, auctionClockMs) / 1000))
     : 0;
 
+  const resolvedDeedsBySpace = useMemo(
+    () =>
+      MONOPOLY_GLOBAL_SPACES.map((space) =>
+        resolveSpaceDeed(space, spaceOverrides[space.index])
+      ),
+    [spaceOverrides]
+  );
+
   const selectedSpace =
     selectedSpaceIndex !== null ? MONOPOLY_GLOBAL_SPACES[selectedSpaceIndex] : null;
-  const selectedDeed = selectedSpace
-    ? resolveSpaceDeed(selectedSpace, spaceOverrides[selectedSpace.index])
-    : null;
+  const selectedDeed =
+    selectedSpace !== null ? resolvedDeedsBySpace[selectedSpace.index] : null;
   const bankSupply = useMemo(
     () => getBankBuildingSupply(spaceOverrides),
     [spaceOverrides]
@@ -663,9 +1147,9 @@ export function MonopolyBoardView() {
     }
   };
 
-  const handleRollDice = () => {
+  const handleRollDice = useCallback(() => {
     void roomService.rollBoardDice().catch(() => {});
-  };
+  }, []);
 
   const handleUseJailFreeCard = async () => {
     if (jailBusy) return;
@@ -767,31 +1251,160 @@ export function MonopolyBoardView() {
     }
   };
 
-  const handleDrawCard = async (deck: CardDeckType, spaceIndex?: number) => {
-    if (!isMyTurn || turnPhase !== 'awaiting_card') {
-      dispatch(
-        setActionBannerError(t('board.autoCardDrawErr'))
-      );
-      return;
+  const chanceDeckLabel =
+    room.settings?.chanceDeckName?.trim() || t('board.chanceTile');
+  const chestDeckLabel =
+    room.settings?.communityChestDeckName?.trim() || t('board.chestTile');
+
+  const spaceNamesByIndex = useMemo(
+    () =>
+      MONOPOLY_GLOBAL_SPACES.map((space) => {
+        const overrideName = spaceOverrides[space.index]?.name?.trim();
+        if (overrideName) return overrideName;
+        if (space.type === 'chance' && room.settings?.chanceDeckName?.trim()) {
+          return room.settings.chanceDeckName.trim();
+        }
+        if (space.type === 'community_chest' && room.settings?.communityChestDeckName?.trim()) {
+          return room.settings.communityChestDeckName.trim();
+        }
+        return space.name;
+      }),
+    [spaceOverrides, room.settings?.chanceDeckName, room.settings?.communityChestDeckName]
+  );
+
+  const getSpaceName = useCallback(
+    (space: BoardSpaceConfig) => spaceNamesByIndex[space.index] ?? space.name,
+    [spaceNamesByIndex]
+  );
+
+  const activityThemeReplacements = useMemo(() => {
+    const pairs: Array<[string, string, RegExp]> = [];
+    const seen = new Set<string>();
+
+    const addPair = (defName: string, activeName: string) => {
+      if (!defName || !activeName || defName === activeName || seen.has(defName)) return;
+      seen.add(defName);
+      const pattern =
+        defName === 'GO'
+          ? new RegExp(`(?<=\\b(?:on|to|at)\\s)${escapeRegExp(defName)}(?=$|[^A-Za-z0-9])`, 'g')
+          : new RegExp(`(^|[^A-Za-z0-9])(${escapeRegExp(defName)})(?=$|[^A-Za-z0-9])`, 'g');
+      pairs.push([defName, activeName, pattern]);
+    };
+
+    for (const space of MONOPOLY_GLOBAL_SPACES) {
+      const activeName = getSpaceName(space);
+      addPair(space.name, activeName);
     }
-    if (awaitingCardDeck && awaitingCardDeck !== deck) {
-      dispatch(
-        setActionBannerError(
-          t('board.drawFromDeckErr', {
-            deck:
-              awaitingCardDeck === 'chance'
-                ? t('board.chanceTile')
-                : t('board.chestTile'),
-          })
-        )
-      );
-      return;
+    if (room.settings?.chanceDeckName?.trim()) {
+      addPair('Chance', room.settings.chanceDeckName.trim());
     }
-    playCardDraw();
-    const targetSpace =
-      spaceIndex ?? board?.lastRoll?.landedSpaceIndex ?? (deck === 'chance' ? 7 : 2);
-    await roomService.drawBoardCard(deck, targetSpace);
-  };
+    if (room.settings?.communityChestDeckName?.trim()) {
+      addPair('Community Chest', room.settings.communityChestDeckName.trim());
+    }
+
+    pairs.sort((a, b) => b[0].length - a[0].length);
+    return pairs;
+  }, [getSpaceName, room.settings?.chanceDeckName, room.settings?.communityChestDeckName]);
+
+  const resolveActivitySummary = useCallback(
+    (item: BoardActivityEntry): string => {
+      let text = item.summary || '';
+      if (!text) return text;
+
+      for (const [defName, activeName, pattern] of activityThemeReplacements) {
+        if (!text.includes(defName)) continue;
+        if (defName === 'GO') {
+          text = text.replace(pattern, activeName);
+        } else {
+          text = text.replace(pattern, (_m, prefix: string) => `${prefix}${activeName}`);
+        }
+      }
+
+      if (typeof item.spaceIndex === 'number') {
+        const sp = MONOPOLY_GLOBAL_SPACES[item.spaceIndex];
+        if (sp) {
+          const activeName = getSpaceName(sp);
+          if (activeName !== sp.name && text.includes(sp.name)) {
+            text = text.split(sp.name).join(activeName);
+          }
+        }
+      }
+      if (typeof item.targetSpaceIndex === 'number') {
+        const sp = MONOPOLY_GLOBAL_SPACES[item.targetSpaceIndex];
+        if (sp) {
+          const activeName = getSpaceName(sp);
+          if (activeName !== sp.name && text.includes(sp.name)) {
+            text = text.split(sp.name).join(activeName);
+          }
+        }
+      }
+      if (item.deck === 'chance' && chanceDeckLabel !== 'Chance' && text.includes('Chance')) {
+        text = text.split('Chance').join(chanceDeckLabel);
+      }
+      if (
+        item.deck === 'community_chest' &&
+        chestDeckLabel !== 'Community Chest' &&
+        text.includes('Community Chest')
+      ) {
+        text = text.split('Community Chest').join(chestDeckLabel);
+      }
+
+      return text;
+    },
+    [activityThemeReplacements, chanceDeckLabel, chestDeckLabel, getSpaceName]
+  );
+
+  const resolvedActivityItems = useMemo(
+    () =>
+      filteredActivityLog.map((item) => ({
+        id: item.id,
+        summary: resolveActivitySummary(item),
+        timeLabel: formatTimeShort(item.createdAt),
+      })),
+    [filteredActivityLog, resolveActivitySummary]
+  );
+
+  const handleDrawCard = useCallback(
+    async (deck: CardDeckType, spaceIndex?: number) => {
+      if (!isMyTurn || turnPhase !== 'awaiting_card') {
+        dispatch(setActionBannerError(t('board.autoCardDrawErr')));
+        return;
+      }
+      if (awaitingCardDeck && awaitingCardDeck !== deck) {
+        dispatch(
+          setActionBannerError(
+            t('board.drawFromDeckErr', {
+              deck: awaitingCardDeck === 'chance' ? chanceDeckLabel : chestDeckLabel,
+            })
+          )
+        );
+        return;
+      }
+      playCardDraw();
+      const targetSpace =
+        spaceIndex ?? board?.lastRoll?.landedSpaceIndex ?? (deck === 'chance' ? 7 : 2);
+      await roomService.drawBoardCard(deck, targetSpace);
+    },
+    [
+      awaitingCardDeck,
+      board?.lastRoll?.landedSpaceIndex,
+      chanceDeckLabel,
+      chestDeckLabel,
+      dispatch,
+      isMyTurn,
+      t,
+      turnPhase,
+    ]
+  );
+
+  const handleDrawChestDeck = useCallback(
+    () => void handleDrawCard('community_chest'),
+    [handleDrawCard]
+  );
+  const handleDrawChanceDeck = useCallback(
+    () => void handleDrawCard('chance'),
+    [handleDrawCard]
+  );
 
   const handleDismissCard = async () => {
     setDismissingCard(true);
@@ -802,32 +1415,41 @@ export function MonopolyBoardView() {
     }
   };
 
-  const handleEndTurn = async (bankerOverride = false) => {
+  const handleEndTurn = useCallback(async (bankerOverride = false) => {
     setEndingTurn(true);
     try {
       await roomService.endBoardTurn(bankerOverride);
     } finally {
       setEndingTurn(false);
     }
-  };
+  }, []);
 
-  const handleSpaceClick = (space: BoardSpaceConfig) => {
-    if (suppressClickRef.current) return;
-    if (
-      isMyTurn &&
-      turnPhase === 'awaiting_card' &&
-      !activePendingCard &&
-      (space.type === 'chance' || space.type === 'community_chest') &&
-      board?.lastRoll?.landedSpaceIndex === space.index
-    ) {
-      void handleDrawCard(
-        space.type === 'chance' ? 'chance' : 'community_chest',
-        space.index
-      );
-      return;
-    }
-    setSelectedSpaceIndex(space.index);
-  };
+  const handleSpaceClick = useCallback(
+    (space: BoardSpaceConfig) => {
+      if (suppressClickRef.current) return;
+      if (
+        isMyTurn &&
+        turnPhase === 'awaiting_card' &&
+        !activePendingCard &&
+        (space.type === 'chance' || space.type === 'community_chest') &&
+        board?.lastRoll?.landedSpaceIndex === space.index
+      ) {
+        void handleDrawCard(
+          space.type === 'chance' ? 'chance' : 'community_chest',
+          space.index
+        );
+        return;
+      }
+      setSelectedSpaceIndex(space.index);
+    },
+    [
+      activePendingCard,
+      board?.lastRoll?.landedSpaceIndex,
+      handleDrawCard,
+      isMyTurn,
+      turnPhase,
+    ]
+  );
 
   const canDismissActiveCard = Boolean(
     activePendingCard &&
@@ -837,11 +1459,8 @@ export function MonopolyBoardView() {
   const lastDie1 = board?.lastRoll?.die1 ?? 1;
   const lastDie2 = board?.lastRoll?.die2 ?? 1;
 
-  const getSpaceName = (space: BoardSpaceConfig) =>
-    spaceOverrides[space.index]?.name?.trim() || space.name;
-
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${isSinhalaBoardTheme ? 'board-sinhala-font' : ''}`}>
       {/* Top Board Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -899,8 +1518,8 @@ export function MonopolyBoardView() {
       <div className="flex flex-col xl:flex-row gap-4 items-start">
         {/* Physical Monopoly Global Edition 11x11 Square Board */}
         <div className="w-full xl:flex-1 min-w-0 space-y-3">
-          {/* Modern Matte Architectural Board Frame (reserved bottom rail keeps zoom pill clear of tiles) */}
-          <div className="relative rounded-2xl p-1.5 sm:p-2.5 pb-[62px] sm:pb-[58px] bg-slate-200/75 dark:bg-slate-900 border border-slate-300/80 dark:border-slate-800 shadow-[0_18px_45px_-20px_rgba(15,23,42,0.18)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.72)]">
+          {/* Modern Matte Architectural Board Frame (reserved bottom rail keeps zoom bar clear of tiles) */}
+          <div className="relative rounded-2xl p-1.5 sm:p-2.5 pb-[54px] sm:pb-[52px] bg-slate-200/75 dark:bg-slate-900 border border-slate-300/80 dark:border-slate-800 shadow-[0_18px_45px_-20px_rgba(15,23,42,0.18)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.72)]">
             <div ref={boardMeasureRef} className="w-full h-0 overflow-hidden" aria-hidden="true" />
             <div
               ref={boardViewportRef}
@@ -916,7 +1535,7 @@ export function MonopolyBoardView() {
                 if (target?.closest('button')) return;
                 toggleZoomAtPoint(e.clientX, e.clientY);
               }}
-              style={zoom > 1.02 ? { maxHeight: '72vh' } : undefined}
+              style={{ height: fittedBoardPx }}
               className={`w-full overflow-auto rounded-xl scrollbar-thin-clean ${
                 zoom > 1.02
                   ? `touch-pan-x touch-pan-y ${isDraggingPan ? 'cursor-grabbing' : 'cursor-grab'}`
@@ -925,49 +1544,37 @@ export function MonopolyBoardView() {
             >
               <div
                 style={{
-                  width: renderedBoardPx,
-                  height: renderedBoardPx,
+                  width: zoomSpacerPx,
+                  height: zoomSpacerPx,
                 }}
-                className={`relative mx-auto overflow-hidden rounded-xl ${
-                  isPinching ? '' : 'transition-[width,height] duration-150 ease-out'
-                }`}
+                className="relative mx-auto rounded-xl"
               >
                 {/* Clean Flat 11x11 Board Grid with Crisp Hairline Separators */}
                 <div
-                  className={`absolute top-0 left-0 grid gap-[1px] bg-slate-200 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700/80 rounded-xl overflow-hidden ${
+                  className={`absolute top-0 left-0 grid gap-[1px] bg-slate-200 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700/80 rounded-xl overflow-hidden will-change-transform ${
                     isPinching ? '' : 'transition-transform duration-150 ease-out'
                   }`}
                   style={{
                     width: BASE_BOARD_SIZE,
                     height: BASE_BOARD_SIZE,
-                    transform: `scale(${effectiveScale})`,
+                    transform: `translate3d(${zoomOffsetPx}px, ${zoomOffsetPx}px, 0) scale(${effectiveScale})`,
                     transformOrigin: 'top left',
                     gridTemplateColumns: '1.46fr repeat(9, minmax(0, 1fr)) 1.46fr',
                     gridTemplateRows: '1.46fr repeat(9, minmax(0, 1fr)) 1.46fr',
                   }}
                 >
                   {MONOPOLY_GLOBAL_SPACES.map((space) => {
-                    const pos = getGridPositionForSpace(space.index);
+                    const pos = BOARD_GRID_POSITIONS[space.index];
                     const override = spaceOverrides[space.index];
-                    const deed = resolveSpaceDeed(space, override);
-                    const groupKey = deed?.colorGroup ?? space.colorGroup;
-                    const groupMeta = groupKey ? COLOR_GROUP_META[groupKey] : null;
-                    const isCityProperty = space.type === 'property';
-                    const hasColorBand = Boolean(
-                      groupMeta &&
-                        (isCityProperty || space.type === 'railroad' || space.type === 'utility')
-                    );
-                    const playersHere = tokensBySpace[space.index] || [];
+                    const deed = resolvedDeedsBySpace[space.index];
+                    const playersHere = tokensBySpace[space.index] || EMPTY_TILE_PLAYERS;
                     const isActiveSpot = activeTurnPosition === space.index;
                     const isMortgaged = deed?.ownershipStatus === 'mortgaged';
-                    const isOwned = Boolean(
-                      deed && deed.ownershipStatus !== 'unowned' && deed.ownerId
-                    );
                     const ownerColor = deed?.ownerId
                       ? playerColorById.get(deed.ownerId)
                       : undefined;
                     const isPledged = pledgedSpaces.has(space.index);
-                    const spaceName = getSpaceName(space);
+                    const spaceName = spaceNamesByIndex[space.index];
                     const mortgageRoundsLeft =
                       isMortgaged && mortgageDefaultRounds > 0
                         ? typeof deed?.mortgageRoundsRemaining === 'number'
@@ -975,265 +1582,33 @@ export function MonopolyBoardView() {
                           : mortgageDefaultRounds
                         : null;
                     const loanRoundsLeft = pledgedRoundsBySpace.get(space.index) ?? null;
-                    const countdownCandidates = [mortgageRoundsLeft, loanRoundsLeft].filter(
-                      (v): v is number => typeof v === 'number'
-                    );
-                    const tileCountdownRounds =
-                      countdownCandidates.length > 0 ? Math.min(...countdownCandidates) : null;
-                    const mortgageTooltipText =
-                      mortgageRoundsLeft !== null
-                        ? formatMortgageCountdown(mortgageDefaultRounds, deed?.mortgageRoundsRemaining)
-                        : null;
-                    const loanTooltipText =
-                      loanRoundsLeft !== null ? formatLoanDefaultCountdown(loanRoundsLeft) : null;
-
-                    const isCorner = pos.side === 'corner';
-                    const shouldPromptDraw =
+                    const shouldPromptDraw = Boolean(
                       isMyTurn &&
-                      turnPhase === 'awaiting_card' &&
-                      board?.lastRoll?.landedSpaceIndex === space.index &&
-                      (space.type === 'chance' || space.type === 'community_chest');
-
-                    const drawPromptRing = shouldPromptDraw
-                      ? space.type === 'chance'
-                        ? 'animate-pulse ring-2 ring-inset ring-amber-500 dark:ring-amber-400 z-20'
-                        : 'animate-pulse ring-2 ring-inset ring-sky-500 dark:ring-sky-400 z-20'
-                      : '';
+                        turnPhase === 'awaiting_card' &&
+                        board?.lastRoll?.landedSpaceIndex === space.index &&
+                        (space.type === 'chance' || space.type === 'community_chest')
+                    );
 
                     return (
-                      <button
+                      <BoardTileCell
                         key={space.id}
-                        type="button"
-                        onClick={() => handleSpaceClick(space)}
-                        style={{
-                          gridRowStart: pos.row,
-                          gridColumnStart: pos.col,
-                        }}
-                        title={`${space.index}. ${spaceName}${
-                          deed && deed.ownershipStatus !== 'unowned'
-                            ? t('board.tileTitleOwned', {
-                                name: deed.ownerName || t('common.player'),
-                                mortgaged: isMortgaged ? ` (${t('common.mortgaged')})` : '',
-                              })
-                            : ''
-                        }${mortgageTooltipText ? ` · ${mortgageTooltipText}` : ''}${
-                          isPledged
-                            ? ` · ${t('board.loanCollateral')}${loanTooltipText ? ` (${loanTooltipText})` : ''}`
-                            : ''
-                        }`}
-                        className={`relative z-[1] flex flex-col justify-between overflow-hidden text-left select-none transition-colors duration-150 focus:outline-none focus:z-20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
-                          isActiveSpot
-                            ? 'bg-emerald-50/90 dark:bg-emerald-950/50 ring-2 ring-inset ring-emerald-500 dark:ring-emerald-400 z-10'
-                            : isMortgaged
-                              ? 'bg-slate-100/95 dark:bg-slate-950/80 hover:bg-slate-100 dark:hover:bg-slate-900'
-                              : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/90'
-                        } ${drawPromptRing}`}
-                      >
-                        {/* Crisp outer-edge Owner Color Bar */}
-                        {!isCorner && isOwned && ownerColor && (
-                          <span
-                            aria-hidden="true"
-                            style={{ backgroundColor: ownerColor }}
-                            className={`pointer-events-none absolute z-10 ${
-                              pos.side === 'bottom'
-                                ? 'inset-x-0 bottom-0 h-[3px]'
-                                : pos.side === 'top'
-                                  ? 'inset-x-0 top-0 h-[3px]'
-                                  : pos.side === 'left'
-                                    ? 'inset-y-0 left-0 w-[3px]'
-                                    : 'inset-y-0 right-0 w-[3px]'
-                            }`}
-                          />
-                        )}
-
-                        {/* Clean Flat Color Header Strip oriented toward center */}
-                        {hasColorBand && groupMeta && (
-                          <div
-                            style={{
-                              backgroundColor: deed ? getDeedColorHex(deed) : groupMeta.hex,
-                            }}
-                            className={`z-[2] flex items-center justify-center gap-[2px] ${
-                              isMortgaged ? 'opacity-50' : ''
-                            } ${
-                              pos.side === 'bottom'
-                                ? `relative w-full ${isCityProperty ? 'h-[22%]' : 'h-[12%]'} border-b border-black/10 dark:border-white/10 shrink-0`
-                                : pos.side === 'top'
-                                  ? `relative w-full ${isCityProperty ? 'h-[22%]' : 'h-[12%]'} border-t border-black/10 dark:border-white/10 order-last shrink-0`
-                                  : pos.side === 'left'
-                                    ? `absolute inset-y-0 right-0 ${isCityProperty ? 'w-[20%]' : 'w-[12%]'} border-l border-black/10 dark:border-white/10 flex-col`
-                                    : `absolute inset-y-0 left-0 ${isCityProperty ? 'w-[20%]' : 'w-[12%]'} border-r border-black/10 dark:border-white/10 flex-col`
-                            }`}
-                          >
-                            {isCityProperty &&
-                              deed &&
-                              deed.ownershipStatus === 'owned' &&
-                              deed.hasHotel && (
-                                <MiniHotel
-                                  size={pos.side === 'left' || pos.side === 'right' ? 13 : 16}
-                                  title={t('playerDeeds.hotel')}
-                                />
-                              )}
-                            {isCityProperty &&
-                              deed &&
-                              deed.ownershipStatus === 'owned' &&
-                              !deed.hasHotel &&
-                              deed.houses > 0 &&
-                              Array.from({ length: deed.houses }).map((_, idx) => (
-                                <MiniHouse
-                                  key={idx}
-                                  size={pos.side === 'left' || pos.side === 'right' ? 10 : 12}
-                                  title={`${deed.houses} ${deed.houses === 1 ? t('playerDeeds.houseSingle') : t('playerDeeds.housePlural')}`}
-                                />
-                              ))}
-                          </div>
-                        )}
-
-                        {/* Clean Minimal Mortgaged Overlay & Countdown Badge */}
-                        {!isCorner && isMortgaged && (
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-[2px] bg-slate-100/45 dark:bg-slate-950/50"
-                          >
-                            <span className="px-1.5 py-[2px] rounded-[4px] border border-rose-300/90 dark:border-rose-700/80 bg-white/95 dark:bg-slate-900/95 text-[6px] sm:text-[6.5px] font-bold tracking-wide text-rose-700 dark:text-rose-400 shadow-2xs leading-none">
-                              {t('common.mortgaged')}
-                            </span>
-                            {tileCountdownRounds !== null && (
-                              <span
-                                className={`px-1.5 py-[1.5px] rounded-[4px] border font-mono text-[6px] sm:text-[7px] font-bold tabular-nums leading-none shadow-2xs ${
-                                  tileCountdownRounds <= 1
-                                    ? 'border-rose-400 bg-rose-600 text-white'
-                                    : tileCountdownRounds === 2
-                                      ? 'border-amber-400 bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200'
-                                      : 'border-slate-300 dark:border-slate-600 bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200'
-                                }`}
-                              >
-                                {formatTileRoundsShort(tileCountdownRounds)}
-                              </span>
-                            )}
-                          </span>
-                        )}
-
-                        {/* Corner Content */}
-                        {isCorner ? (
-                          <BoardCornerArtwork space={space} iconOverride={override?.icon} />
-                        ) : (
-                          /* Standard Perimeter Tile Content: Color strip -> Name -> Icon -> Price/Owner */
-                          <div
-                            className={`flex-1 flex flex-col items-center justify-between text-center px-1 py-1.5 min-w-0 ${
-                              isMortgaged ? 'opacity-55' : ''
-                            } ${
-                              hasColorBand && pos.side === 'left'
-                                ? isCityProperty
-                                  ? 'pr-[22%]'
-                                  : 'pr-[14%]'
-                                : hasColorBand && pos.side === 'right'
-                                  ? isCityProperty
-                                    ? 'pl-[22%]'
-                                    : 'pl-[14%]'
-                                  : ''
-                            }`}
-                          >
-                            <span className="text-[7px] sm:text-[8.5px] font-semibold leading-[1.1] tracking-[-0.01em] text-slate-900 dark:text-slate-100 line-clamp-2 break-words w-full">
-                              {spaceName}
-                            </span>
-
-                            <BoardSpaceIllustration
-                              space={space}
-                              size={pos.side === 'left' || pos.side === 'right' ? 16 : 19}
-                              iconOverride={override?.icon}
-                              darkAdaptive
-                              className="shrink-0"
-                            />
-
-                            {deed ? (
-                              <div className="flex flex-col items-center gap-[1px] max-w-full">
-                                {!isMortgaged && loanRoundsLeft !== null && (
-                                  <span
-                                    className={`inline-flex items-center gap-[2px] px-1 py-[1px] rounded-[3px] border font-mono text-[5.5px] sm:text-[6.5px] font-bold tabular-nums leading-none ${
-                                      loanRoundsLeft <= 1
-                                        ? 'border-rose-300 dark:border-rose-800 bg-rose-100 dark:bg-rose-950/90 text-rose-700 dark:text-rose-300'
-                                        : loanRoundsLeft === 2
-                                          ? 'border-amber-300 dark:border-amber-800 bg-amber-100 dark:bg-amber-950/90 text-amber-800 dark:text-amber-300'
-                                          : 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-                                    }`}
-                                  >
-                                    <Lock size={6} strokeWidth={2.2} className="shrink-0" />
-                                    {formatTileRoundsShort(loanRoundsLeft)}
-                                  </span>
-                                )}
-                                <div className="flex items-center justify-center gap-1 max-w-full">
-                                  {isOwned && ownerColor && (
-                                    <span
-                                      aria-hidden="true"
-                                      style={{ backgroundColor: ownerColor }}
-                                      className="w-[5px] h-[5px] rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/25"
-                                    />
-                                  )}
-                                  {isPledged && loanRoundsLeft === null && (
-                                    <Lock
-                                      size={7}
-                                      strokeWidth={2}
-                                      className="text-amber-600 dark:text-amber-400 shrink-0"
-                                      aria-label={t('board.loanCollateral')}
-                                    />
-                                  )}
-                                  <span className="font-mono text-[6.5px] sm:text-[7.5px] font-medium tabular-nums text-slate-600 dark:text-slate-400 truncate">
-                                    {deed.purchasePrice > 0
-                                      ? formatMoney(deed.purchasePrice, currency)
-                                      : t('board.tileDeedFallback')}
-                                  </span>
-                                </div>
-                              </div>
-                            ) : space.type === 'tax' ? (
-                              <span className="font-mono text-[6.5px] sm:text-[7.5px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                                {formatMoney(getSpaceTaxAmount(space, override), currency)}
-                              </span>
-                            ) : (
-                              <span className="font-mono text-[6px] tabular-nums text-slate-400 dark:text-slate-500">
-                                #{space.index}
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Crisp Elevated Player Token Cluster */}
-                        {playersHere.length > 0 && (
-                          <div
-                            className={`absolute inset-x-0.5 z-20 flex flex-wrap items-center justify-center gap-0.5 pointer-events-none ${
-                              pos.side === 'bottom' ? 'bottom-1.5' : 'bottom-1'
-                            }`}
-                          >
-                            {playersHere.map((p) => {
-                              const isTurnOwner = board?.currentTurnPlayerId === p.id;
-                              const tokenSize = isCorner
-                                ? playersHere.length > 2
-                                  ? 20
-                                  : 25
-                                : playersHere.length > 2
-                                  ? 17
-                                  : 21;
-                              return (
-                                <motion.div
-                                  key={p.id}
-                                  layout
-                                  transition={{ type: 'spring', stiffness: 460, damping: 28 }}
-                                  title={`${p.name}${isTurnOwner ? t('board.activeTurnParen') : ''}`}
-                                  className="rounded-full"
-                                >
-                                  <BoardTokenIcon
-                                    variant="board"
-                                    tokenId={p.tokenId}
-                                    color={p.color}
-                                    photoUrl={p.photoUrl}
-                                    name={p.name}
-                                    size={tokenSize}
-                                  />
-                                </motion.div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </button>
+                        space={space}
+                        pos={pos}
+                        override={override}
+                        deed={deed}
+                        spaceName={spaceName}
+                        playersHere={playersHere}
+                        isActiveSpot={isActiveSpot}
+                        shouldPromptDraw={shouldPromptDraw}
+                        ownerColor={ownerColor}
+                        isPledged={isPledged}
+                        mortgageRoundsLeft={mortgageRoundsLeft}
+                        loanRoundsLeft={loanRoundsLeft}
+                        mortgageDefaultRounds={mortgageDefaultRounds}
+                        currency={currency}
+                        currentTurnPlayerId={board?.currentTurnPlayerId}
+                        onSelect={handleSpaceClick}
+                      />
                     );
                   })}
 
@@ -1314,6 +1689,15 @@ export function MonopolyBoardView() {
                           rolling={rolling}
                           canRoll={canRoll}
                           onRoll={handleRollDice}
+                          isDoublesBonus={hasDoublesBonus}
+                          rollingLabel={t('board.rolling')}
+                          rollLabel={
+                            currentPlayer?.inJail
+                              ? t('board.rollForDoubles')
+                              : hasDoublesBonus
+                                ? t('board.rollAgain')
+                                : t('board.rollDice')
+                          }
                           rollTrigger={board?.lastRoll?.rollId}
                           rolledByName={board?.lastRoll?.rolledByName}
                           helperText={
@@ -1348,8 +1732,8 @@ export function MonopolyBoardView() {
                                             ? t('board.helperDrawCard', {
                                                 deck:
                                                   awaitingCardDeck === 'chance'
-                                                    ? t('board.chanceTile')
-                                                    : t('board.chestTile'),
+                                                    ? chanceDeckLabel
+                                                    : chestDeckLabel,
                                               })
                                             : turnPhase === 'ready_to_end'
                                               ? t('board.helperMoveComplete')
@@ -1361,6 +1745,7 @@ export function MonopolyBoardView() {
                           }
                         />
 
+                        <div className="hidden md:flex flex-col items-center gap-2 w-full">
                         {currentPlayer?.inJail && (
                           <div className="w-full max-w-[230px] flex flex-col gap-1.5">
                             {myJailFreeCards > 0 && (
@@ -1431,10 +1816,9 @@ export function MonopolyBoardView() {
                               : t('board.drawDeckBtn', {
                                   deck:
                                     awaitingCardDeck === 'chance'
-                                      ? t('board.chanceTile')
-                                      : t('board.chestTile'),
-                                })}
-                          </button>
+                                      ? chanceDeckLabel
+                                      : chestDeckLabel,
+                                })}</button>
                         )}
 
                         {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
@@ -1469,6 +1853,7 @@ export function MonopolyBoardView() {
                             {endingTurn ? t('board.endingTurn') : t('board.endTurn')}
                           </button>
                         )}
+                        </div>
                       </div>
                     </div>
 
@@ -1479,13 +1864,15 @@ export function MonopolyBoardView() {
                           deck="community_chest"
                           highlighted={awaitingCardDeck === 'community_chest' && isMyTurn}
                           disabled={drawingCard}
-                          onDraw={() => void handleDrawCard('community_chest')}
+                          onDraw={handleDrawChestDeck}
+                          customLabel={chestDeckLabel}
                         />
                         <CardDeckStack
                           deck="chance"
                           highlighted={awaitingCardDeck === 'chance' && isMyTurn}
                           disabled={drawingCard}
-                          onDraw={() => void handleDrawCard('chance')}
+                          onDraw={handleDrawChanceDeck}
+                          customLabel={chanceDeckLabel}
                         />
                       </div>
                       <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 text-center leading-snug">
@@ -1499,8 +1886,8 @@ export function MonopolyBoardView() {
               </div>
             </div>
 
-            {/* Anchored Bottom Zoom Bar (fixed height, zero layout shift, never overlaps board tiles) */}
-            <div className="absolute bottom-2 inset-x-2 sm:bottom-2.5 sm:inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+            {/* Anchored Bottom Zoom Bar (flat, shadow-free, fixed height, zero layout shift) */}
+            <div className="absolute bottom-1.5 inset-x-2 sm:bottom-2 sm:inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
               <p className="hidden sm:block text-[11px] font-medium text-slate-600 dark:text-slate-400 truncate pl-1 transition-opacity duration-150">
                 {zoom > 1.02
                   ? t('board.zoomPanHint')
@@ -1510,7 +1897,7 @@ export function MonopolyBoardView() {
               <div
                 role="toolbar"
                 aria-label={t('board.zoomToolbarAria')}
-                className="ml-auto pointer-events-auto select-none inline-flex items-center gap-0.5 rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/88 dark:bg-slate-900/88 backdrop-blur-md p-1 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.22)] dark:shadow-[0_8px_24px_-6px_rgba(0,0,0,0.65)]"
+                className="ml-auto pointer-events-auto select-none inline-flex items-center gap-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-0.5"
               >
                 <button
                   type="button"
@@ -1518,9 +1905,9 @@ export function MonopolyBoardView() {
                   disabled={zoom <= MIN_ZOOM}
                   aria-label={t('board.zoomOut')}
                   title={zoom <= MIN_ZOOM ? t('board.zoomMinTitle') : t('board.zoomOut')}
-                  className="w-10 h-10 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150"
+                  className="min-w-[36px] min-h-[36px] w-9 h-9 inline-flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150 will-change-transform"
                 >
-                  <ZoomOut size={16} />
+                  <ZoomOut size={15} />
                 </button>
 
                 <button
@@ -1533,10 +1920,10 @@ export function MonopolyBoardView() {
                       : t('board.zoomResetAriaFrom', { pct: zoomPercent })
                   }
                   title={isDefaultZoom ? t('board.zoomFittedTitle') : t('board.zoomResetTitle')}
-                  className={`min-w-[54px] h-10 sm:h-9 px-2 inline-flex items-center justify-center rounded-full text-xs font-num tabular-nums font-bold transition-[background-color,color,opacity,transform] duration-150 active:scale-95 disabled:active:scale-100 ${
+                  className={`min-w-[50px] min-h-[36px] h-9 px-2 inline-flex items-center justify-center rounded-full text-[11px] font-num tabular-nums font-bold transition-[background-color,color,opacity,transform] duration-150 will-change-transform active:scale-95 disabled:active:scale-100 ${
                     isDefaultZoom
-                      ? 'text-slate-600 dark:text-slate-300 cursor-default'
-                      : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/90 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                      ? 'text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/80 cursor-default'
+                      : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 dark:hover:bg-emerald-900/70'
                   }`}
                 >
                   {zoomPercent}%
@@ -1548,14 +1935,14 @@ export function MonopolyBoardView() {
                   disabled={zoom >= MAX_ZOOM}
                   aria-label={t('board.zoomIn')}
                   title={zoom >= MAX_ZOOM ? t('board.zoomMaxTitle') : t('board.zoomIn')}
-                  className="w-10 h-10 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150"
+                  className="min-w-[36px] min-h-[36px] w-9 h-9 inline-flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150 will-change-transform"
                 >
-                  <ZoomIn size={16} />
+                  <ZoomIn size={15} />
                 </button>
 
                 <span
                   aria-hidden="true"
-                  className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0"
+                  className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0"
                 />
 
                 <button
@@ -1564,232 +1951,14 @@ export function MonopolyBoardView() {
                   disabled={isDefaultZoom}
                   aria-label={t('board.zoomResetAria100')}
                   title={isDefaultZoom ? t('board.zoomAlready100') : t('board.zoomResetAria100')}
-                  className="w-10 h-10 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 active:scale-95 disabled:text-slate-400 dark:disabled:text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150"
+                  className="min-w-[36px] min-h-[36px] w-9 h-9 inline-flex items-center justify-center rounded-full text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 active:scale-95 disabled:text-slate-400 dark:disabled:text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:active:scale-100 transition-[background-color,color,opacity,transform] duration-150 will-change-transform"
                 >
-                  <RotateCcw size={15} />
+                  <RotateCcw size={14} />
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Mobile Compact Turn Action Bar (< md) — zero overflow from 320px up to tablet */}
-          {(() => {
-            const mobileActions: Array<{
-              id: string;
-              isPrimary: boolean;
-              node: React.ReactNode;
-            }> = [];
-
-            if (canRoll) {
-              mobileActions.push({
-                id: 'roll',
-                isPrimary: true,
-                node: (
-                  <button
-                    type="button"
-                    disabled={rolling}
-                    onClick={handleRollDice}
-                    className={`w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl disabled:opacity-50 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors ${
-                      hasDoublesBonus
-                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    }`}
-                  >
-                    <Dices size={15} className="shrink-0" />
-                    <span className="truncate">
-                      {rolling
-                        ? t('board.rolling')
-                        : currentPlayer?.inJail
-                          ? t('board.rollForDoubles')
-                          : hasDoublesBonus
-                            ? t('board.rollAgain')
-                            : t('board.rollDice')}
-                    </span>
-                  </button>
-                ),
-              });
-            }
-
-            if (myPendingLanding && landingActionMinimized) {
-              mobileActions.push({
-                id: 'landing',
-                isPrimary: !canRoll,
-                node: (
-                  <button
-                    type="button"
-                    onClick={() => setLandingActionMinimized(false)}
-                    className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors"
-                  >
-                    <ReceiptText size={14} className="shrink-0" />
-                    <span className="truncate">
-                      {myPendingLanding.type === 'tax' ? t('board.payTax') : t('board.payRent')}
-                    </span>
-                  </button>
-                ),
-              });
-            }
-
-            if (isMyTurn && awaitingCardDeck && !activePendingCard) {
-              mobileActions.push({
-                id: 'draw-card',
-                isPrimary: !canRoll && !myPendingLanding,
-                node: (
-                  <button
-                    type="button"
-                    disabled={drawingCard}
-                    onClick={() => void handleDrawCard(awaitingCardDeck)}
-                    className={`w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl disabled:opacity-50 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors ${
-                      awaitingCardDeck === 'chance'
-                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                        : 'bg-sky-600 hover:bg-sky-700 text-white'
-                    }`}
-                  >
-                    <Sparkles size={14} className="shrink-0" />
-                    <span className="truncate">{drawingCard ? t('board.drawing') : t('board.drawCard')}</span>
-                  </button>
-                ),
-              });
-            }
-
-            if (activePendingCard && cardModalMinimized) {
-              mobileActions.push({
-                id: 'view-card',
-                isPrimary: false,
-                node: (
-                  <button
-                    type="button"
-                    onClick={() => setCardModalMinimized(false)}
-                    className={`w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors ${
-                      activePendingCard.deck === 'chance'
-                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                        : 'bg-sky-600 hover:bg-sky-700 text-white'
-                    }`}
-                  >
-                    <Sparkles size={14} className="shrink-0" />
-                    <span className="truncate">{t('board.viewCard')}</span>
-                  </button>
-                ),
-              });
-            }
-
-            if (isMyTurn && turnPhase === 'awaiting_purchase_decision') {
-              mobileActions.push({
-                id: 'decide',
-                isPrimary: !canRoll,
-                node: (
-                  <button
-                    type="button"
-                    onClick={() => dispatch(setDecisionModalMinimized(false))}
-                    className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors"
-                  >
-                    <Gavel size={14} className="shrink-0" />
-                    <span className="truncate">{t('board.decide')}</span>
-                  </button>
-                ),
-              });
-            }
-
-            if (activeAuction) {
-              mobileActions.push({
-                id: 'auction',
-                isPrimary: !canRoll,
-                node: (
-                  <button
-                    type="button"
-                    onClick={() => dispatch(setAuctionModalMinimized(false))}
-                    className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs leading-tight font-num tabular-nums inline-flex items-center justify-center gap-1.5 text-center transition-colors"
-                  >
-                    <Gavel size={14} className="shrink-0" />
-                    <span className="truncate">{t('board.auctionShortSec', { sec: auctionSecondsLeft })}</span>
-                  </button>
-                ),
-              });
-            }
-
-            if (canEndTurn) {
-              mobileActions.push({
-                id: 'end-turn',
-                isPrimary: mobileActions.length === 0,
-                node: (
-                  <button
-                    type="button"
-                    disabled={endingTurn}
-                    onClick={() => void handleEndTurn(false)}
-                    className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50 text-white dark:text-slate-950 font-display font-bold text-xs leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors"
-                  >
-                    <span className="truncate">{endingTurn ? t('board.ending') : t('board.endTurn')}</span>
-                  </button>
-                ),
-              });
-            }
-
-            const total = mobileActions.length;
-            const hasOddTailAfterPrimary = total >= 3 && (total - 1) % 2 === 1;
-
-            return (
-              <div className="md:hidden sticky bottom-2 z-30 w-full max-w-full box-border overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/90 rounded-2xl p-3 shadow-[0_10px_28px_-8px_rgba(15,23,42,0.28)] dark:shadow-[0_12px_30px_-8px_rgba(0,0,0,0.75)] flex flex-col gap-2.5 pb-safe">
-                {/* Status + Latest Dice row (wraps cleanly on 320px) */}
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 w-full min-w-0">
-                  <p
-                    className={`min-w-0 flex-1 text-xs font-semibold leading-snug truncate ${
-                      hasDoublesBonus
-                        ? 'text-amber-700 dark:text-amber-300'
-                        : 'text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    {activeAuction
-                      ? t('board.mobileAuctionStatus', { name: activeAuction.propertyName, sec: auctionSecondsLeft })
-                      : isMyTurn
-                        ? turnPhase === 'awaiting_purchase_decision'
-                          ? t('board.mobileDecideStatus', { name: landedPurchaseSpace ? getSpaceName(landedPurchaseSpace) : t('board.propSingle') })
-                          : turnPhase === 'awaiting_card'
-                            ? t('board.drawDeckBtn', {
-                                deck:
-                                  awaitingCardDeck === 'chance'
-                                    ? t('board.chanceTile')
-                                    : t('board.chestTile'),
-                              })
-                            : turnPhase === 'ready_to_end'
-                              ? t('board.mobileMoveComplete')
-                              : currentPlayer?.inJail
-                                ? t('board.mobileInJail')
-                                : hasDoublesBonus
-                                  ? consecutiveDoubles === 2
-                                    ? t('board.mobileDoubles2')
-                                    : t('board.doublesRollAgain')
-                                  : t('board.mobileYourTurnRoll')
-                        : t('board.mobileWaiting', { name: activeTurnPlayer?.name || t('common.player') })}
-                  </p>
-                  {board?.lastRoll && (
-                    <span className="shrink-0 max-w-full font-num tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100">
-                      {board.lastRoll.die1} + {board.lastRoll.die2} = {board.lastRoll.total}
-                      {board.lastRoll.isDoubles && !board.lastRoll.sentToJail ? ' · 2×' : ''}
-                    </span>
-                  )}
-                </div>
-
-                {/* Adaptive button grid: 1 full-width, 2 side-by-side, 3+ primary on top + balanced pairs */}
-                {total > 0 && (
-                  <div className="grid grid-cols-2 gap-2 w-full min-w-0 items-center">
-                    {mobileActions.map((action, idx) => {
-                      const spanFull =
-                        total === 1 ||
-                        (total >= 3 && idx === 0) ||
-                        (hasOddTailAfterPrimary && idx === total - 1);
-                      return (
-                        <div
-                          key={action.id}
-                          className={`min-w-0 w-full ${spanFull ? 'col-span-2' : 'col-span-1'}`}
-                        >
-                          {action.node}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
         </div>
 
         {/* Secondary Sidebar HUD (tabs on mobile < md, 2-col grid on tablet, vertical rail on xl+) */}
@@ -1825,7 +1994,7 @@ export function MonopolyBoardView() {
           <div
             className={`${
               mobilePanelTab === 'controls' ? 'block' : 'hidden md:block'
-            } w-full max-w-full box-border overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 space-y-3`}
+            } w-full max-w-full box-border overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 pb-5 lg:pb-4 space-y-3`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
@@ -1862,7 +2031,9 @@ export function MonopolyBoardView() {
                 <p className="text-slate-700 dark:text-slate-300">
                   {t('board.landedOnSummary', {
                     player: board.lastRoll.rolledByName,
-                    space: board.lastRoll.landedSpaceName,
+                    space: MONOPOLY_GLOBAL_SPACES[board.lastRoll.landedSpaceIndex]
+                      ? getSpaceName(MONOPOLY_GLOBAL_SPACES[board.lastRoll.landedSpaceIndex])
+                      : board.lastRoll.landedSpaceName,
                   })}
                   {board.lastRoll.passedGo ? t('board.passedGoDot') : ''}
                 </p>
@@ -1874,6 +2045,26 @@ export function MonopolyBoardView() {
             )}
 
             <div className="flex flex-col gap-2">
+              {isMyTurn && awaitingCardDeck && !activePendingCard && (
+                <button
+                  type="button"
+                  disabled={drawingCard}
+                  onClick={() => void handleDrawCard(awaitingCardDeck)}
+                  className={`w-full min-h-[44px] px-4 rounded-xl disabled:opacity-50 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
+                    awaitingCardDeck === 'chance'
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white'
+                  }`}
+                >
+                  <Sparkles size={15} />
+                  {drawingCard
+                    ? t('board.drawing')
+                    : t('board.drawDeckBtn', {
+                        deck: awaitingCardDeck === 'chance' ? chanceDeckLabel : chestDeckLabel,
+                      })}
+                </button>
+              )}
+
               {activePendingCard && (
                 <button
                   type="button"
@@ -1982,11 +2173,13 @@ export function MonopolyBoardView() {
                     {currentPlayer?.inJail && (
                       <button
                         type="button"
-                        disabled={jailBusy || Number(currentPlayer.balance ?? 0) < jailBailAmount}
+                        disabled={jailBusy}
                         onClick={() => void handlePayJailBail()}
                         className="w-full min-h-[40px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-950/60 disabled:opacity-50 text-amber-900 dark:text-amber-200 text-xs font-num font-bold transition-colors"
                       >
-                        {t('board.payBailAndLeave', { amount: formatMoney(jailBailAmount, currency) })}
+                        {Number(currentPlayer.balance ?? 0) < jailBailAmount
+                          ? t('board.raiseFundsBail', { amount: formatMoney(jailBailAmount, currency) })
+                          : t('board.payBailAndLeave', { amount: formatMoney(jailBailAmount, currency) })}
                       </button>
                     )}
 
@@ -2191,9 +2384,9 @@ export function MonopolyBoardView() {
               )}
             </div>
 
-            {filteredActivityLog.length > 0 ? (
+            {resolvedActivityItems.length > 0 ? (
               <ul className="space-y-2 max-h-60 overflow-y-auto pr-1 scrollbar-thin-clean">
-                {filteredActivityLog.map((item) => (
+                {resolvedActivityItems.map((item) => (
                   <li
                     key={item.id}
                     className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 px-3 py-2 text-xs"
@@ -2202,7 +2395,7 @@ export function MonopolyBoardView() {
                       {item.summary}
                     </p>
                     <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-                      {formatTimeShort(item.createdAt)}
+                      {item.timeLabel}
                     </p>
                   </li>
                 ))}
@@ -2219,51 +2412,74 @@ export function MonopolyBoardView() {
       </div>
 
       {/* Modals */}
-      <DeedCardModal
-        open={selectedSpace !== null}
-        onClose={() => setSelectedSpaceIndex(null)}
-        space={selectedSpace}
-        deed={selectedDeed}
-        override={selectedSpace ? spaceOverrides[selectedSpace.index] : undefined}
-        currencySymbol={currency}
-        players={room.players}
-        isBanker={isBanker}
-        allowEdit={false}
-      />
+      {deedModalMounted && (
+        <Suspense fallback={null}>
+          <LazyDeedCardModal
+            open={selectedSpace !== null}
+            onClose={() => setSelectedSpaceIndex(null)}
+            space={selectedSpace}
+            deed={selectedDeed}
+            override={selectedSpace ? spaceOverrides[selectedSpace.index] : undefined}
+            currencySymbol={currency}
+            players={room.players}
+            isBanker={isBanker}
+            allowEdit={false}
+            forceSinhalaFont={isSinhalaBoardTheme}
+          />
+        </Suspense>
+      )}
 
-      <DrawnCardModal
-        drawnCard={!cardModalMinimized ? activePendingCard : null}
-        canDismiss={canDismissActiveCard}
-        onDismiss={handleDismissCard}
-        onMinimize={() => setCardModalMinimized(true)}
-        dismissing={dismissingCard}
-        passGoAmount={room.settings?.passGoAmount ?? 2000}
-      />
-
-      <LandingActionModal
-        action={myPendingLanding}
-        open={Boolean(myPendingLanding && !landingActionMinimized)}
-        onMinimize={() => setLandingActionMinimized(true)}
-        onPay={handlePayLandingAction}
-        paying={payingLanding}
-      />
-
-      <ResolveFundsModal
-        open={Boolean(resolveFundsState?.open)}
-        onClose={() => setResolveFundsState(null)}
-        title={resolveFundsState?.title || t('board.insufficientFunds')}
-        subtitle={resolveFundsState?.subtitle}
-        recipientLabel={resolveFundsState?.recipientLabel || t('common.bank')}
-        amountOwed={resolveFundsState?.amountOwed ?? 0}
-        paying={payingLanding || jailBusy}
-        onPayNow={async () => {
-          if (resolveFundsState?.kind === 'bail') {
-            await handlePayJailBail();
-          } else {
-            await handlePayLandingAction();
+      {drawnCardMounted && (
+        <DrawnCardModal
+          drawnCard={!cardModalMinimized ? activePendingCard : null}
+          canDismiss={canDismissActiveCard}
+          onDismiss={handleDismissCard}
+          onMinimize={() => setCardModalMinimized(true)}
+          dismissing={dismissingCard}
+          passGoAmount={room.settings?.passGoAmount ?? 2000}
+          deckLabel={
+            activePendingCard?.deck === 'chance' ? chanceDeckLabel : chestDeckLabel
           }
-        }}
-      />
+          spaceOverrides={spaceOverrides}
+          forceSinhalaFont={isSinhalaBoardTheme}
+        />
+      )}
+
+      {(landingModalMounted || Boolean(myPendingLanding && !landingActionMinimized)) && (
+        <Suspense fallback={null}>
+          <LazyLandingActionModal
+            action={myPendingLanding}
+            open={Boolean(myPendingLanding && !landingActionMinimized)}
+            onMinimize={() => {
+              setLandingModalMounted(true);
+              setLandingActionMinimized(true);
+            }}
+            onPay={handlePayLandingAction}
+            paying={payingLanding}
+          />
+        </Suspense>
+      )}
+
+      {resolveModalMounted && (
+        <Suspense fallback={null}>
+          <LazyResolveFundsModal
+            open={Boolean(resolveFundsState?.open)}
+            onClose={() => setResolveFundsState(null)}
+            title={resolveFundsState?.title || t('board.insufficientFunds')}
+            subtitle={resolveFundsState?.subtitle}
+            recipientLabel={resolveFundsState?.recipientLabel || t('common.bank')}
+            amountOwed={resolveFundsState?.amountOwed ?? 0}
+            paying={payingLanding || jailBusy}
+            onPayNow={async () => {
+              if (resolveFundsState?.kind === 'bail') {
+                await handlePayJailBail();
+              } else {
+                await handlePayLandingAction();
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Player Properties Modal (from clicking a player in the Board Players list) */}
       <AnimatePresence>
@@ -2286,9 +2502,9 @@ export function MonopolyBoardView() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.97 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full sm:max-w-xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+              className="si-compact-modal relative z-10 w-full sm:max-w-xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
             >
-              <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="px-4 py-3 sm:px-5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2.5 shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
                   <BoardTokenIcon
                     color={inspectedPlayer.color}
@@ -2321,7 +2537,7 @@ export function MonopolyBoardView() {
                 </button>
               </div>
 
-              <div className="p-5 overflow-y-auto space-y-3">
+              <div className="p-3.5 sm:p-5 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:pb-5 overflow-y-auto space-y-2.5 sm:space-y-3">
                 {inspectedPlayerProperties.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                     {t('board.noPropsOwned', { name: inspectedPlayer.name })}
@@ -2527,7 +2743,7 @@ export function MonopolyBoardView() {
       </AnimatePresence>
 
       {/* Stacked Confirmation Popup for Player Properties Modal actions */}
-      {(() => {
+      {propActionModalMounted && (() => {
         const activeProp =
           inspectedPlayer && inspectedPlayer.id === currentPlayer?.id && playerPropAction
             ? inspectedPlayerProperties.find(

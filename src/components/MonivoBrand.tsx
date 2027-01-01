@@ -1,5 +1,5 @@
-export const MONIVO_LOGO_SRC = '/images/monivo-logo.jpg';
-export const MONIVO_OWL_SRC = '/images/monivo-owl-logo.png';
+export const MONIVO_LOGO_SRC = `${import.meta.env.BASE_URL}images/monivo-logo.jpg`;
+export const MONIVO_OWL_SRC = `${import.meta.env.BASE_URL}images/monivo-owl-logo.png`;
 export const MONIVO_BRAND_GREEN = '#009E60';
 
 interface BrandMarkProps {

@@ -1,5 +1,6 @@
 import { ArrowLeft, Package, Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
+import { memo } from 'react';
 import { useTranslation } from '../i18n';
 import type { BoardSpaceConfig, CardDeckType } from '../types/monopoly';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
@@ -11,7 +12,7 @@ interface MiniBuildingProps {
 }
 
 /** Crisp minimal flat house marker for property color headers */
-export function MiniHouse({ size = 12, title, className = '' }: MiniBuildingProps) {
+export const MiniHouse = memo(function MiniHouse({ size = 12, title, className = '' }: MiniBuildingProps) {
   return (
     <svg
       width={size}
@@ -33,10 +34,10 @@ export function MiniHouse({ size = 12, title, className = '' }: MiniBuildingProp
       <rect x="9.5" y="13.5" width="5" height="7" rx="1" fill="#10B981" />
     </svg>
   );
-}
+});
 
 /** Crisp minimal flat hotel marker for property color headers */
-export function MiniHotel({ size = 17, title, className = '' }: MiniBuildingProps) {
+export const MiniHotel = memo(function MiniHotel({ size = 17, title, className = '' }: MiniBuildingProps) {
   return (
     <svg
       width={size}
@@ -63,26 +64,28 @@ export function MiniHotel({ size = 17, title, className = '' }: MiniBuildingProp
       <rect x="11.5" y="14" width="5" height="7" rx="0.8" fill="#E11D48" />
     </svg>
   );
-}
+});
 
 interface CardDeckStackProps {
   deck: CardDeckType;
   highlighted: boolean;
   disabled: boolean;
   onDraw: () => void;
+  customLabel?: string;
 }
 
 /** Clean modern flat layered card deck for the center board arena */
-export function CardDeckStack({
+export const CardDeckStack = memo(function CardDeckStack({
   deck,
   highlighted,
   disabled,
   onDraw,
+  customLabel,
 }: CardDeckStackProps) {
   const { t } = useTranslation();
   const isChance = deck === 'chance';
   const tiltClass = isChance ? 'rotate-[2.5deg]' : '-rotate-[2.5deg]';
-  const label = isChance ? t('card.chanceTitle') : t('card.chestTitle');
+  const label = customLabel?.trim() || (isChance ? t('card.chanceTitle') : t('card.chestTitle'));
 
   return (
     <motion.button
@@ -170,10 +173,10 @@ export function CardDeckStack({
       </span>
     </motion.button>
   );
-}
+});
 
 /** Clean modern flat corner tiles for GO, Jail, Free Parking, and Go To Jail */
-export function BoardCornerArtwork({
+export const BoardCornerArtwork = memo(function BoardCornerArtwork({
   space,
   iconOverride,
 }: {
@@ -243,5 +246,5 @@ export function BoardCornerArtwork({
       </span>
     </div>
   );
-}
+});
 
