@@ -83,10 +83,38 @@
 
 .font-sinhala {
   font-family: var(--font-sinhala);
-  line-height: 1.72;
+  line-height: 1.65;
 }
 
-/* Global Sinhala typography polish when interface language is set to Sinhala */
+html:not([lang="si"]) .font-sinhala {
+  font-size: 0.875em;
+}
+
+/* Global Sinhala typography polish & optical size reduction (~0.865x) so Noto Sans Sinhala
+   matches English visually and never breaks buttons, badges, navbars, or modals.
+   Overriding Tailwind v4 --text-* tokens scales all text-* utilities WITHOUT shrinking spacing/heights/icons. */
+html[lang="si"],
+.board-sinhala-font {
+  --text-xs: 0.675rem;
+  --text-xs--line-height: 1.38;
+  --text-sm: 0.76rem;
+  --text-sm--line-height: 1.42;
+  --text-base: 0.865rem;
+  --text-base--line-height: 1.48;
+  --text-lg: 0.975rem;
+  --text-lg--line-height: 1.42;
+  --text-xl: 1.08rem;
+  --text-xl--line-height: 1.38;
+  --text-2xl: 1.29rem;
+  --text-2xl--line-height: 1.34;
+  --text-3xl: 1.6rem;
+  --text-3xl--line-height: 1.28;
+  --text-4xl: 1.92rem;
+  --text-4xl--line-height: 1.24;
+  --text-5xl: 2.55rem;
+  --text-5xl--line-height: 1.18;
+}
+
 html[lang="si"] {
   --font-display: "Noto Sans Sinhala", "Outfit", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Noto Sans Sinhala", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -103,7 +131,8 @@ html[lang="si"] [role="dialog"] {
 }
 
 html[lang="si"] body {
-  line-height: 1.62;
+  font-size: 0.865rem;
+  line-height: 1.56;
 }
 
 html[lang="si"] h1,
@@ -112,12 +141,12 @@ html[lang="si"] h3,
 html[lang="si"] h4,
 html[lang="si"] .font-display {
   font-family: var(--font-display);
-  line-height: 1.38;
+  line-height: 1.36;
 }
 
 html[lang="si"] button,
 html[lang="si"] [role="tab"] {
-  line-height: 1.4;
+  line-height: 1.34;
 }
 
 html[lang="si"] .font-mono {
@@ -150,72 +179,111 @@ html[lang="si"] .font-editorial-serif {
 }
 
 .board-sinhala-font {
-  line-height: 1.48;
+  line-height: 1.44;
 }
 
 .board-sinhala-font button,
 .board-sinhala-font [role="tab"] {
-  line-height: 1.32;
+  line-height: 1.3;
 }
 
-/* Slightly scale down Sinhala text in tight UI elements (Deed, Buy, Auction, badges, action bars) */
-html[lang="si"] .si-compact-deed .si-deed-title {
-  font-size: 1rem;
-  line-height: 1.25;
+/* Scale readable arbitrary pixel font utilities down uniformly in Sinhala (leave tiny <=9.5px tile labels alone) */
+html[lang="si"] .text-\[10px\],
+.board-sinhala-font .text-\[10px\] {
+  font-size: 9px;
+}
+
+html[lang="si"] .text-\[10\.5px\],
+.board-sinhala-font .text-\[10\.5px\] {
+  font-size: 9.5px;
+}
+
+html[lang="si"] .text-\[11px\],
+.board-sinhala-font .text-\[11px\] {
+  font-size: 9.75px;
+}
+
+html[lang="si"] .text-\[11\.5px\],
+.board-sinhala-font .text-\[11\.5px\] {
+  font-size: 10.25px;
+}
+
+html[lang="si"] .text-\[12\.5px\],
+.board-sinhala-font .text-\[12\.5px\] {
+  font-size: 11px;
+}
+
+html[lang="si"] .text-\[13px\],
+.board-sinhala-font .text-\[13px\] {
+  font-size: 11.5px;
+}
+
+html[lang="si"] .text-\[13\.5px\],
+.board-sinhala-font .text-\[13\.5px\] {
+  font-size: 12px;
+}
+
+html[lang="si"] .text-\[14px\],
+.board-sinhala-font .text-\[14px\] {
+  font-size: 12.25px;
+}
+
+html[lang="si"] .text-\[15px\],
+.board-sinhala-font .text-\[15px\] {
+  font-size: 13.25px;
+}
+
+html[lang="si"] .text-\[22px\],
+.board-sinhala-font .text-\[22px\] {
+  font-size: 19.25px;
 }
 
 @media (min-width: 640px) {
-  html[lang="si"] .si-compact-deed .si-deed-title {
-    font-size: 1.2rem;
+  html[lang="si"] .sm\:text-\[10px\],
+  .board-sinhala-font .sm\:text-\[10px\] {
+    font-size: 9px;
+  }
+
+  html[lang="si"] .sm\:text-\[11px\],
+  .board-sinhala-font .sm\:text-\[11px\] {
+    font-size: 9.75px;
+  }
+
+  html[lang="si"] .sm\:text-\[13px\],
+  .board-sinhala-font .sm\:text-\[13px\] {
+    font-size: 11.5px;
+  }
+
+  html[lang="si"] .sm\:text-\[13\.5px\],
+  .board-sinhala-font .sm\:text-\[13\.5px\] {
+    font-size: 12px;
+  }
+
+  html[lang="si"] .sm\:text-\[15px\],
+  .board-sinhala-font .sm\:text-\[15px\] {
+    font-size: 13.25px;
+  }
+
+  html[lang="si"] .sm\:text-\[22px\],
+  .board-sinhala-font .sm\:text-\[22px\] {
+    font-size: 19.25px;
   }
 }
 
-html[lang="si"] .si-compact-deed .si-deed-row {
-  font-size: 0.75rem;
-  line-height: 1.32;
-}
-
-html[lang="si"] .si-compact-deed .si-deed-sub,
-html[lang="si"] .si-compact-deed .si-deed-footer-row {
-  font-size: 0.6875rem;
-  line-height: 1.32;
-}
-
-html[lang="si"] .si-compact-deed .si-deed-btn,
-html[lang="si"] .si-compact-modal .si-modal-btn,
-.board-sinhala-font.si-compact-modal .si-modal-btn {
-  font-size: 0.7rem;
-  line-height: 1.22;
-}
-
-html[lang="si"] .si-compact-modal .si-modal-title,
-.board-sinhala-font.si-compact-modal .si-modal-title {
-  font-size: 0.95rem;
-  line-height: 1.28;
-}
-
+/* Keep compact Sinhala tracking & button padding tight without double-shrinking text */
 html[lang="si"] .si-compact-modal .si-modal-stat-label,
 html[lang="si"] .si-compact-modal .si-modal-badge,
 .board-sinhala-font.si-compact-modal .si-modal-stat-label,
 .board-sinhala-font.si-compact-modal .si-modal-badge {
-  font-size: 0.59rem;
-  line-height: 1.2;
   letter-spacing: 0.01em;
-}
-
-html[lang="si"] .si-compact-modal .si-modal-stat-val,
-.board-sinhala-font.si-compact-modal .si-modal-stat-val {
-  font-size: 0.8125rem;
-  line-height: 1.2;
 }
 
 html[lang="si"] .si-compact-actionbar button,
 .board-sinhala-font .si-compact-actionbar button {
-  font-size: 0.7rem;
-  line-height: 1.25;
   padding-left: 0.55rem;
   padding-right: 0.55rem;
 }
+
 
 .font-num {
   font-family: var(--font-display);
