@@ -29,7 +29,7 @@ export function MonivoLoadingScreen({
       {/* Top spacer to keep center stack optically balanced above the footer */}
       <div className="h-6 sm:h-8 shrink-0" aria-hidden="true" />
 
-      {/* Center Content: Owl Logo + House-Building Animation + Status */}
+      {/* Center Content: Owl Logo + 2D Rolling Dice Animation + Status */}
       <div className="flex-1 flex flex-col items-center justify-center px-6 py-4 text-center max-w-full">
         {/* Owl Brand Emblem */}
         <div className="relative flex items-center justify-center mb-3 sm:mb-4">
@@ -45,110 +45,63 @@ export function MonivoLoadingScreen({
           />
         </div>
 
-        {/* Step-by-Step Animated House Builder */}
+        {/* Crisp Playful 2D Rolling Dice Animation (pure CSS keyframes + inline SVG) */}
         <div className="mb-4 flex items-center justify-center" aria-hidden="true">
           <svg
-            viewBox="0 0 112 86"
-            className="w-24 h-[74px] sm:w-28 sm:h-[86px] overflow-visible"
+            viewBox="0 0 132 82"
+            className="w-28 h-[70px] sm:w-32 sm:h-[80px] overflow-visible"
             fill="none"
           >
-            {/* Subtle ground completion glow */}
+            {/* Pulsing contact shadows */}
             <ellipse
-              cx="56"
-              cy="75"
-              rx="34"
-              ry="3.5"
+              cx="40"
+              cy="69"
+              rx="18"
+              ry="3.6"
               fill="#009E60"
-              className="monivo-house-glow"
+              className="monivo-die-shadow-a"
+            />
+            <ellipse
+              cx="92"
+              cy="69"
+              rx="18"
+              ry="3.6"
+              className="fill-slate-900/20 dark:fill-black/55 monivo-die-shadow-b"
             />
 
-            {/* Step 2: Walls rising up from foundation */}
-            <g className="monivo-house-walls">
+            {/* Die 1 — Green-trimmed pip face showing 5 */}
+            <g className="monivo-die-a">
               <rect
-                x="28"
-                y="39"
-                width="56"
-                height="35"
-                rx="1.5"
-                className="fill-white dark:fill-slate-900 stroke-slate-700 dark:stroke-slate-200"
-                strokeWidth="2.5"
-                strokeLinejoin="round"
+                x="20"
+                y="24"
+                width="40"
+                height="40"
+                rx="9"
+                className="fill-white dark:fill-slate-900 stroke-[#009E60]"
+                strokeWidth="2.8"
               />
+              <circle cx="31" cy="35" r="3.4" className="fill-slate-900 dark:fill-slate-100" />
+              <circle cx="49" cy="35" r="3.4" className="fill-slate-900 dark:fill-slate-100" />
+              <circle cx="40" cy="44" r="3.4" fill="#009E60" />
+              <circle cx="31" cy="53" r="3.4" className="fill-slate-900 dark:fill-slate-100" />
+              <circle cx="49" cy="53" r="3.4" className="fill-slate-900 dark:fill-slate-100" />
             </g>
 
-            {/* Optional subtle chimney */}
-            <g className="monivo-house-chimney">
-              <path
-                d="M 68 27 V 17 H 76 V 32"
-                className="fill-slate-100 dark:fill-slate-800 stroke-slate-700 dark:stroke-slate-200"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </g>
-
-            {/* Step 3: Roof drops/draws cleanly into place */}
-            <g className="monivo-house-roof">
-              <polygon
-                points="23,40 56,15 89,40"
-                className="fill-[#009E60]/12 dark:fill-[#009E60]/24"
-              />
-              <path
-                d="M 18 41 L 56 14 L 94 41"
-                stroke="#009E60"
-                strokeWidth="3.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </g>
-
-            {/* Step 4: Door & Windows pop in */}
-            <g className="monivo-house-door">
+            {/* Die 2 — Clean slate-trimmed pip face showing 3 */}
+            <g className="monivo-die-b">
               <rect
-                x="49"
-                y="52"
-                width="14"
-                height="22"
-                rx="2"
-                className="fill-[#009E60] stroke-[#007A4A] dark:stroke-emerald-400"
-                strokeWidth="1.6"
+                x="72"
+                y="24"
+                width="40"
+                height="40"
+                rx="9"
+                className="fill-white dark:fill-slate-900 stroke-slate-700 dark:stroke-slate-300"
+                strokeWidth="2.8"
               />
-              <circle cx="59.5" cy="63" r="1.2" fill="#FFFFFF" />
+              <circle cx="83" cy="35" r="3.4" className="fill-slate-900 dark:fill-slate-100" />
+              <circle cx="92" cy="44" r="3.4" fill="#E11D48" />
+              <circle cx="101" cy="53" r="3.4" className="fill-slate-900 dark:fill-slate-100" />
             </g>
-
-            <g className="monivo-house-window">
-              <rect
-                x="33.5"
-                y="47"
-                width="9.5"
-                height="9.5"
-                rx="1.5"
-                className="fill-amber-300/90 dark:fill-amber-300/85 stroke-slate-700 dark:stroke-slate-200"
-                strokeWidth="1.6"
-              />
-              <rect
-                x="69"
-                y="47"
-                width="9.5"
-                height="9.5"
-                rx="1.5"
-                className="fill-amber-300/90 dark:fill-amber-300/85 stroke-slate-700 dark:stroke-slate-200"
-                strokeWidth="1.6"
-              />
-            </g>
-
-            {/* Step 1: Foundation line draws across base */}
-            <line
-              x1="15"
-              y1="74"
-              x2="97"
-              y2="74"
-              pathLength={100}
-              stroke="#009E60"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-              className="monivo-house-foundation"
-            />
           </svg>
         </div>
 

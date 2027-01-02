@@ -53,7 +53,7 @@ service cloud.firestore {
     function isValidRoomSettings(s) {
       return s is map
         && s.keys().hasAll(['name', 'currencySymbol', 'startingCash', 'passGoAmount', 'unlimitedBank'])
-        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'boardName', 'edition', 'newspaperName', 'chanceDeckName', 'communityChestDeckName', 'boardAccentColor', 'boardSurfaceColor', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
+        && s.keys().hasOnly(['name', 'currencySymbol', 'currencyCode', 'themeName', 'boardName', 'edition', 'newspaperName', 'chanceDeckName', 'communityChestDeckName', 'developmentUnitSingular', 'developmentUnitPlural', 'developmentMajorSingular', 'developmentMajorPlural', 'boardAccentColor', 'boardSurfaceColor', 'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank'])
         && s.name is string && s.name.size() >= 1 && s.name.size() <= 40
         && s.currencySymbol is string && s.currencySymbol.size() >= 1 && s.currencySymbol.size() <= 4
         && (!('currencyCode' in s) || (s.currencyCode is string && s.currencyCode.size() >= 1 && s.currencyCode.size() <= 8))
@@ -63,6 +63,10 @@ service cloud.firestore {
         && (!('newspaperName' in s) || (s.newspaperName is string && s.newspaperName.size() >= 1 && s.newspaperName.size() <= 48))
         && (!('chanceDeckName' in s) || (s.chanceDeckName is string && s.chanceDeckName.size() >= 1 && s.chanceDeckName.size() <= 40))
         && (!('communityChestDeckName' in s) || (s.communityChestDeckName is string && s.communityChestDeckName.size() >= 1 && s.communityChestDeckName.size() <= 40))
+        && (!('developmentUnitSingular' in s) || (s.developmentUnitSingular is string && s.developmentUnitSingular.size() >= 1 && s.developmentUnitSingular.size() <= 24))
+        && (!('developmentUnitPlural' in s) || (s.developmentUnitPlural is string && s.developmentUnitPlural.size() >= 1 && s.developmentUnitPlural.size() <= 24))
+        && (!('developmentMajorSingular' in s) || (s.developmentMajorSingular is string && s.developmentMajorSingular.size() >= 1 && s.developmentMajorSingular.size() <= 24))
+        && (!('developmentMajorPlural' in s) || (s.developmentMajorPlural is string && s.developmentMajorPlural.size() >= 1 && s.developmentMajorPlural.size() <= 24))
         && (!('boardAccentColor' in s) || (s.boardAccentColor is string && s.boardAccentColor.size() == 7 && s.boardAccentColor.matches('^#[0-9A-Fa-f]{6}$')))
         && (!('boardSurfaceColor' in s) || (s.boardSurfaceColor is string && s.boardSurfaceColor.size() == 7 && s.boardSurfaceColor.matches('^#[0-9A-Fa-f]{6}$')))
         && s.startingCash is number && s.startingCash >= 0 && s.startingCash <= 1000000

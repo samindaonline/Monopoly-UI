@@ -13,7 +13,7 @@ import { MONOPOLY_GLOBAL_SPACES, resolveSpaceDeed } from '../config/monopolyBoar
 import { useTranslation } from '../i18n';
 import type { AppLanguage } from '../i18n/core';
 import { useAppSelector } from '../store';
-import { formatMoney } from '../utils/format';
+import { formatMoney, getDevelopmentLabels } from '../utils/format';
 import { formatGrowthRate, getGdpRegimeLabel } from '../utils/gdpCalculator';
 import {
   buildNewspaperEdition,
@@ -162,6 +162,19 @@ export function NewspaperView() {
       activityLog,
     ]
   );
+
+  const devLabels = useMemo(
+    () =>
+      getDevelopmentLabels(room.settings, {
+        unitSingular: t('playerDeeds.houseSingle'),
+        unitPlural: t('playerDeeds.housePlural'),
+        majorSingular: t('newspaper.hotel'),
+        majorPlural: t('newspaper.hotel'),
+      }),
+    [room.settings, t]
+  );
+  const unitAbbr = devLabels.hasCustomUnit ? ` ${devLabels.unitPlural}` : 'H';
+  const majorAbbr = devLabels.hasCustomMajor ? ` ${devLabels.majorPlural}` : ' HTL';
 
   const isUnread = useCallback(
     (art: NewspaperArticle) =>
@@ -416,7 +429,7 @@ export function NewspaperView() {
                   <>
                     <span aria-hidden="true">·</span>
                     <span>
-                      {standing.housesCount}H / {standing.hotelsCount} HTL
+                      {standing.housesCount}{unitAbbr} / {standing.hotelsCount}{majorAbbr}
                     </span>
                   </>
                 )}
@@ -476,11 +489,13 @@ export function NewspaperView() {
               asset.ownershipStatus === 'mortgaged'
                 ? t('newspaper.mortgaged')
                 : asset.hasHotel
-                  ? t('newspaper.hotel')
+                  ? devLabels.majorSingular
                   : asset.houses > 0
-                    ? asset.houses === 1
-                      ? t('economy.houseCount', { count: asset.houses })
-                      : t('economy.housesCount', { count: asset.houses })
+                    ? devLabels.hasCustomUnit
+                      ? `${asset.houses} ${asset.houses === 1 ? devLabels.unitSingular : devLabels.unitPlural}`
+                      : asset.houses === 1
+                        ? t('economy.houseCount', { count: asset.houses })
+                        : t('economy.housesCount', { count: asset.houses })
                     : asset.ownsFullGroup
                       ? t('newspaper.fullSet2x')
                       : asset.groupLabel.replace(' Group', '');
@@ -637,7 +652,9 @@ export function NewspaperView() {
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              {t('newspaper.bankStock', { houses: pulse.remainingHouses, hotels: pulse.remainingHotels })}
+              {devLabels.hasCustomUnit || devLabels.hasCustomMajor
+                ? `${pulse.remainingHouses} ${devLabels.unitPlural} / ${pulse.remainingHotels} ${devLabels.majorPlural}`
+                : t('newspaper.bankStock', { houses: pulse.remainingHouses, hotels: pulse.remainingHotels })}
             </span>
           </div>
         </div>
@@ -1112,7 +1129,7 @@ export function NewspaperView() {
                     {selectedPlayerStanding.deedsCount === 1
                       ? t('newspaper.deedSingle')
                       : t('newspaper.deedPlural')}{' '}
-                    · {selectedPlayerStanding.housesCount}H/{selectedPlayerStanding.hotelsCount}HTL
+                    · {selectedPlayerStanding.housesCount}{unitAbbr} / {selectedPlayerStanding.hotelsCount}{majorAbbr}
                   </p>
                 </div>
                 <div className="p-2.5 bg-[#F3EFE8] dark:bg-stone-900/70">

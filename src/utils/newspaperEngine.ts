@@ -18,7 +18,7 @@ import type {
   RoomSettings,
   Transaction,
 } from '../types/monopoly';
-import { formatMoney } from './format';
+import { applyCustomDevLabels, formatMoney, getDevelopmentLabels } from './format';
 import {
   calculateTableGdp,
   formatGrowthRate,
@@ -2062,6 +2062,27 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
   const totalDeedsCount = MONOPOLY_GLOBAL_SPACES.filter((s) => Boolean(s.defaultDeed)).length;
   const editionNumber = Math.max(1, transactions.length + loans.length + agreements.length + rawDeeds.length);
 
+  const devLabels = getDevelopmentLabels(settings);
+  const hasCustomDev = devLabels.hasCustomUnit || devLabels.hasCustomMajor;
+  const personalizeArticle = (art: NewspaperArticle): NewspaperArticle =>
+    hasCustomDev
+      ? {
+          ...art,
+          kicker: applyCustomDevLabels(art.kicker, devLabels),
+          headline: applyCustomDevLabels(art.headline, devLabels),
+          deck: applyCustomDevLabels(art.deck, devLabels),
+          body: applyCustomDevLabels(art.body, devLabels),
+          commentary: art.commentary
+            ? applyCustomDevLabels(art.commentary, devLabels)
+            : undefined,
+        }
+      : art;
+
+  const finalLead = personalizeArticle(leadStory);
+  const finalFeatures = featureStories.map(personalizeArticle);
+  const finalWire = wireBriefs.map(personalizeArticle);
+  const finalAll = allByTime.length > 0 ? allByTime.map(personalizeArticle) : [finalLead];
+
   return {
     editionNumber,
     publishedAt,
@@ -2073,10 +2094,10 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
     currency,
     bankBalance,
     unlimitedBank: Boolean(settings?.unlimitedBank),
-    leadStory,
-    featureStories,
-    wireBriefs,
-    allArticles: allByTime.length > 0 ? allByTime : [leadStory],
+    leadStory: finalLead,
+    featureStories: finalFeatures,
+    wireBriefs: finalWire,
+    allArticles: finalAll,
     wealthRankings,
     topAssets: topAssets.slice(0, 8),
     marketPulse: {

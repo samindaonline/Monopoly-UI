@@ -8,7 +8,7 @@ import { setActiveView } from '../store/slices/uiSlice';
 import type { Player } from '../types/monopoly';
 import { formatTimeShort } from '../utils/format';
 import { playDiceRoll } from '../utils/soundEffects';
-import { SingleDie3D } from './DicePair';
+import { SingleDie2D } from './DicePair';
 import { PlayerAvatar } from './PlayerAvatar';
 
 export function RollDiceView() {
@@ -240,7 +240,7 @@ export function RollDiceView() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Main Felt 3D Dice Tray */}
+        {/* Main Felt 2D Dice Tray */}
         <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-5">
           {/* Who rolled banner */}
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -293,7 +293,7 @@ export function RollDiceView() {
             )}
           </div>
 
-          {/* Tactile Emerald Felt Tray with 3D Cube Dice */}
+          {/* Tactile Emerald Felt Tray with 2D Dice */}
           <div className="relative rounded-2xl border-4 border-[#5a3b24] dark:border-[#3e2919] bg-gradient-to-br from-[#1b5e3f] via-[#154c33] to-[#0d3322] shadow-[inset_0_8px_28px_rgba(0,0,0,0.45),0_12px_28px_-12px_rgba(15,23,42,0.35)] px-4 py-10 sm:py-12 flex flex-col items-center justify-center gap-5 overflow-hidden">
             <div
               aria-hidden="true"
@@ -301,7 +301,7 @@ export function RollDiceView() {
             />
 
             <div className="relative z-10 flex items-center justify-center gap-8 sm:gap-12">
-              <SingleDie3D
+              <SingleDie2D
                 value={die1}
                 rolling={localRolling}
                 rollTrigger={dice?.rollSeq ?? 0}
@@ -309,11 +309,11 @@ export function RollDiceView() {
                 size="lg"
                 spinOffset={0}
               />
-              <SingleDie3D
+              <SingleDie2D
                 value={die2}
                 rolling={localRolling}
                 rollTrigger={dice?.rollSeq ?? 0}
-                delay={0.09}
+                delay={0.06}
                 size="lg"
                 spinOffset={1}
               />

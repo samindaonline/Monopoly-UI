@@ -191,6 +191,10 @@ export interface RoomSettings {
   newspaperName?: string;
   chanceDeckName?: string;
   communityChestDeckName?: string;
+  developmentUnitSingular?: string;
+  developmentUnitPlural?: string;
+  developmentMajorSingular?: string;
+  developmentMajorPlural?: string;
   boardAccentColor?: string;
   boardSurfaceColor?: string;
   startingCash: number;

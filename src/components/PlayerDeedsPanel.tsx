@@ -35,6 +35,7 @@ import {
   formatLoanDefaultCountdown,
   formatMoney,
   formatMortgageCountdown,
+  getDevelopmentLabels,
   getJailBailFine,
   getMortgageDefaultRounds,
 } from '../utils/format';
@@ -103,6 +104,16 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
 
   const currency = room.settings?.currencySymbol || 'LKR';
   const mortgageDefaultRounds = getMortgageDefaultRounds(room.settings);
+  const devLabels = useMemo(
+    () =>
+      getDevelopmentLabels(room.settings, {
+        unitSingular: t('playerDeeds.houseSingle'),
+        unitPlural: t('playerDeeds.housePlural'),
+        majorSingular: t('playerDeeds.hotel'),
+        majorPlural: t('playerDeeds.hotel'),
+      }),
+    [room.settings, t]
+  );
   const boardEnabled = room.boardEnabled;
   const currentPlayer =
     room.players.find((p) => p.id === room.currentPlayerId) || null;
@@ -354,12 +365,12 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
               : t('playerDeeds.airportPlural')
           }`
         : entry.deed.hasHotel
-          ? t('playerDeeds.hotel')
+          ? devLabels.majorSingular
           : entry.deed.houses > 0
             ? `${entry.deed.houses} ${
                 entry.deed.houses === 1
-                  ? t('playerDeeds.houseSingle')
-                  : t('playerDeeds.housePlural')
+                  ? devLabels.unitSingular
+                  : devLabels.unitPlural
               }`
             : entry.ownsFullGroup
               ? t('playerDeeds.fullSet2x')
@@ -878,12 +889,14 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                   const statusLabel = isMortgaged
                     ? t('playerDeeds.mortgaged')
                     : boardEnabled && deed.hasHotel
-                      ? t('playerDeeds.oneHotel')
+                      ? devLabels.hasCustomMajor
+                        ? `1 ${devLabels.majorSingular}`
+                        : t('playerDeeds.oneHotel')
                       : boardEnabled && deed.houses > 0
                         ? `${deed.houses} ${
                             deed.houses === 1
-                              ? t('playerDeeds.houseSingle')
-                              : t('playerDeeds.housePlural')
+                              ? devLabels.unitSingular
+                              : devLabels.unitPlural
                           }`
                         : isCompleteSet
                           ? space.type === 'property'
@@ -990,7 +1003,7 @@ export function PlayerDeedsPanel({ spendableBalance }: PlayerDeedsPanelProps = {
                               {deed.hasHotel ? (
                                 <>
                                   <Building2 size={13} />
-                                  <span>{t('playerDeeds.hotel')}</span>
+                                  <span>{devLabels.majorSingular}</span>
                                 </>
                               ) : (
                                 <>

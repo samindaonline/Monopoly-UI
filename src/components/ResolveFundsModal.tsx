@@ -24,6 +24,7 @@ import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
 import {
   containsSinhalaText,
   formatMoney,
+  getDevelopmentLabels,
   hasSinhalaBoardTheme,
 } from '../utils/format';
 
@@ -58,6 +59,16 @@ export const ResolveFundsModal = memo(function ResolveFundsModal({
   const agreements = useAppSelector((s) => s.agreements.items);
   const boardState = useAppSelector((s) => s.board.gameState);
   const currency = room.settings?.currencySymbol || '$';
+  const devLabels = useMemo(
+    () =>
+      getDevelopmentLabels(room.settings, {
+        unitSingular: t('resolveFunds.houseSingle'),
+        unitPlural: t('resolveFunds.housePlural'),
+        majorSingular: t('playerDeeds.hotel'),
+        majorPlural: t('playerDeeds.hotel'),
+      }),
+    [room.settings, t]
+  );
   const isSinhalaModal = useMemo(
     () =>
       hasSinhalaBoardTheme({
@@ -389,7 +400,7 @@ export const ResolveFundsModal = memo(function ResolveFundsModal({
                                   <span>{t('resolveFunds.mortgagedNoRent')}</span>
                                 ) : item.hasHotel ? (
                                   <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-semibold">
-                                    <Building2 size={12} /> {t('resolveFunds.oneHotel')}
+                                    <Building2 size={12} /> {devLabels.hasCustomMajor ? `1 ${devLabels.majorSingular}` : t('resolveFunds.oneHotel')}
                                   </span>
                                 ) : item.houses > 0 ? (
                                   <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
@@ -398,8 +409,8 @@ export const ResolveFundsModal = memo(function ResolveFundsModal({
                                       count: item.houses,
                                       unit:
                                         item.houses === 1
-                                          ? t('resolveFunds.houseSingle')
-                                          : t('resolveFunds.housePlural'),
+                                          ? devLabels.unitSingular
+                                          : devLabels.unitPlural,
                                     })}
                                   </span>
                                 ) : (
@@ -421,12 +432,16 @@ export const ResolveFundsModal = memo(function ResolveFundsModal({
                               >
                                 <TrendingDown size={14} />
                                 {item.hasHotel
-                                  ? t('resolveFunds.downgradeHotel', {
-                                      amount: formatMoney(item.buildingRefund, currency),
-                                    })
-                                  : t('resolveFunds.sellOneHouse', {
-                                      amount: formatMoney(item.buildingRefund, currency),
-                                    })}
+                                  ? devLabels.hasCustomMajor
+                                    ? `Sell ${devLabels.majorSingular} (+${formatMoney(item.buildingRefund, currency)})`
+                                    : t('resolveFunds.downgradeHotel', {
+                                        amount: formatMoney(item.buildingRefund, currency),
+                                      })
+                                  : devLabels.hasCustomUnit
+                                    ? `Sell 1 ${devLabels.unitSingular} (+${formatMoney(item.buildingRefund, currency)})`
+                                    : t('resolveFunds.sellOneHouse', {
+                                        amount: formatMoney(item.buildingRefund, currency),
+                                      })}
                               </button>
                             ) : isConfirmingSell ? (
                               <div className="w-full flex items-center gap-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 p-2">

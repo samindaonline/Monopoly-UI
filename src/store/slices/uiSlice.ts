@@ -6,9 +6,29 @@ import { applyTheme, getStoredTheme, setThemePref, type ThemeMode } from '../../
 import { clearRoomState } from '../actions';
 
 export type RulesViewMode = 'si' | 'en' | 'both';
+export type DiceDesign = 'rotating_numbers' | 'classic_2d';
 
 const RULES_MODE_STORAGE_KEY = 'monovault_rules_lang_v1';
 const DESKTOP_SIDEBAR_STORAGE_KEY = 'monivo_desktop_sidebar_collapsed_v1';
+const DICE_DESIGN_STORAGE_KEY = 'monivo_dice_design_v1';
+
+function getStoredDiceDesign(): DiceDesign {
+  try {
+    const val = localStorage.getItem(DICE_DESIGN_STORAGE_KEY);
+    if (val === 'rotating_numbers' || val === 'classic_2d') return val;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'rotating_numbers';
+}
+
+function setDiceDesignPref(design: DiceDesign): void {
+  try {
+    localStorage.setItem(DICE_DESIGN_STORAGE_KEY, design);
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 function getStoredDesktopSidebarCollapsed(): boolean {
   try {
@@ -57,6 +77,7 @@ export interface UiSliceState {
   theme: ThemeMode;
   language: AppLanguage;
   rulesViewMode: RulesViewMode;
+  diceDesign: DiceDesign;
 }
 
 const initialTheme = getStoredTheme();
@@ -77,6 +98,7 @@ const initialState: UiSliceState = {
   theme: initialTheme,
   language: initialLanguage,
   rulesViewMode: getStoredRulesMode(),
+  diceDesign: getStoredDiceDesign(),
 };
 
 const uiSlice = createSlice({
@@ -136,6 +158,10 @@ const uiSlice = createSlice({
       state.rulesViewMode = action.payload;
       setRulesModePref(action.payload);
     },
+    setDiceDesign(state, action: PayloadAction<DiceDesign>) {
+      state.diceDesign = action.payload;
+      setDiceDesignPref(action.payload);
+    },
   },
   extraReducers: (builder) => {
     builder.addCase(clearRoomState, (state) => ({
@@ -145,6 +171,7 @@ const uiSlice = createSlice({
       theme: state.theme,
       language: state.language,
       rulesViewMode: state.rulesViewMode,
+      diceDesign: state.diceDesign,
     }));
   },
 });
@@ -162,5 +189,6 @@ export const {
   setTheme,
   setLanguage,
   setRulesViewMode,
+  setDiceDesign,
 } = uiSlice.actions;
 export default uiSlice.reducer;

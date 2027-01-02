@@ -24,6 +24,58 @@ export function getMortgageDefaultRounds(settings?: Partial<RoomSettings> | null
   return Math.max(0, Math.min(MAX_MORTGAGE_DEFAULT_ROUNDS, Math.round(Number(raw))));
 }
 
+export interface DevelopmentLabels {
+  unitSingular: string;
+  unitPlural: string;
+  majorSingular: string;
+  majorPlural: string;
+  hasCustomUnit: boolean;
+  hasCustomMajor: boolean;
+}
+
+export function getDevelopmentLabels(
+  settings?: Partial<RoomSettings> | null,
+  fallbacks?: {
+    unitSingular?: string;
+    unitPlural?: string;
+    majorSingular?: string;
+    majorPlural?: string;
+  }
+): DevelopmentLabels {
+  const rawUnitS = settings?.developmentUnitSingular?.trim();
+  const rawUnitP = settings?.developmentUnitPlural?.trim();
+  const rawMajorS = settings?.developmentMajorSingular?.trim();
+  const rawMajorP = settings?.developmentMajorPlural?.trim();
+  return {
+    unitSingular: rawUnitS || fallbacks?.unitSingular || 'House',
+    unitPlural: rawUnitP || (rawUnitS ? `${rawUnitS}s` : fallbacks?.unitPlural || 'Houses'),
+    majorSingular: rawMajorS || fallbacks?.majorSingular || 'Hotel',
+    majorPlural: rawMajorP || (rawMajorS ? `${rawMajorS}s` : fallbacks?.majorPlural || 'Hotels'),
+    hasCustomUnit: Boolean(rawUnitS || rawUnitP),
+    hasCustomMajor: Boolean(rawMajorS || rawMajorP),
+  };
+}
+
+export function applyCustomDevLabels(text: string, labels: DevelopmentLabels): string {
+  if (!text || (!labels.hasCustomUnit && !labels.hasCustomMajor)) return text;
+  let out = text;
+  if (labels.hasCustomUnit) {
+    out = out
+      .replace(/\bHouses\b/g, labels.unitPlural)
+      .replace(/\bhouses\b/g, labels.unitPlural.toLowerCase())
+      .replace(/\bHouse\b/g, labels.unitSingular)
+      .replace(/\bhouse\b/g, labels.unitSingular.toLowerCase());
+  }
+  if (labels.hasCustomMajor) {
+    out = out
+      .replace(/\bHotels\b/g, labels.majorPlural)
+      .replace(/\bhotels\b/g, labels.majorPlural.toLowerCase())
+      .replace(/\bHotel\b/g, labels.majorSingular)
+      .replace(/\bhotel\b/g, labels.majorSingular.toLowerCase());
+  }
+  return out;
+}
+
 export function formatMortgageCountdown(
   mortgageDefaultRounds: number,
   roundsRemaining?: number | null

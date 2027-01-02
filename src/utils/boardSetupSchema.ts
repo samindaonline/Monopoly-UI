@@ -33,10 +33,15 @@ export const DEFAULT_THEME_NAME = 'Global Edition';
 export const DEFAULT_CURRENCY_CODE = 'LKR';
 export const DEFAULT_CHANCE_DECK_NAME = 'Chance';
 export const DEFAULT_CHEST_DECK_NAME = 'Community Chest';
+export const DEFAULT_DEV_UNIT_SINGULAR = 'House';
+export const DEFAULT_DEV_UNIT_PLURAL = 'Houses';
+export const DEFAULT_DEV_MAJOR_SINGULAR = 'Hotel';
+export const DEFAULT_DEV_MAJOR_PLURAL = 'Hotels';
 export const DEFAULT_BOARD_ACCENT_COLOR = '#E11D48';
 export const DEFAULT_BOARD_SURFACE_COLOR = '#F8FAFC';
 
 export const VALID_TILE_ICONS = [
+  // Places & Nature
   'city',
   'building',
   'landmark',
@@ -44,16 +49,45 @@ export const VALID_TILE_ICONS = [
   'park',
   'mountain',
   'island',
+  'forest',
+  'lake',
+  'castle',
+  'tower',
+  'palace',
+  'temple',
+  'stadium',
+  'mall',
+  'market',
+  'museum',
+  'university',
+  'hospital',
+  'factory',
+  'farm',
+  'space',
+  'planet',
+  // Transport & Travel
   'airport',
   'railway',
   'train',
   'port',
   'ship',
+  'bridge',
+  'highway',
+  'rocket',
+  'bus',
+  'subway',
+  // Utilities & Tech
   'electric',
   'zap',
   'water',
   'droplet',
   'utility',
+  'wifi',
+  'server',
+  'solar',
+  'factory_power',
+  'fuel',
+  // Special & Corners
   'tax',
   'chance',
   'chest',
@@ -61,6 +95,11 @@ export const VALID_TILE_ICONS = [
   'jail',
   'go_to_jail',
   'free_parking',
+  'bank',
+  'diamond',
+  'crown',
+  'shield',
+  'star',
 ] as const;
 
 export type TileIconName = (typeof VALID_TILE_ICONS)[number];
@@ -119,6 +158,10 @@ export interface BoardSetupMeta {
   surfaceColor?: string;
   chanceDeckName?: string;
   communityChestDeckName?: string;
+  developmentUnitSingular?: string;
+  developmentUnitPlural?: string;
+  developmentMajorSingular?: string;
+  developmentMajorPlural?: string;
 }
 
 export interface BoardSetupTile {
@@ -171,6 +214,10 @@ export interface BoardSetupSummary {
   surfaceColor?: string;
   chanceDeckName?: string;
   communityChestDeckName?: string;
+  developmentUnitSingular?: string;
+  developmentUnitPlural?: string;
+  developmentMajorSingular?: string;
+  developmentMajorPlural?: string;
   tileCount: number;
   propertyCount: number;
   chanceCount: number;
@@ -268,6 +315,18 @@ export function exportBoardSetupJson(params: {
   const communityChestDeckName = (
     settings.communityChestDeckName?.trim() || DEFAULT_CHEST_DECK_NAME
   ).slice(0, 40);
+  const developmentUnitSingular = (
+    settings.developmentUnitSingular?.trim() || DEFAULT_DEV_UNIT_SINGULAR
+  ).slice(0, 24);
+  const developmentUnitPlural = (
+    settings.developmentUnitPlural?.trim() || DEFAULT_DEV_UNIT_PLURAL
+  ).slice(0, 24);
+  const developmentMajorSingular = (
+    settings.developmentMajorSingular?.trim() || DEFAULT_DEV_MAJOR_SINGULAR
+  ).slice(0, 24);
+  const developmentMajorPlural = (
+    settings.developmentMajorPlural?.trim() || DEFAULT_DEV_MAJOR_PLURAL
+  ).slice(0, 24);
   const goSalary = Math.max(0, Math.min(100_000, Math.round(settings.passGoAmount ?? 2000)));
 
   const tiles: BoardSetupTile[] = MONOPOLY_GLOBAL_SPACES.map((space) => {
@@ -344,6 +403,10 @@ export function exportBoardSetupJson(params: {
       surfaceColor,
       chanceDeckName,
       communityChestDeckName,
+      developmentUnitSingular,
+      developmentUnitPlural,
+      developmentMajorSingular,
+      developmentMajorPlural,
     },
     tiles,
     chanceCards: (activeChance.length > 0 ? activeChance : DEFAULT_CHANCE_CARDS).map(toExportCard),
@@ -359,13 +422,90 @@ export function exportBoardSetupJson(params: {
   };
 }
 
+export function buildAiThemeGeneratorPrompt(currencyHint = '$', currencyCode = 'USD'): string {
+  const placesIcons =
+    'city, building, landmark, beach, park, mountain, island, forest, lake, castle, tower, palace, temple, stadium, mall, market, museum, university, hospital, factory, farm, space, planet';
+  const transportIcons =
+    'airport, railway, train, port, ship, bridge, highway, rocket, bus, subway';
+  const utilityIcons =
+    'electric, zap, water, droplet, utility, wifi, server, solar, factory_power, fuel';
+  const specialIcons =
+    'tax, chance, chest, go, jail, go_to_jail, free_parking, bank, diamond, crown, shield, star';
+  const cardActions = VALID_CARD_ACTION_TYPES.join(', ');
+
+  return [
+    'You are generating a valid JSON board setup theme for **Monivo by Lazarus** (a Monopoly-style banking & board web app).',
+    'Output **ONLY** a single valid JSON object (no markdown commentary outside the code block, no // comments, no emojis anywhere in names/icons).',
+    '',
+    '### Theme Brief',
+    '[DESCRIBE YOUR THEME HERE]',
+    '(Examples: "Sri Lankan Heritage Tour in Sinhala", "Deep Space Colony in English", "Medieval Kingdoms", "Cyberpunk Neo-Tokyo")',
+    '',
+    '### Required Top-Level JSON Schema',
+    '{',
+    '  "meta": {',
+    '    "boardName": "1-32 chars main center title",',
+    '    "edition": "1-36 chars edition subtitle",',
+    '    "newspaperName": "1-48 chars custom in-game newspaper masthead",',
+    '    "themeName": "1-48 chars theme label",',
+    `    "currencySymbol": "${currencyHint}",`,
+    `    "currencyCode": "${currencyCode}",`,
+    '    "goSalary": 2000,',
+    `    "version": "${BOARD_SETUP_SCHEMA_VERSION}",`,
+    '    "accentColor": "#RRGGBB",',
+    '    "surfaceColor": "#RRGGBB",',
+    '    "chanceDeckName": "1-40 chars custom name for Chance deck",',
+    '    "communityChestDeckName": "1-40 chars custom name for Community Chest deck",',
+    '    "developmentUnitSingular": "1-24 chars (default House; e.g. Outpost, Village)",',
+    '    "developmentUnitPlural": "1-24 chars (default Houses; e.g. Outposts, Villages)",',
+    '    "developmentMajorSingular": "1-24 chars (default Hotel; e.g. Citadel, Castle)",',
+    '    "developmentMajorPlural": "1-24 chars (default Hotels; e.g. Citadels, Castles)"',
+    '  },',
+    '  "tiles": [ /* EXACTLY 40 tiles with unique integer index 0..39 */ ],',
+    '  "chanceCards": [ /* 16 cards with deck: "chance" */ ],',
+    '  "communityChestCards": [ /* 16 cards with deck: "community_chest" */ ],',
+    '  "settings": {',
+    '    "mortgageDefaultRounds": 6,',
+    '    "jailBailFine": 500,',
+    '    "startingCash": 15000,',
+    '    "passGoAmount": 2000',
+    '  }',
+    '}',
+    '',
+    '### Exact 40-Tile Board Positions',
+    '- Corners: index 0="go", 10="jail", 20="free_parking", 30="go_to_jail"',
+    '- Chance: index 7, 22, 36 (type="chance")',
+    '- Community Chest: index 2, 17, 33 (type="community_chest")',
+    '- Tax: index 4, 38 (type="tax", include integer "taxAmount")',
+    '- Transport (4): index 5, 15, 25, 35 (type="airport", include price, mortgageValue, colorGroup "#334155", rent array of 6)',
+    '- Utilities (2): index 12, 28 (type="utility", include price, mortgageValue, colorGroup "#0D9488", rent array of 6)',
+    '- Properties (22, type="property", include "groupName", "colorGroup" hex #RRGGBB, "price", "mortgageValue", "houseCost", and 6-item "rent": [base, 1Unit, 2Units, 3Units, 4Units, major]):',
+    '  1,3 (Group 1) | 6,8,9 (Group 2) | 11,13,14 (Group 3) | 16,18,19 (Group 4) | 21,23,24 (Group 5) | 26,27,29 (Group 6) | 31,32,34 (Group 7) | 37,39 (Group 8)',
+    '',
+    '### Available Built-In Vector SVG Tile Icons (NO emojis)',
+    `- Places & Nature: ${placesIcons}`,
+    `- Transport & Travel: ${transportIcons}`,
+    `- Utilities & Tech: ${utilityIcons}`,
+    `- Special & Corners: ${specialIcons}`,
+    '',
+    '### Cards Schema (16 Chance + 16 Community Chest, ALL card "id" values must be globally unique across both decks!)',
+    'Each card: { "id": "chance_01", "deck": "chance", "title": "...", "description": "...", "actionType": "...", "params": {} }',
+    `- Valid actionTypes: ${cardActions}`,
+    '- Params examples: move_to_tile -> {"targetTileId":"space_00_go","passGoBonus":true}, move_relative -> {"steps":-3}, collect_from_bank / pay_to_bank / collect_from_all_players / pay_all_players -> {"amount":1000}, repairs -> {"houseCost":250,"hotelCost":1000}, go_to_jail / get_out_of_jail_free / none -> {}',
+    '- Standard space IDs for targetTileId: "space_00_go", "space_10_jail", "space_25_hong_kong_airport", or "nearest_airport" / "nearest_utility".',
+    '',
+    'Double-check before responding: exactly 40 tiles (indices 0-39 unique), valid #RRGGBB hex colors, positive balanced economy matching startingCash/goSalary, unique card IDs across all 32 cards, and strictly valid JSON.',
+  ].join('\n');
+}
+
 export interface BoardSetupTemplateJson extends BoardSetupJson {
   _comments: {
     note: string;
+    aiThemeGeneratorPrompt: string;
     availableTileIcons: {
-      propertiesAndPlaces: string[];
-      transport: string[];
-      utilities: string[];
+      placesAndNature: string[];
+      transportAndTravel: string[];
+      utilitiesAndTech: string[];
       specialAndCorners: string[];
       allSupported: string[];
     };
@@ -393,6 +533,10 @@ export function buildTemplateBoardSetupJson(params?: {
       boardSurfaceColor: DEFAULT_BOARD_SURFACE_COLOR,
       chanceDeckName: DEFAULT_CHANCE_DECK_NAME,
       communityChestDeckName: DEFAULT_CHEST_DECK_NAME,
+      developmentUnitSingular: DEFAULT_DEV_UNIT_SINGULAR,
+      developmentUnitPlural: DEFAULT_DEV_UNIT_PLURAL,
+      developmentMajorSingular: DEFAULT_DEV_MAJOR_SINGULAR,
+      developmentMajorPlural: DEFAULT_DEV_MAJOR_PLURAL,
       currencySymbol,
       currencyCode,
       startingCash: 15000,
@@ -408,20 +552,31 @@ export function buildTemplateBoardSetupJson(params?: {
   return {
     _comments: {
       note: 'Standard JSON does not support // comments. These _comments notes are safe to keep and are automatically ignored when importing.',
+      aiThemeGeneratorPrompt: buildAiThemeGeneratorPrompt(currencySymbol, currencyCode),
       availableTileIcons: {
-        propertiesAndPlaces: ['city', 'building', 'landmark', 'beach', 'park', 'mountain', 'island'],
-        transport: ['airport', 'railway', 'train', 'port', 'ship'],
-        utilities: ['electric', 'zap', 'water', 'droplet', 'utility'],
-        specialAndCorners: ['tax', 'chance', 'chest', 'go', 'jail', 'go_to_jail', 'free_parking'],
+        placesAndNature: [
+          'city', 'building', 'landmark', 'beach', 'park', 'mountain', 'island', 'forest', 'lake',
+          'castle', 'tower', 'palace', 'temple', 'stadium', 'mall', 'market', 'museum', 'university',
+          'hospital', 'factory', 'farm', 'space', 'planet',
+        ],
+        transportAndTravel: [
+          'airport', 'railway', 'train', 'port', 'ship', 'bridge', 'highway', 'rocket', 'bus', 'subway',
+        ],
+        utilitiesAndTech: [
+          'electric', 'zap', 'water', 'droplet', 'utility', 'wifi', 'server', 'solar', 'factory_power', 'fuel',
+        ],
+        specialAndCorners: [
+          'tax', 'chance', 'chest', 'go', 'jail', 'go_to_jail', 'free_parking', 'bank', 'diamond', 'crown', 'shield', 'star',
+        ],
         allSupported: [...VALID_TILE_ICONS],
       },
       iconFallback:
-        'Set optional "icon" on any tile using one of the names above. If omitted or unrecognized, the board automatically falls back to the default vector icon for that tile "type".',
+        'Set optional "icon" on any tile using one of the names above. If omitted or unrecognized, the board automatically falls back to the default inline vector icon for that tile "type".',
       tileFields: {
         groupName: 'Optional 1–40 char category/region label shown on Title Deeds (e.g. "East Asia", "Beachfront", "Railways").',
         icon: 'Optional built-in vector SVG icon name from availableTileIcons above (no emojis).',
         colorGroup: 'Hex color (#RRGGBB) for property header bars.',
-        rent: 'Array of 6 numbers: [baseRent, 1House, 2Houses, 3Houses, 4Houses, hotel].',
+        rent: 'Array of 6 numbers: [baseRent, 1Unit, 2Units, 3Units, 4Units, major] (e.g. 1–4 Houses & Hotel, or custom dev labels).',
       },
       metaFields: {
         boardName: 'Main title shown in the center of the board (1–32 chars).',
@@ -430,6 +585,14 @@ export function buildTemplateBoardSetupJson(params?: {
         chanceDeckName: 'Optional custom display name for the Chance card deck (1–40 chars).',
         communityChestDeckName:
           'Optional custom display name for the Community Chest card deck (1–40 chars).',
+        developmentUnitSingular:
+          'Optional singular label for minor property upgrades (1–24 chars, default: "House", e.g., "Outpost", "Village").',
+        developmentUnitPlural:
+          'Optional plural label for minor property upgrades (1–24 chars, default: "Houses", e.g., "Outposts", "Villages").',
+        developmentMajorSingular:
+          'Optional singular label for major property upgrade (1–24 chars, default: "Hotel", e.g., "Citadel", "Castle").',
+        developmentMajorPlural:
+          'Optional plural label for major property upgrades (1–24 chars, default: "Hotels", e.g., "Citadels", "Castles").',
         accentColor: 'Hex color (#RRGGBB) for the board center accent bar.',
         surfaceColor: 'Hex color (#RRGGBB) for the board center tint.',
       },
@@ -588,6 +751,24 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
       communityChestDeckName = rawMeta.communityChestDeckName.trim().slice(0, 40);
     }
   }
+
+  const readOptionalDevLabel = (key: string, labelExample: string): string | undefined => {
+    if (!(key in rawMeta) || rawMeta[key] === undefined || rawMeta[key] === '') return undefined;
+    if (
+      typeof rawMeta[key] !== 'string' ||
+      !(rawMeta[key] as string).trim() ||
+      (rawMeta[key] as string).trim().length > 24
+    ) {
+      pushErr(`"meta.${key}" must be a 1–24 character string (e.g., "${labelExample}").`);
+      return undefined;
+    }
+    return (rawMeta[key] as string).trim().slice(0, 24);
+  };
+
+  const developmentUnitSingular = readOptionalDevLabel('developmentUnitSingular', 'Outpost');
+  const developmentUnitPlural = readOptionalDevLabel('developmentUnitPlural', 'Outposts');
+  const developmentMajorSingular = readOptionalDevLabel('developmentMajorSingular', 'Citadel');
+  const developmentMajorPlural = readOptionalDevLabel('developmentMajorPlural', 'Citadels');
 
   const currencySymbol =
     typeof rawMeta.currencySymbol === 'string' && rawMeta.currencySymbol.trim()
@@ -980,6 +1161,10 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
       ...(surfaceColor ? { surfaceColor } : {}),
       ...(chanceDeckName ? { chanceDeckName } : {}),
       ...(communityChestDeckName ? { communityChestDeckName } : {}),
+      ...(developmentUnitSingular ? { developmentUnitSingular } : {}),
+      ...(developmentUnitPlural ? { developmentUnitPlural } : {}),
+      ...(developmentMajorSingular ? { developmentMajorSingular } : {}),
+      ...(developmentMajorPlural ? { developmentMajorPlural } : {}),
     },
     tiles: normalizedTiles,
     chanceCards,
@@ -1002,6 +1187,10 @@ export function validateBoardSetupJson(raw: unknown): BoardSetupValidationResult
       ...(surfaceColor ? { surfaceColor } : {}),
       ...(chanceDeckName ? { chanceDeckName } : {}),
       ...(communityChestDeckName ? { communityChestDeckName } : {}),
+      ...(developmentUnitSingular ? { developmentUnitSingular } : {}),
+      ...(developmentUnitPlural ? { developmentUnitPlural } : {}),
+      ...(developmentMajorSingular ? { developmentMajorSingular } : {}),
+      ...(developmentMajorPlural ? { developmentMajorPlural } : {}),
       tileCount: normalizedTiles.length,
       propertyCount,
       chanceCount: chanceCards.length,

@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   Dices,
   Download,
   Edit3,
@@ -22,6 +23,7 @@ import {
   Search,
   Settings2,
   Sliders,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
@@ -42,7 +44,13 @@ import {
 import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
-import { setActiveView, setTheme, toggleSoundEnabled } from '../store/slices/uiSlice';
+import {
+  setActiveView,
+  setDiceDesign,
+  setTheme,
+  toggleSoundEnabled,
+  type DiceDesign,
+} from '../store/slices/uiSlice';
 import type { Player, PropertyColorGroup } from '../types/monopoly';
 import {
   BOARD_THEME_PRESETS,
@@ -54,6 +62,7 @@ import {
   DEFAULT_CHEST_DECK_NAME,
   DEFAULT_NEWSPAPER_NAME,
   DEFAULT_THEME_NAME,
+  buildAiThemeGeneratorPrompt,
   buildTemplateBoardSetupJson,
   downloadJsonFile,
   exportBoardSetupJson,
@@ -262,6 +271,8 @@ export function SettingsView() {
   const [importingBoard, setImportingBoard] = useState(false);
   const [confirmResetBoardOpen, setConfirmResetBoardOpen] = useState(false);
   const [resettingBoard, setResettingBoard] = useState(false);
+  const [aiPromptCopied, setAiPromptCopied] = useState(false);
+  const diceDesign = useAppSelector((s) => s.ui.diceDesign);
 
   // Board Branding & Color Theme draft state (Banker only)
   const [draftBoardName, setDraftBoardName] = useState(DEFAULT_BOARD_NAME);
@@ -620,6 +631,27 @@ export function SettingsView() {
     downloadJsonFile('monopoly-board-template.json', template);
   };
 
+  const handleCopyAiPrompt = async () => {
+    const prompt = buildAiThemeGeneratorPrompt(currency, activeCurrencyCode);
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = prompt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+    setAiPromptCopied(true);
+    window.setTimeout(() => setAiPromptCopied(false), 2400);
+  };
+
   const handleExportCurrentBoard = () => {
     if (!room.settings) return;
     const exported = exportBoardSetupJson({
@@ -791,6 +823,44 @@ export function SettingsView() {
 
           <div className="shrink-0 self-start sm:self-center">
             <LanguageSwitcher />
+          </div>
+        </div>
+
+        <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 inline-flex items-center justify-center shrink-0">
+              <Dices size={18} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {t('settings.diceDesignLabel')}
+              </p>
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                {t('settings.diceDesignDesc')}
+              </p>
+            </div>
+          </div>
+
+          <div className="w-full sm:w-56 shrink-0">
+            <ModernSelect
+              size="sm"
+              align="right"
+              sheetTitle={t('settings.diceDesignLabel')}
+              value={diceDesign}
+              onChange={(val) => dispatch(setDiceDesign(val as DiceDesign))}
+              options={[
+                {
+                  value: 'rotating_numbers',
+                  label: t('settings.diceDesignRotating'),
+                  sublabel: t('settings.diceDesignRotatingDesc'),
+                },
+                {
+                  value: 'classic_2d',
+                  label: t('settings.diceDesignClassic'),
+                  sublabel: t('settings.diceDesignClassicDesc'),
+                },
+              ]}
+            />
           </div>
         </div>
 
@@ -2065,7 +2135,7 @@ export function SettingsView() {
                 aria-label={t('settings.importBoardAria')}
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={handleDownloadTemplate}
@@ -2073,6 +2143,22 @@ export function SettingsView() {
                 >
                   <FileJson size={16} className="text-blue-600 dark:text-blue-400 shrink-0" />
                   {t('settings.downloadTemplate')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAiPrompt()}
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+                    aiPromptCopied
+                      ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                      : 'border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/35 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300'
+                  }`}
+                >
+                  {aiPromptCopied ? (
+                    <Check size={16} className="shrink-0" />
+                  ) : (
+                    <Copy size={15} className="shrink-0" />
+                  )}
+                  {aiPromptCopied ? t('settings.aiPromptCopied') : t('settings.copyAiPrompt')}
                 </button>
                 <button
                   type="button"
@@ -2099,6 +2185,10 @@ export function SettingsView() {
                   {t('settings.resetToDefault')}
                 </button>
               </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5 leading-snug">
+                <Sparkles size={13} className="text-indigo-500 shrink-0 mt-0.5" />
+                <span>{t('settings.aiPromptDesc')}</span>
+              </p>
             </section>
 
             <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

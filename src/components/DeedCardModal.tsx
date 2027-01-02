@@ -47,10 +47,12 @@ import type {
   SpaceConfigStatus,
 } from '../types/monopoly';
 import {
+  applyCustomDevLabels,
   containsSinhalaText,
   formatLoanDefaultCountdown,
   formatMoney,
   formatMortgageCountdown,
+  getDevelopmentLabels,
   getMortgageDefaultRounds,
   hasSinhalaBoardTheme,
 } from '../utils/format';
@@ -93,6 +95,17 @@ export const DeedCardModal = memo(function DeedCardModal({
     (s) => s.board.gameState?.lastRoll?.total ?? s.room.standaloneDice?.total ?? 7
   );
   const mortgageDefaultRounds = getMortgageDefaultRounds(roomSettings);
+  const devLabels = useMemo(
+    () =>
+      getDevelopmentLabels(roomSettings, {
+        unitSingular: t('playerDeeds.houseSingle'),
+        unitPlural: t('playerDeeds.housePlural'),
+        majorSingular: t('playerDeeds.hotel'),
+        majorPlural: t('playerDeeds.hotel'),
+      }),
+    [roomSettings, t]
+  );
+  const dUnit = (text: string) => applyCustomDevLabels(text, devLabels);
   const loans = useAppSelector((s) => s.loans.items);
   const isSinhalaDeed = useMemo(
     () =>
@@ -781,31 +794,41 @@ export const DeedCardModal = memo(function DeedCardModal({
                               {/* Houses & Hotel two-column classic rows */}
                               {[
                                 {
-                                  label: t('deed.rent1House'),
+                                  label: devLabels.hasCustomUnit
+                                    ? `1 ${devLabels.unitSingular}`
+                                    : t('deed.rent1House'),
                                   val: deed.rent1House,
                                   count: 1,
                                   isHotel: false,
                                 },
                                 {
-                                  label: t('deed.rent2Houses'),
+                                  label: devLabels.hasCustomUnit
+                                    ? `2 ${devLabels.unitPlural}`
+                                    : t('deed.rent2Houses'),
                                   val: deed.rent2Houses,
                                   count: 2,
                                   isHotel: false,
                                 },
                                 {
-                                  label: t('deed.rent3Houses'),
+                                  label: devLabels.hasCustomUnit
+                                    ? `3 ${devLabels.unitPlural}`
+                                    : t('deed.rent3Houses'),
                                   val: deed.rent3Houses,
                                   count: 3,
                                   isHotel: false,
                                 },
                                 {
-                                  label: t('deed.rent4Houses'),
+                                  label: devLabels.hasCustomUnit
+                                    ? `4 ${devLabels.unitPlural}`
+                                    : t('deed.rent4Houses'),
                                   val: deed.rent4Houses,
                                   count: 4,
                                   isHotel: false,
                                 },
                                 {
-                                  label: t('deed.rentHotel'),
+                                  label: devLabels.hasCustomMajor
+                                    ? devLabels.majorSingular
+                                    : t('deed.rentHotel'),
                                   val: deed.rentHotel,
                                   count: 0,
                                   isHotel: true,
@@ -882,7 +905,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                               <div className="si-deed-footer-row flex items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
                                   <Home size={11} className="text-emerald-600 dark:text-emerald-400" />
-                                  {t('deed.houseCost')}
+                                  {dUnit(t('deed.houseCost'))}
                                 </span>
                                 <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
                                   {t('deed.eachSuffix', { val: formatFieldValue(deed.houseCost) })}
@@ -891,10 +914,10 @@ export const DeedCardModal = memo(function DeedCardModal({
                               <div className="si-deed-footer-row flex items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
                                   <Building2 size={11} className="text-rose-600 dark:text-rose-400" />
-                                  {t('deed.hotelCost')}
+                                  {dUnit(t('deed.hotelCost'))}
                                 </span>
                                 <span className="font-num tabular-nums font-bold text-slate-900 dark:text-slate-100">
-                                  {t('deed.plusFourHouses', { val: formatFieldValue(deed.hotelCost) })}
+                                  {dUnit(t('deed.plusFourHouses', { val: formatFieldValue(deed.hotelCost) }))}
                                 </span>
                               </div>
                             </>
@@ -1110,7 +1133,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {t('deed.rent1HouseShort')}
+                            {dUnit(t('deed.rent1HouseShort'))}
                             <input
                               type="number"
                               min={0}
@@ -1120,7 +1143,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {t('deed.rent2HousesShort')}
+                            {dUnit(t('deed.rent2HousesShort'))}
                             <input
                               type="number"
                               min={0}
@@ -1130,7 +1153,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {t('deed.rent3HousesShort')}
+                            {dUnit(t('deed.rent3HousesShort'))}
                             <input
                               type="number"
                               min={0}
@@ -1140,7 +1163,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {t('deed.rent4HousesShort')}
+                            {dUnit(t('deed.rent4HousesShort'))}
                             <input
                               type="number"
                               min={0}
@@ -1150,7 +1173,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {t('deed.rentHotelShort')}
+                            {dUnit(t('deed.rentHotelShort'))}
                             <input
                               type="number"
                               min={0}
@@ -1160,7 +1183,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {t('deed.houseCost')}
+                            {dUnit(t('deed.houseCost'))}
                             <input
                               type="number"
                               min={0}
@@ -1170,7 +1193,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                             />
                           </label>
                           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {t('deed.hotelCost')}
+                            {dUnit(t('deed.hotelCost'))}
                             <input
                               type="number"
                               min={0}
@@ -1247,7 +1270,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                         {ownershipStatus === 'owned' && space.type === 'property' && (
                           <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950/60 p-3 space-y-2">
                             <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                              {t('deed.housesAndHotel')}
+                              {dUnit(t('deed.housesAndHotel'))}
                             </p>
                             <div className="grid grid-cols-6 gap-1.5">
                               {[0, 1, 2, 3, 4].map((count) => {
@@ -1266,7 +1289,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                     }`}
                                   >
-                                    {count === 0 ? t('common.none') : `${count}H`}
+                                    {count === 0 ? t('common.none') : `${count}${devLabels.unitSingular.charAt(0).toUpperCase()}`}
                                   </button>
                                 );
                               })}
@@ -1276,13 +1299,13 @@ export const DeedCardModal = memo(function DeedCardModal({
                                   setHasHotel(true);
                                   setHouses(0);
                                 }}
-                                className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
+                                className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors truncate px-1 ${
                                   hasHotel
                                     ? 'bg-rose-600 text-white'
                                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                 }`}
                               >
-                                {t('playerDeeds.hotel')}
+                                {devLabels.majorSingular}
                               </button>
                             </div>
                           </div>
@@ -1395,7 +1418,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                               >
                                 <Plus size={14} className="shrink-0" />
                                 <span className="truncate">
-                                  {nextIsHotel ? t('deed.buyHotel') : t('deed.buyHouse')}
+                                  {nextIsHotel ? dUnit(t('deed.buyHotel')) : dUnit(t('deed.buyHouse'))}
                                   {hasNextBuildSupply && hasNextBuildCash
                                     ? ` · ${formatFieldValue(nextBuildCost)}`
                                     : !hasNextBuildSupply
@@ -1416,7 +1439,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                               >
                                 <TrendingDown size={14} className="shrink-0" />
                                 <span className="truncate">
-                                  {deed.hasHotel ? t('deed.sellHotel') : t('deed.sellHouse')}
+                                  {deed.hasHotel ? dUnit(t('deed.sellHotel')) : dUnit(t('deed.sellHouse'))}
                                 </span>
                               </button>
                             )}
@@ -1547,7 +1570,7 @@ export const DeedCardModal = memo(function DeedCardModal({
         open={Boolean(open && deed && buyBuildingConfirmOpen)}
         onClose={() => setBuyBuildingConfirmOpen(false)}
         onConfirm={() => void handleConfirmBuyBuilding()}
-        title={nextIsHotel ? t('deed.buyHotel') : t('deed.buyHouse')}
+        title={nextIsHotel ? dUnit(t('deed.buyHotel')) : dUnit(t('deed.buyHouse'))}
         propertyName={deed?.propertyName}
         propertyColorHex={groupMeta?.hex}
         icon={nextIsHotel ? <Building2 size={18} /> : <Home size={18} />}
@@ -1566,13 +1589,15 @@ export const DeedCardModal = memo(function DeedCardModal({
         }
         description={
           nextIsHotel
-            ? t('deed.buyHotelDesc')
-            : t('deed.buyHouseDesc', {
-                name: deed?.propertyName || '',
-                left: bankSupply.remainingHouses,
-              })
+            ? dUnit(t('deed.buyHotelDesc'))
+            : dUnit(
+                t('deed.buyHouseDesc', {
+                  name: deed?.propertyName || '',
+                  left: bankSupply.remainingHouses,
+                })
+              )
         }
-        confirmLabel={nextIsHotel ? t('deed.buyHotel') : t('deed.buyHouse')}
+        confirmLabel={nextIsHotel ? dUnit(t('deed.buyHotel')) : dUnit(t('deed.buyHouse'))}
         busyLabel={t('deed.buying')}
         busy={buyingBuilding}
         confirmDisabled={!hasNextBuildSupply || !hasNextBuildCash}
@@ -1583,7 +1608,7 @@ export const DeedCardModal = memo(function DeedCardModal({
         open={Boolean(open && deed && sellBuildingMode !== 'none' && isCurrentOwner && hasAnyBuildings)}
         onClose={() => setSellBuildingMode('none')}
         onConfirm={() => void handleConfirmSellBuilding()}
-        title={deed?.hasHotel ? t('deed.sellTitleHotel') : t('deed.sellTitleHouse')}
+        title={deed?.hasHotel ? dUnit(t('deed.sellTitleHotel')) : dUnit(t('deed.sellTitleHouse'))}
         propertyName={deed?.propertyName}
         propertyColorHex={groupMeta?.hex}
         icon={<TrendingDown size={18} />}
@@ -1596,9 +1621,9 @@ export const DeedCardModal = memo(function DeedCardModal({
                 direction: 'receive',
                 detail: deed.hasHotel
                   ? hotelBankMode === 'downgrade_to_4_houses'
-                    ? t('deed.downgradesTo4')
-                    : t('deed.sellsHotelAnd4')
-                  : t('deed.halfHouseReturned'),
+                    ? dUnit(t('deed.downgradesTo4'))
+                    : dUnit(t('deed.sellsHotelAnd4'))
+                  : dUnit(t('deed.halfHouseReturned')),
               }
             : undefined
         }
@@ -1606,7 +1631,7 @@ export const DeedCardModal = memo(function DeedCardModal({
           sellBuildingMode === 'bank'
             ? t('deed.sellToBank')
             : t('deed.sendBuilding', {
-                type: deed?.hasHotel ? t('playerDeeds.hotel') : t('playerDeeds.houseSingle'),
+                type: deed?.hasHotel ? devLabels.majorSingular : devLabels.unitSingular,
               })
         }
         busyLabel={sellBuildingMode === 'bank' ? t('deed.selling') : t('deed.sending')}
@@ -1654,14 +1679,16 @@ export const DeedCardModal = memo(function DeedCardModal({
                 }`}
               >
                 <p className="font-bold text-slate-900 dark:text-slate-100">
-                  {t('deed.downgradeTo4Btn', {
-                    amount: formatMoney(Math.round(deed.hotelCost / 2), currencySymbol),
-                  })}
+                  {dUnit(
+                    t('deed.downgradeTo4Btn', {
+                      amount: formatMoney(Math.round(deed.hotelCost / 2), currencySymbol),
+                    })
+                  )}
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   {bankSupply.remainingHouses >= 4
-                    ? t('deed.downgradeTo4Ok')
-                    : t('deed.downgradeTo4Need', { count: bankSupply.remainingHouses })}
+                    ? dUnit(t('deed.downgradeTo4Ok'))
+                    : dUnit(t('deed.downgradeTo4Need', { count: bankSupply.remainingHouses }))}
                 </p>
               </button>
 
@@ -1676,15 +1703,17 @@ export const DeedCardModal = memo(function DeedCardModal({
                 }`}
               >
                 <p className="font-bold text-slate-900 dark:text-slate-100">
-                  {t('deed.sellHotelAllBtn', {
-                    amount: formatMoney(
-                      Math.round((deed.houseCost * 4 + deed.hotelCost) / 2),
-                      currencySymbol
-                    ),
-                  })}
+                  {dUnit(
+                    t('deed.sellHotelAllBtn', {
+                      amount: formatMoney(
+                        Math.round((deed.houseCost * 4 + deed.hotelCost) / 2),
+                        currencySymbol
+                      ),
+                    })
+                  )}
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  {t('deed.sellHotelAllOk')}
+                  {dUnit(t('deed.sellHotelAllOk'))}
                 </p>
               </button>
             </div>
@@ -1692,7 +1721,7 @@ export const DeedCardModal = memo(function DeedCardModal({
 
           {sellBuildingMode === 'bank' && deed && !deed.hasHotel && (
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              {t('deed.sellOneHouseDesc', { name: deed.propertyName })}
+              {dUnit(t('deed.sellOneHouseDesc', { name: deed.propertyName }))}
             </p>
           )}
 
@@ -1700,7 +1729,7 @@ export const DeedCardModal = memo(function DeedCardModal({
             <div className="space-y-2.5 text-xs">
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
                 {t('deed.sendBuildingDesc', {
-                  type: deed.hasHotel ? t('playerDeeds.hotel') : t('playerDeeds.houseSingle'),
+                  type: deed.hasHotel ? devLabels.majorSingular : devLabels.unitSingular,
                 })}
               </p>
 
@@ -1740,7 +1769,7 @@ export const DeedCardModal = memo(function DeedCardModal({
                     {eligibleBuildingDestSpaces.length === 0 ? (
                       <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
                         {t('deed.noEligibleDest', {
-                          type: deed.hasHotel ? t('playerDeeds.hotel') : t('playerDeeds.houseSingle'),
+                          type: deed.hasHotel ? devLabels.majorSingular : devLabels.unitSingular,
                         })}
                       </p>
                     ) : (
@@ -1762,10 +1791,10 @@ export const DeedCardModal = memo(function DeedCardModal({
                                   count: item.deed.houses,
                                   unit:
                                     item.deed.houses === 1
-                                      ? t('playerDeeds.houseSingle')
-                                      : t('playerDeeds.housePlural'),
+                                      ? devLabels.unitSingular
+                                      : devLabels.unitPlural,
                                 })
-                              : t('deed.noHousesYet'),
+                              : dUnit(t('deed.noHousesYet')),
                           icon: (
                             <span
                               className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"

@@ -3074,6 +3074,26 @@ class FirebaseRoomService {
             ? updates.communityChestDeckName.trim()
             : prev.communityChestDeckName?.trim() || ''
         ).slice(0, 40);
+        const resolvedDevUnitS = (
+          updates.developmentUnitSingular !== undefined
+            ? updates.developmentUnitSingular.trim()
+            : prev.developmentUnitSingular?.trim() || ''
+        ).slice(0, 24);
+        const resolvedDevUnitP = (
+          updates.developmentUnitPlural !== undefined
+            ? updates.developmentUnitPlural.trim()
+            : prev.developmentUnitPlural?.trim() || ''
+        ).slice(0, 24);
+        const resolvedDevMajorS = (
+          updates.developmentMajorSingular !== undefined
+            ? updates.developmentMajorSingular.trim()
+            : prev.developmentMajorSingular?.trim() || ''
+        ).slice(0, 24);
+        const resolvedDevMajorP = (
+          updates.developmentMajorPlural !== undefined
+            ? updates.developmentMajorPlural.trim()
+            : prev.developmentMajorPlural?.trim() || ''
+        ).slice(0, 24);
         const rawAccent = (updates.boardAccentColor ?? prev.boardAccentColor ?? '').trim();
         const resolvedAccentColor = /^#[0-9A-Fa-f]{6}$/.test(rawAccent)
           ? rawAccent.toUpperCase()
@@ -3092,6 +3112,10 @@ class FirebaseRoomService {
           ...(resolvedNewspaperName ? { newspaperName: resolvedNewspaperName } : {}),
           ...(resolvedChanceDeckName ? { chanceDeckName: resolvedChanceDeckName } : {}),
           ...(resolvedChestDeckName ? { communityChestDeckName: resolvedChestDeckName } : {}),
+          ...(resolvedDevUnitS ? { developmentUnitSingular: resolvedDevUnitS } : {}),
+          ...(resolvedDevUnitP ? { developmentUnitPlural: resolvedDevUnitP } : {}),
+          ...(resolvedDevMajorS ? { developmentMajorSingular: resolvedDevMajorS } : {}),
+          ...(resolvedDevMajorP ? { developmentMajorPlural: resolvedDevMajorP } : {}),
           ...(resolvedAccentColor ? { boardAccentColor: resolvedAccentColor } : {}),
           ...(resolvedSurfaceColor ? { boardSurfaceColor: resolvedSurfaceColor } : {}),
           startingCash:
@@ -10623,6 +10647,18 @@ class FirebaseRoomService {
         newspaperName: (setup.meta.newspaperName?.trim() || prevSettings.newspaperName?.trim() || 'The Mono Chronicle').slice(0, 48),
         ...(resolvedChanceDeckName ? { chanceDeckName: resolvedChanceDeckName } : {}),
         ...(resolvedChestDeckName ? { communityChestDeckName: resolvedChestDeckName } : {}),
+        ...(setup.meta.developmentUnitSingular?.trim()
+          ? { developmentUnitSingular: setup.meta.developmentUnitSingular.trim().slice(0, 24) }
+          : {}),
+        ...(setup.meta.developmentUnitPlural?.trim()
+          ? { developmentUnitPlural: setup.meta.developmentUnitPlural.trim().slice(0, 24) }
+          : {}),
+        ...(setup.meta.developmentMajorSingular?.trim()
+          ? { developmentMajorSingular: setup.meta.developmentMajorSingular.trim().slice(0, 24) }
+          : {}),
+        ...(setup.meta.developmentMajorPlural?.trim()
+          ? { developmentMajorPlural: setup.meta.developmentMajorPlural.trim().slice(0, 24) }
+          : {}),
         ...(setup.meta.accentColor && /^#[0-9A-Fa-f]{6}$/.test(setup.meta.accentColor)
           ? { boardAccentColor: setup.meta.accentColor.toUpperCase() }
           : prevSettings.boardAccentColor

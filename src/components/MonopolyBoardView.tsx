@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Clock,
   Crown,
+  Dices,
   Eye,
   Gavel,
   Home,
@@ -58,9 +59,11 @@ import {
   formatMortgageCountdown,
   formatTileRoundsShort,
   formatTimeShort,
+  getDevelopmentLabels,
   getJailBailFine,
   getMortgageDefaultRounds,
   hasSinhalaBoardTheme,
+  type DevelopmentLabels,
 } from '../utils/format';
 import { getSharedDoublesState } from '../utils/rentHelpers';
 import { playBoardStep, playCardDraw } from '../utils/soundEffects';
@@ -114,6 +117,7 @@ interface BoardTileCellProps {
   mortgageDefaultRounds: number;
   currency: string;
   currentTurnPlayerId?: string;
+  devLabels: DevelopmentLabels;
   onSelect: (space: BoardSpaceConfig) => void;
 }
 
@@ -133,6 +137,7 @@ const BoardTileCell = memo(function BoardTileCell({
   mortgageDefaultRounds,
   currency,
   currentTurnPlayerId,
+  devLabels,
   onSelect,
 }: BoardTileCellProps) {
   const { t } = useTranslation();
@@ -234,7 +239,7 @@ const BoardTileCell = memo(function BoardTileCell({
           {isCityProperty && deed && deed.ownershipStatus === 'owned' && deed.hasHotel && (
             <MiniHotel
               size={pos.side === 'left' || pos.side === 'right' ? 13 : 16}
-              title={t('playerDeeds.hotel')}
+              title={devLabels.majorSingular}
             />
           )}
           {isCityProperty &&
@@ -246,7 +251,7 @@ const BoardTileCell = memo(function BoardTileCell({
               <MiniHouse
                 key={idx}
                 size={pos.side === 'left' || pos.side === 'right' ? 10 : 12}
-                title={`${deed.houses} ${deed.houses === 1 ? t('playerDeeds.houseSingle') : t('playerDeeds.housePlural')}`}
+                title={`${deed.houses} ${deed.houses === 1 ? devLabels.unitSingular : devLabels.unitPlural}`}
               />
             ))}
         </div>
@@ -474,6 +479,16 @@ export function MonopolyBoardView() {
   );
 
   const currency = room.settings?.currencySymbol || '$';
+  const devLabels = useMemo(
+    () =>
+      getDevelopmentLabels(room.settings, {
+        unitSingular: t('playerDeeds.houseSingle'),
+        unitPlural: t('playerDeeds.housePlural'),
+        majorSingular: t('playerDeeds.hotel'),
+        majorPlural: t('settings.hotelsLabel'),
+      }),
+    [room.settings, t]
+  );
   const currentPlayer =
     room.players.find((p) => p.id === room.currentPlayerId) || null;
   const isBanker = Boolean(currentPlayer?.isBanker);
@@ -1349,9 +1364,22 @@ export function MonopolyBoardView() {
         text = text.split('Community Chest').join(chestDeckLabel);
       }
 
+      if (devLabels.hasCustomMajor) {
+        text = text.replace(/\bHotels\b/g, devLabels.majorPlural);
+        text = text.replace(/\bhotels\b/g, devLabels.majorPlural.toLowerCase());
+        text = text.replace(/\bHotel\b/g, devLabels.majorSingular);
+        text = text.replace(/\bhotel\b/g, devLabels.majorSingular.toLowerCase());
+      }
+      if (devLabels.hasCustomUnit) {
+        text = text.replace(/\bHouses\b/g, devLabels.unitPlural);
+        text = text.replace(/\bhouses\b/g, devLabels.unitPlural.toLowerCase());
+        text = text.replace(/\bHouse\b/g, devLabels.unitSingular);
+        text = text.replace(/\bhouse\b/g, devLabels.unitSingular.toLowerCase());
+      }
+
       return text;
     },
-    [activityThemeReplacements, chanceDeckLabel, chestDeckLabel, getSpaceName]
+    [activityThemeReplacements, chanceDeckLabel, chestDeckLabel, devLabels, getSpaceName]
   );
 
   const resolvedActivityItems = useMemo(
@@ -1497,14 +1525,14 @@ export function MonopolyBoardView() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 min-h-[38px] text-xs">
-            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title={t('board.remainingHousesTitle')}>
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title={devLabels.hasCustomUnit ? `${devLabels.unitPlural} (${bankSupply.remainingHouses}/${BANK_TOTAL_HOUSES})` : t('board.remainingHousesTitle')}>
               <Home size={13} className="text-emerald-600 dark:text-emerald-400" />
               <span className="font-num font-bold">
                 {bankSupply.remainingHouses}/{BANK_TOTAL_HOUSES}
               </span>
             </span>
             <span className="text-slate-300 dark:text-slate-600">·</span>
-            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title={t('board.remainingHotelsTitle')}>
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200" title={devLabels.hasCustomMajor ? `${devLabels.majorPlural} (${bankSupply.remainingHotels}/${BANK_TOTAL_HOTELS})` : t('board.remainingHotelsTitle')}>
               <Building2 size={13} className="text-rose-600 dark:text-rose-400" />
               <span className="font-num font-bold">
                 {bankSupply.remainingHotels}/{BANK_TOTAL_HOTELS}
@@ -1607,6 +1635,7 @@ export function MonopolyBoardView() {
                         mortgageDefaultRounds={mortgageDefaultRounds}
                         currency={currency}
                         currentTurnPlayerId={board?.currentTurnPlayerId}
+                        devLabels={devLabels}
                         onSelect={handleSpaceClick}
                       />
                     );
@@ -1698,6 +1727,8 @@ export function MonopolyBoardView() {
                                 ? t('board.rollAgain')
                                 : t('board.rollDice')
                           }
+                          buttonWrapperClassName="hidden md:flex"
+                          helperClassName="hidden md:block"
                           rollTrigger={board?.lastRoll?.rollId}
                           rolledByName={board?.lastRoll?.rolledByName}
                           helperText={
@@ -1886,18 +1917,12 @@ export function MonopolyBoardView() {
               </div>
             </div>
 
-            {/* Anchored Bottom Zoom Bar (flat, shadow-free, fixed height, zero layout shift) */}
-            <div className="absolute bottom-1.5 inset-x-2 sm:bottom-2 sm:inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
-              <p className="hidden sm:block text-[11px] font-medium text-slate-600 dark:text-slate-400 truncate pl-1 transition-opacity duration-150">
-                {zoom > 1.02
-                  ? t('board.zoomPanHint')
-                  : t('board.zoomDefaultHint')}
-              </p>
-
+            {/* Anchored Bottom Zoom Bar (flat, shadow-free, fixed height, zoom hints hidden) */}
+            <div className="absolute bottom-1.5 inset-x-2 sm:bottom-2 sm:inset-x-3 z-20 flex items-center justify-end gap-2 pointer-events-none">
               <div
                 role="toolbar"
                 aria-label={t('board.zoomToolbarAria')}
-                className="ml-auto pointer-events-auto select-none inline-flex items-center gap-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-0.5"
+                className="pointer-events-auto select-none inline-flex items-center gap-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-0.5"
               >
                 <button
                   type="button"
@@ -1994,7 +2019,7 @@ export function MonopolyBoardView() {
           <div
             className={`${
               mobilePanelTab === 'controls' ? 'block' : 'hidden md:block'
-            } w-full max-w-full box-border overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 pb-5 lg:pb-4 space-y-3`}
+            } w-full max-w-full box-border overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4 space-y-3`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <h2 className="font-display font-bold text-base text-slate-900 dark:text-slate-100">
@@ -2045,87 +2070,6 @@ export function MonopolyBoardView() {
             )}
 
             <div className="flex flex-col gap-2">
-              {isMyTurn && awaitingCardDeck && !activePendingCard && (
-                <button
-                  type="button"
-                  disabled={drawingCard}
-                  onClick={() => void handleDrawCard(awaitingCardDeck)}
-                  className={`w-full min-h-[44px] px-4 rounded-xl disabled:opacity-50 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
-                    awaitingCardDeck === 'chance'
-                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                      : 'bg-sky-600 hover:bg-sky-700 text-white'
-                  }`}
-                >
-                  <Sparkles size={15} />
-                  {drawingCard
-                    ? t('board.drawing')
-                    : t('board.drawDeckBtn', {
-                        deck: awaitingCardDeck === 'chance' ? chanceDeckLabel : chestDeckLabel,
-                      })}
-                </button>
-              )}
-
-              {activePendingCard && (
-                <button
-                  type="button"
-                  onClick={() => setCardModalMinimized(false)}
-                  className={`w-full min-h-[44px] px-4 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
-                    activePendingCard.deck === 'chance'
-                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                      : 'bg-sky-600 hover:bg-sky-700 text-white'
-                  }`}
-                >
-                  <Sparkles size={15} />
-                  {t('board.viewPendingCard')}
-                </button>
-              )}
-
-              {myPendingLanding && (
-                <button
-                  type="button"
-                  onClick={() => setLandingActionMinimized(false)}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <ReceiptText size={15} />
-                  {myPendingLanding.type === 'tax'
-                    ? t('board.payTaxAmount', { amount: formatMoney(myPendingLanding.amount, currency) })
-                    : t('board.payRentAmount', { amount: formatMoney(myPendingLanding.amount, currency) })}
-                </button>
-              )}
-
-              {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
-                <button
-                  type="button"
-                  onClick={() => dispatch(setDecisionModalMinimized(false))}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Gavel size={15} />
-                  {t('board.buyOrAuctionProperty')}
-                </button>
-              )}
-
-              {activeAuction && (
-                <button
-                  type="button"
-                  onClick={() => dispatch(setAuctionModalMinimized(false))}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-sm font-num tabular-nums inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Gavel size={15} />
-                  {t('board.openLiveAuctionSec', { sec: auctionSecondsLeft })}
-                </button>
-              )}
-
-              {canEndTurn && (
-                <button
-                  type="button"
-                  disabled={endingTurn}
-                  onClick={() => void handleEndTurn(false)}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white font-semibold text-sm transition-colors"
-                >
-                  {endingTurn ? t('board.endingTurn') : t('board.endMyTurn')}
-                </button>
-              )}
-
               {isBanker && !isMyTurn && (
                 <button
                   type="button"
@@ -2247,6 +2191,112 @@ export function MonopolyBoardView() {
                   </AnimatePresence>
                 </div>
               )}
+
+              {/* Mobile-only single turn control cluster placed cleanly BELOW all other board actions */}
+              <div className="md:hidden pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
+                {isMyTurn && awaitingCardDeck && !activePendingCard && (
+                  <button
+                    type="button"
+                    disabled={drawingCard}
+                    onClick={() => void handleDrawCard(awaitingCardDeck)}
+                    className={`w-full min-h-[44px] px-4 rounded-xl disabled:opacity-50 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
+                      awaitingCardDeck === 'chance'
+                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                        : 'bg-sky-600 hover:bg-sky-700 text-white'
+                    }`}
+                  >
+                    <Sparkles size={15} />
+                    {drawingCard
+                      ? t('board.drawing')
+                      : t('board.drawDeckBtn', {
+                          deck: awaitingCardDeck === 'chance' ? chanceDeckLabel : chestDeckLabel,
+                        })}
+                  </button>
+                )}
+
+                {activePendingCard && (
+                  <button
+                    type="button"
+                    onClick={() => setCardModalMinimized(false)}
+                    className={`w-full min-h-[44px] px-4 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors ${
+                      activePendingCard.deck === 'chance'
+                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                        : 'bg-sky-600 hover:bg-sky-700 text-white'
+                    }`}
+                  >
+                    <Sparkles size={15} />
+                    {t('board.viewPendingCard')}
+                  </button>
+                )}
+
+                {myPendingLanding && (
+                  <button
+                    type="button"
+                    onClick={() => setLandingActionMinimized(false)}
+                    className="w-full min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <ReceiptText size={15} />
+                    {myPendingLanding.type === 'tax'
+                      ? t('board.payTaxAmount', { amount: formatMoney(myPendingLanding.amount, currency) })
+                      : t('board.payRentAmount', { amount: formatMoney(myPendingLanding.amount, currency) })}
+                  </button>
+                )}
+
+                {isMyTurn && turnPhase === 'awaiting_purchase_decision' && (
+                  <button
+                    type="button"
+                    onClick={() => dispatch(setDecisionModalMinimized(false))}
+                    className="w-full min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Gavel size={15} />
+                    {t('board.buyOrAuctionProperty')}
+                  </button>
+                )}
+
+                {activeAuction && (
+                  <button
+                    type="button"
+                    onClick={() => dispatch(setAuctionModalMinimized(false))}
+                    className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-sm font-num tabular-nums inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Gavel size={15} />
+                    {t('board.openLiveAuctionSec', { sec: auctionSecondsLeft })}
+                  </button>
+                )}
+
+                {!canEndTurn && (
+                  <button
+                    type="button"
+                    disabled={!canRoll || rolling}
+                    onClick={() => void handleRollDice()}
+                    className={`w-full min-h-[46px] px-4 rounded-xl disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 font-display font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                      hasDoublesBonus && canRoll
+                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                  >
+                    <Dices size={18} className={rolling ? 'animate-spin' : ''} />
+                    {rolling
+                      ? t('board.rolling')
+                      : currentPlayer?.inJail
+                        ? t('board.rollForDoubles')
+                        : hasDoublesBonus
+                          ? t('board.rollAgain')
+                          : t('board.rollDice')}
+                  </button>
+                )}
+
+                {canEndTurn && (
+                  <button
+                    type="button"
+                    disabled={endingTurn}
+                    onClick={() => void handleEndTurn(false)}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white font-display font-bold text-sm transition-colors"
+                  >
+                    {endingTurn ? t('board.endingTurn') : t('board.endMyTurn')}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -2579,9 +2629,9 @@ export function MonopolyBoardView() {
                             {deed.ownershipStatus === 'mortgaged'
                               ? t('common.mortgaged')
                               : deed.hasHotel
-                                ? t('playerDeeds.oneHotel')
+                                ? `1 ${devLabels.majorSingular}`
                                 : deed.houses > 0
-                                  ? `${deed.houses} ${deed.houses === 1 ? t('playerDeeds.houseSingle') : t('playerDeeds.housePlural')}`
+                                  ? `${deed.houses} ${deed.houses === 1 ? devLabels.unitSingular : devLabels.unitPlural}`
                                   : ownsFullGroup
                                     ? t('board.fullSet2x')
                                     : t('playerDeeds.owned')}

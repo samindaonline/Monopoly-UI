@@ -383,212 +383,127 @@ html[lang="si"] .si-compact-actionbar button,
   background-color: rgba(100, 116, 139, 0.72);
 }
 
-/* 3D Dice Cube helpers */
-.dice3d-scene {
-  perspective: 720px;
-  perspective-origin: 50% 42%;
-}
-
-.dice3d-cube {
-  position: relative;
-  transform-style: preserve-3d;
-  will-change: transform;
-}
-
-.dice3d-face {
-  position: absolute;
-  inset: 0;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.dice3d-core-face {
-  position: absolute;
-  backface-visibility: visible;
-  -webkit-backface-visibility: visible;
-}
-
-/* Branded House-Building Loading Animation (lightweight SVG + CSS loop) */
-@keyframes monivo-house-foundation {
-  0%, 3% {
-    stroke-dashoffset: 100;
-    opacity: 0;
+/* Branded 2D Rolling Dice Loading Animation (lightweight inline SVG + CSS keyframes) */
+@keyframes monivo-die-roll-a {
+  0%, 8% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
   }
-  6% {
-    opacity: 1;
+  26% {
+    transform: translate3d(-4px, -22px, 0) rotate(-145deg);
   }
-  18%, 85% {
-    stroke-dashoffset: 0;
-    opacity: 1;
+  44% {
+    transform: translate3d(2px, -3px, 0) rotate(-325deg);
   }
-  94%, 100% {
-    stroke-dashoffset: 0;
-    opacity: 0;
+  56% {
+    transform: translate3d(-1px, -11px, 0) rotate(-360deg);
+  }
+  68%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-360deg);
   }
 }
 
-@keyframes monivo-house-walls {
-  0%, 15% {
-    transform: scaleY(0);
-    opacity: 0;
+@keyframes monivo-die-roll-b {
+  0%, 14% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
   }
-  20% {
-    opacity: 1;
+  34% {
+    transform: translate3d(5px, -24px, 0) rotate(160deg);
   }
-  36%, 85% {
-    transform: scaleY(1);
-    opacity: 1;
+  52% {
+    transform: translate3d(-2px, -3px, 0) rotate(330deg);
   }
-  94%, 100% {
-    transform: scaleY(1);
-    opacity: 0;
+  64% {
+    transform: translate3d(1px, -10px, 0) rotate(360deg);
   }
-}
-
-@keyframes monivo-house-roof {
-  0%, 32% {
-    transform: translateY(-12px) scale(0.94);
-    opacity: 0;
-  }
-  52%, 85% {
-    transform: translateY(0) scale(1);
-    opacity: 1;
-  }
-  94%, 100% {
-    transform: translateY(0) scale(1);
-    opacity: 0;
+  76%, 100% {
+    transform: translate3d(0, 0, 0) rotate(360deg);
   }
 }
 
-@keyframes monivo-house-chimney {
-  0%, 40% {
-    transform: scaleY(0);
-    opacity: 0;
-  }
-  54%, 85% {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-  94%, 100% {
-    transform: scaleY(1);
-    opacity: 0;
-  }
-}
-
-@keyframes monivo-house-door {
-  0%, 50% {
-    transform: scaleY(0.2);
-    opacity: 0;
-  }
-  64%, 85% {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-  94%, 100% {
-    transform: scaleY(1);
-    opacity: 0;
-  }
-}
-
-@keyframes monivo-house-window {
-  0%, 56% {
-    transform: scale(0.35);
-    opacity: 0;
-  }
-  68% {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-  74%, 85% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  94%, 100% {
-    transform: scale(1);
-    opacity: 0;
-  }
-}
-
-@keyframes monivo-house-glow {
-  0%, 64% {
-    transform: scaleX(0.75);
-    opacity: 0;
-  }
-  76% {
-    transform: scaleX(1.05);
-    opacity: 0.35;
-  }
-  86%, 100% {
+@keyframes monivo-die-shadow-a {
+  0%, 8% {
     transform: scaleX(1);
-    opacity: 0;
+    opacity: 0.24;
+  }
+  26% {
+    transform: scaleX(0.55);
+    opacity: 0.09;
+  }
+  44% {
+    transform: scaleX(1.06);
+    opacity: 0.28;
+  }
+  56% {
+    transform: scaleX(0.76);
+    opacity: 0.14;
+  }
+  68%, 100% {
+    transform: scaleX(1);
+    opacity: 0.24;
   }
 }
 
-.monivo-house-foundation {
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-  animation: monivo-house-foundation 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+@keyframes monivo-die-shadow-b {
+  0%, 14% {
+    transform: scaleX(1);
+    opacity: 0.22;
+  }
+  34% {
+    transform: scaleX(0.52);
+    opacity: 0.08;
+  }
+  52% {
+    transform: scaleX(1.06);
+    opacity: 0.26;
+  }
+  64% {
+    transform: scaleX(0.78);
+    opacity: 0.13;
+  }
+  76%, 100% {
+    transform: scaleX(1);
+    opacity: 0.22;
+  }
 }
 
-.monivo-house-walls {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: monivo-house-walls 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-.monivo-house-roof {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: monivo-house-roof 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-.monivo-house-chimney {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: monivo-house-chimney 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-.monivo-house-door {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: monivo-house-door 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-.monivo-house-window {
+.monivo-die-a {
   transform-box: fill-box;
   transform-origin: center center;
-  animation: monivo-house-window 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform;
+  animation: monivo-die-roll-a 1.85s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-.monivo-house-glow {
+.monivo-die-b {
   transform-box: fill-box;
   transform-origin: center center;
-  animation: monivo-house-glow 2.8s ease-out infinite;
+  will-change: transform;
+  animation: monivo-die-roll-b 1.85s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.monivo-die-shadow-a {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: monivo-die-shadow-a 1.85s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.monivo-die-shadow-b {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: monivo-die-shadow-b 1.85s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .monivo-house-foundation,
-  .monivo-house-walls,
-  .monivo-house-roof,
-  .monivo-house-chimney,
-  .monivo-house-door,
-  .monivo-house-window,
-  .monivo-house-glow {
+  .monivo-die-a,
+  .monivo-die-b,
+  .monivo-die-shadow-a,
+  .monivo-die-shadow-b {
     animation: none !important;
     transform: none !important;
-    stroke-dashoffset: 0 !important;
   }
 
-  .monivo-house-foundation,
-  .monivo-house-walls,
-  .monivo-house-roof,
-  .monivo-house-chimney,
-  .monivo-house-door,
-  .monivo-house-window {
-    opacity: 1 !important;
-  }
-
-  .monivo-house-glow {
+  .monivo-die-shadow-a,
+  .monivo-die-shadow-b {
     opacity: 0.2 !important;
   }
 }
+
