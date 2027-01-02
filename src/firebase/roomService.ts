@@ -1860,7 +1860,12 @@ class FirebaseRoomService {
         return false;
       }
       store.dispatch(setActionBannerError(this.extractFriendlyErrorMessage(error)));
-      logFirestoreError(error, OperationType.WRITE, `rooms/${code}/${pathLabel}`);
+      const ctxErr = error as { __firestorePath?: string; __firestoreOp?: OperationType };
+      logFirestoreError(
+        error,
+        ctxErr?.__firestoreOp ?? OperationType.WRITE,
+        ctxErr?.__firestorePath ?? `rooms/${code}/${pathLabel}`
+      );
       return false;
     }
   }
@@ -2669,7 +2674,7 @@ class FirebaseRoomService {
             id: ntfId,
             category: 'room',
             title: 'Player Declared Bankrupt',
-            message: `${String(liveData.name || player.name)} formally declared bankruptcy facing ${formatMoneySimple(currency, eligibility.totalAmountOwed)} owed against ${formatMoneySimple(currency, liveMaxLiquidatable)} max liquidatable assets.`.slice(0, 220),
+            message: `${String(liveData.name || player.name)} formally declared bankruptcy facing ${formatMoneySimple(currency, eligibility.totalAmountOwed)} owed against ${formatMoneySimple(currency, liveMaxLiquidatable)} max liquidatable assets.`.slice(0, 200),
             amount: Math.min(100000000, Math.max(0, Math.round(eligibility.totalAmountOwed))),
             highlight: true,
             createdBy: uid,
@@ -3103,8 +3108,8 @@ class FirebaseRoomService {
           ? rawSurface.toUpperCase()
           : '';
         const nextSettings: RoomSettings = {
-          name: (updates.name?.trim() || prev.name).slice(0, 40),
-          currencySymbol: (updates.currencySymbol || prev.currencySymbol).slice(0, 4),
+          name: (updates.name?.trim() || prev.name || DEFAULT_THEME_NAME).slice(0, 40),
+          currencySymbol: (updates.currencySymbol?.trim() || prev.currencySymbol || '$').slice(0, 4),
           ...(resolvedCurrencyCode ? { currencyCode: resolvedCurrencyCode } : {}),
           ...(resolvedThemeName ? { themeName: resolvedThemeName } : {}),
           ...(resolvedBoardName ? { boardName: resolvedBoardName } : {}),
@@ -10670,25 +10675,38 @@ class FirebaseRoomService {
             ? { boardSurfaceColor: prevSettings.boardSurfaceColor }
             : {}),
         startingCash:
-          setup.settings?.startingCash !== undefined
+          setup.settings?.startingCash !== undefined && Number.isFinite(setup.settings.startingCash)
             ? Math.max(0, Math.min(1000000, Math.round(setup.settings.startingCash)))
             : prevSettings.startingCash,
         passGoAmount: nextPassGo,
         jailBailFine:
-          setup.settings?.jailBailFine !== undefined
+          setup.settings?.jailBailFine !== undefined && Number.isFinite(setup.settings.jailBailFine)
             ? Math.max(0, Math.min(100000, Math.round(setup.settings.jailBailFine)))
             : getJailBailFine(prevSettings),
         mortgageDefaultRounds:
-          setup.settings?.mortgageDefaultRounds !== undefined
+          setup.settings?.mortgageDefaultRounds !== undefined &&
+          Number.isFinite(setup.settings.mortgageDefaultRounds)
             ? Math.max(0, Math.min(50, Math.round(setup.settings.mortgageDefaultRounds)))
             : getMortgageDefaultRounds(prevSettings),
         unlimitedBank: Boolean(prevSettings.unlimitedBank),
       };
 
-      // Fetch current Firestore snapshots to safely preserve live ownership & clear obsolete cards
+      const tagError = (err: unknown, path: string, op: OperationType): never => {
+        if (err && typeof err === 'object') {
+          (err as { __firestorePath?: string; __firestoreOp?: OperationType }).__firestorePath = path;
+          (err as { __firestorePath?: string; __firestoreOp?: OperationType }).__firestoreOp = op;
+        }
+        throw err;
+      };
+
+      // Fetch current Firestore snapshots with safe bounds to preserve live ownership & clear obsolete cards
       const [spacesSnap, cardsSnap] = await Promise.all([
-        getDocs(collection(db, 'rooms', code, 'boardSpaces')),
-        getDocs(collection(db, 'rooms', code, 'boardCards')),
+        getDocs(query(collection(db, 'rooms', code, 'boardSpaces'), limit(40))).catch((err) =>
+          tagError(err, `rooms/${code}/boardSpaces`, OperationType.LIST)
+        ),
+        getDocs(query(collection(db, 'rooms', code, 'boardCards'), limit(120))).catch((err) =>
+          tagError(err, `rooms/${code}/boardCards`, OperationType.LIST)
+        ),
       ]);
 
       const existingSpacesById = new Map<string, Record<string, unknown>>();
@@ -10696,17 +10714,16 @@ class FirebaseRoomService {
         existingSpacesById.set(d.id, d.data());
       }
 
-      const batch = writeBatch(db);
-
-      // Update room settings (themeName, currencySymbol, currencyCode, goSalary, deck names, optional rules)
-      batch.update(roomRef, {
+      // Step 1: Update room settings first so subsequent board writes see committed room metadata
+      await updateDoc(roomRef, {
         settings: nextSettings,
         updatedAt: serverTimestamp(),
-      });
+      }).catch((err) => tagError(err, `rooms/${code}`, OperationType.UPDATE));
 
       const importedOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
+      const spaceWrites: Array<{ id: string; payload: Record<string, unknown> }> = [];
 
-      // Write all 40 board tiles while safely preserving active ownership/buildings on deed spaces
+      // Prepare all 40 board tiles while safely preserving active ownership/buildings on deed spaces
       for (const tile of setup.tiles) {
         const baseSpace = MONOPOLY_GLOBAL_SPACES[tile.index];
         if (!baseSpace) continue;
@@ -10771,7 +10788,7 @@ class FirebaseRoomService {
           if (
             (prevStatus === 'owned' || prevStatus === 'mortgaged') &&
             typeof existing.ownerId === 'string' &&
-            existing.ownerId
+            /^[a-zA-Z0-9_-]{1,128}$/.test(existing.ownerId)
           ) {
             payload.ownershipStatus = prevStatus;
             payload.ownerId = existing.ownerId;
@@ -10806,30 +10823,68 @@ class FirebaseRoomService {
           }
         }
 
-        batch.set(doc(db, 'rooms', code, 'boardSpaces', baseSpace.id), payload);
+        spaceWrites.push({ id: baseSpace.id, payload });
+      }
+
+      // Step 2: Commit boardSpaces in safe chunks of 20
+      const CHUNK_SIZE = 20;
+      for (let i = 0; i < spaceWrites.length; i += CHUNK_SIZE) {
+        const chunk = spaceWrites.slice(i, i + CHUNK_SIZE);
+        const spaceBatch = writeBatch(db);
+        for (const item of chunk) {
+          spaceBatch.set(doc(db, 'rooms', code, 'boardSpaces', item.id), item.payload);
+        }
+        await spaceBatch
+          .commit()
+          .catch((err) => tagError(err, `rooms/${code}/boardSpaces`, OperationType.WRITE));
       }
 
       const themeSpaces = buildThemeSpaces(importedOverrides, nextSettings);
 
-      // Replace Chance & Community Chest card decks cleanly
-      const allIncomingCards = [...setup.chanceCards, ...setup.communityChestCards];
+      // Step 3: Replace Chance & Community Chest card decks cleanly in chunks of 20
+      const allIncomingCards = [...setup.chanceCards, ...setup.communityChestCards].filter((c) =>
+        /^[a-zA-Z0-9_-]{1,64}$/.test(c.id)
+      );
       const incomingIds = new Set(allIncomingCards.map((c) => c.id));
+      const cardOps: Array<
+        | { kind: 'delete'; id: string }
+        | { kind: 'set'; id: string; data: Record<string, unknown> }
+      > = [];
       for (const existingCard of cardsSnap.docs) {
         if (!incomingIds.has(existingCard.id)) {
-          batch.delete(doc(db, 'rooms', code, 'boardCards', existingCard.id));
+          cardOps.push({ kind: 'delete', id: existingCard.id });
         }
       }
       for (const card of allIncomingCards) {
         const cardDoc = buildFirestoreBoardCardDoc(card, nextPassGo, themeSpaces);
-        batch.set(doc(db, 'rooms', code, 'boardCards', card.id), {
-          ...cardDoc,
-          updatedAt: serverTimestamp(),
+        cardOps.push({
+          kind: 'set',
+          id: card.id,
+          data: {
+            ...cardDoc,
+            updatedAt: serverTimestamp(),
+          },
         });
       }
+      for (let i = 0; i < cardOps.length; i += CHUNK_SIZE) {
+        const chunk = cardOps.slice(i, i + CHUNK_SIZE);
+        const cardBatch = writeBatch(db);
+        for (const op of chunk) {
+          const ref = doc(db, 'rooms', code, 'boardCards', op.id);
+          if (op.kind === 'delete') {
+            cardBatch.delete(ref);
+          } else {
+            cardBatch.set(ref, op.data);
+          }
+        }
+        await cardBatch
+          .commit()
+          .catch((err) => tagError(err, `rooms/${code}/boardCards`, OperationType.WRITE));
+      }
 
-      // Broadcast notification to all players
+      // Step 4: Broadcast notification to all players
       const ntfId = createSafeId('ntf');
-      batch.set(
+      await setDoc(
         doc(db, 'rooms', code, 'notifications', ntfId),
         buildNotificationDoc({
           id: ntfId,
@@ -10842,9 +10897,7 @@ class FirebaseRoomService {
           highlight: true,
           createdBy: uid,
         })
-      );
-
-      await batch.commit();
+      ).catch((err) => tagError(err, `rooms/${code}/notifications/${ntfId}`, OperationType.CREATE));
     }, 'importBoardSetup');
   }
 
@@ -10876,9 +10929,21 @@ class FirebaseRoomService {
         unlimitedBank: Boolean(prevSettings.unlimitedBank),
       };
 
+      const tagError = (err: unknown, path: string, op: OperationType): never => {
+        if (err && typeof err === 'object') {
+          (err as { __firestorePath?: string; __firestoreOp?: OperationType }).__firestorePath = path;
+          (err as { __firestorePath?: string; __firestoreOp?: OperationType }).__firestoreOp = op;
+        }
+        throw err;
+      };
+
       const [spacesSnap, cardsSnap] = await Promise.all([
-        getDocs(collection(db, 'rooms', code, 'boardSpaces')),
-        getDocs(collection(db, 'rooms', code, 'boardCards')),
+        getDocs(query(collection(db, 'rooms', code, 'boardSpaces'), limit(40))).catch((err) =>
+          tagError(err, `rooms/${code}/boardSpaces`, OperationType.LIST)
+        ),
+        getDocs(query(collection(db, 'rooms', code, 'boardCards'), limit(120))).catch((err) =>
+          tagError(err, `rooms/${code}/boardCards`, OperationType.LIST)
+        ),
       ]);
 
       const existingSpacesById = new Map<string, Record<string, unknown>>();
@@ -10886,12 +10951,12 @@ class FirebaseRoomService {
         existingSpacesById.set(d.id, d.data());
       }
 
-      const batch = writeBatch(db);
-      batch.update(roomRef, {
+      await updateDoc(roomRef, {
         settings: nextSettings,
         updatedAt: serverTimestamp(),
-      });
+      }).catch((err) => tagError(err, `rooms/${code}`, OperationType.UPDATE));
 
+      const spaceWrites: Array<{ id: string; payload: Record<string, unknown> }> = [];
       for (const baseSpace of MONOPOLY_GLOBAL_SPACES) {
         const existing = existingSpacesById.get(baseSpace.id);
         const d = baseSpace.defaultDeed;
@@ -10921,7 +10986,7 @@ class FirebaseRoomService {
           if (
             (prevStatus === 'owned' || prevStatus === 'mortgaged') &&
             typeof existing.ownerId === 'string' &&
-            existing.ownerId
+            /^[a-zA-Z0-9_-]{1,128}$/.test(existing.ownerId)
           ) {
             payload.ownershipStatus = prevStatus;
             payload.ownerId = existing.ownerId;
@@ -10956,25 +11021,60 @@ class FirebaseRoomService {
           }
         }
 
-        batch.set(doc(db, 'rooms', code, 'boardSpaces', baseSpace.id), payload);
+        spaceWrites.push({ id: baseSpace.id, payload });
+      }
+
+      const CHUNK_SIZE = 20;
+      for (let i = 0; i < spaceWrites.length; i += CHUNK_SIZE) {
+        const chunk = spaceWrites.slice(i, i + CHUNK_SIZE);
+        const spaceBatch = writeBatch(db);
+        for (const item of chunk) {
+          spaceBatch.set(doc(db, 'rooms', code, 'boardSpaces', item.id), item.payload);
+        }
+        await spaceBatch
+          .commit()
+          .catch((err) => tagError(err, `rooms/${code}/boardSpaces`, OperationType.WRITE));
       }
 
       const defaultCards = [...DEFAULT_CHANCE_CARDS, ...DEFAULT_COMMUNITY_CHEST_CARDS];
       const defaultIds = new Set(defaultCards.map((c) => c.id));
+      const cardOps: Array<
+        | { kind: 'delete'; id: string }
+        | { kind: 'set'; id: string; data: Record<string, unknown> }
+      > = [];
       for (const existingCard of cardsSnap.docs) {
         if (!defaultIds.has(existingCard.id)) {
-          batch.delete(doc(db, 'rooms', code, 'boardCards', existingCard.id));
+          cardOps.push({ kind: 'delete', id: existingCard.id });
         }
       }
       for (const card of defaultCards) {
-        batch.set(doc(db, 'rooms', code, 'boardCards', card.id), {
-          ...card,
-          updatedAt: serverTimestamp(),
+        cardOps.push({
+          kind: 'set',
+          id: card.id,
+          data: {
+            ...card,
+            updatedAt: serverTimestamp(),
+          },
         });
+      }
+      for (let i = 0; i < cardOps.length; i += CHUNK_SIZE) {
+        const chunk = cardOps.slice(i, i + CHUNK_SIZE);
+        const cardBatch = writeBatch(db);
+        for (const op of chunk) {
+          const ref = doc(db, 'rooms', code, 'boardCards', op.id);
+          if (op.kind === 'delete') {
+            cardBatch.delete(ref);
+          } else {
+            cardBatch.set(ref, op.data);
+          }
+        }
+        await cardBatch
+          .commit()
+          .catch((err) => tagError(err, `rooms/${code}/boardCards`, OperationType.WRITE));
       }
 
       const ntfId = createSafeId('ntf');
-      batch.set(
+      await setDoc(
         doc(db, 'rooms', code, 'notifications', ntfId),
         buildNotificationDoc({
           id: ntfId,
@@ -10984,9 +11084,7 @@ class FirebaseRoomService {
           highlight: true,
           createdBy: uid,
         })
-      );
-
-      await batch.commit();
+      ).catch((err) => tagError(err, `rooms/${code}/notifications/${ntfId}`, OperationType.CREATE));
     }, 'resetBoardToDefault');
   }
 
@@ -11673,7 +11771,7 @@ class FirebaseRoomService {
             id: ntfId,
             category: 'room',
             title: 'Payment Request Declined',
-            message: `Banker declined ${reqLabel} (${formatMoneySimple(currency, Number(data.amount || 0))}) from ${String(data.fromName || 'sender')} to ${String(data.toName || 'player')}.`.slice(0, 220),
+            message: `Banker declined ${reqLabel} (${formatMoneySimple(currency, Number(data.amount || 0))}) from ${String(data.fromName || 'sender')} to ${String(data.toName || 'player')}.`.slice(0, 200),
             amount: Math.min(100000000, Math.max(0, Math.round(Number(data.amount || 0)))),
             highlight: false,
             createdBy: uid,

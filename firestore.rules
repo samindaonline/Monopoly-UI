@@ -46,7 +46,13 @@ service cloud.firestore {
     function isRoomBankerOrOwner(roomCode) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/rooms/$(roomCode))
-        && get(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid;
+        && (
+          get(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
+          || (
+            !('ownerUid' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+            && get(/databases/$(database)/documents/rooms/$(roomCode)).data.bankerId == request.auth.uid
+          )
+        );
     }
 
     // Entity validation blueprints
@@ -516,7 +522,10 @@ service cloud.firestore {
       allow update: if isVerified()
         && isValidRoomCode(roomCode)
         && isValidRoom(incoming(), roomCode)
-        && incoming().ownerUid == existing().ownerUid
+        && (
+          ('ownerUid' in existing() && incoming().ownerUid == existing().ownerUid)
+          || (!('ownerUid' in existing()) && incoming().ownerUid == existing().bankerId)
+        )
         && incoming().bankerId == existing().bankerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -532,7 +541,7 @@ service cloud.firestore {
           // Action: Non-banker player leaves room
           || (
             request.auth.uid in existing().memberUids
-            && request.auth.uid != existing().ownerUid
+            && (!('ownerUid' in existing()) || request.auth.uid != existing().ownerUid)
             && request.auth.uid != existing().bankerId
             && !(request.auth.uid in incoming().memberUids)
             && existing().memberUids.hasAll(incoming().memberUids)
@@ -545,7 +554,10 @@ service cloud.firestore {
           )
           // Action: Room creator (Banker) manages room settings, board/dice/loans/trades activation, roll order, or membership
           || (
-            existing().ownerUid == request.auth.uid
+            (
+              existing().ownerUid == request.auth.uid
+              || (!('ownerUid' in existing()) && existing().bankerId == request.auth.uid)
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'agreementsEnabled', 'standaloneDice', 'updatedAt'])
           )
           // Action: Active member rolls standalone sidebar dice (atomic turnPhase + rollSeq lock)
@@ -622,7 +634,10 @@ service cloud.firestore {
 
       allow delete: if isVerified()
         && isValidRoomCode(roomCode)
-        && existing().ownerUid == request.auth.uid;
+        && (
+          existing().ownerUid == request.auth.uid
+          || (!('ownerUid' in existing()) && existing().bankerId == request.auth.uid)
+        );
 
       // Players subcollection
       match /players/{playerId} {
@@ -1034,7 +1049,13 @@ service cloud.firestore {
             isRoomBankerOrOwner(roomCode)
             || (
               existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
-              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
+              && (
+                getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
+                || (
+                  !('ownerUid' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data)
+                  && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.bankerId == request.auth.uid
+                )
+              )
             )
           )
           && incoming().updatedAt == request.time;
@@ -1198,14 +1219,16 @@ service cloud.firestore {
         allow update: if isVerified()
           && isValidId(spaceId)
           && isValidBoardSpaceOverride(incoming(), spaceId)
-          && isRoomMember(roomCode)
           && incoming().id == existing().id
           && incoming().index == existing().index
           && incoming().updatedAt == request.time
           && (
             isRoomBankerOrOwner(roomCode)
-            // Landed player buys unowned property or auction settles to highest bidder
             || (
+              isRoomMember(roomCode)
+              && (
+            // Landed player buys unowned property or auction settles to highest bidder
+            (
               existing().ownershipStatus == 'unowned'
               && (!('ownerId' in existing()) || existing().ownerId == null)
               && (isDirectLandedPurchaseClaim() || isAuctionAwardClaim())
@@ -1448,6 +1471,8 @@ service cloud.firestore {
                 )
               )
               && incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'lastTradeId', 'updatedAt'])
+            )
+              )
             )
           );
 
