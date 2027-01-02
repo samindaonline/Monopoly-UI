@@ -5,6 +5,7 @@ import { isSoundEnabled, setSoundEnabledPref } from '../../utils/soundEffects';
 import { applyTheme, getStoredTheme, setThemePref, type ThemeMode } from '../../utils/theme';
 import { clearRoomState } from '../actions';
 
+export type { ThemeMode };
 export type RulesViewMode = 'si' | 'en' | 'both';
 export type DiceDesign = 'rotating_numbers' | 'classic_2d';
 

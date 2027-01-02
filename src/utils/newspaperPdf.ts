@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { AppLanguage } from '../i18n/core';
-import { formatMoney } from './format';
+import { applyCustomDevLabels, formatMoney, getDevelopmentLabels } from './format';
 import { formatGrowthRate, getGdpRegimeLabel } from './gdpCalculator';
 import type { NewspaperArticle, NewspaperEdition } from './newspaperEngine';
 
@@ -10,7 +10,11 @@ function editionContainsSinhala(edition: NewspaperEdition): boolean {
   if (
     SINHALA_CHAR_RE.test(edition.newspaperName || '') ||
     SINHALA_CHAR_RE.test(edition.roomName || '') ||
-    SINHALA_CHAR_RE.test(edition.bankerName || '')
+    SINHALA_CHAR_RE.test(edition.bankerName || '') ||
+    SINHALA_CHAR_RE.test(edition.devLabels?.unitSingular || '') ||
+    SINHALA_CHAR_RE.test(edition.devLabels?.unitPlural || '') ||
+    SINHALA_CHAR_RE.test(edition.devLabels?.majorSingular || '') ||
+    SINHALA_CHAR_RE.test(edition.devLabels?.majorPlural || '')
   ) {
     return true;
   }
@@ -547,6 +551,11 @@ async function exportNewspaperCanvasPdf(
   // Market Pulse Strip
   y += 24;
   const pulse = edition.marketPulse;
+  const devLabels = edition.devLabels ?? getDevelopmentLabels(null);
+  const unitPulseLabel = devLabels.hasCustomUnit ? devLabels.unitPlural : 'නිවාස';
+  const majorPulseLabel = devLabels.hasCustomMajor ? devLabels.majorPlural : 'හෝටල්';
+  const unitStockEn = devLabels.hasCustomUnit ? `${pulse.remainingHouses} ${devLabels.unitPlural}` : `${pulse.remainingHouses}H`;
+  const majorStockEn = devLabels.hasCustomMajor ? `${pulse.remainingHotels} ${devLabels.majorPlural}` : `${pulse.remainingHotels} HTL`;
   const pulseCells = isSi
     ? [
         { label: 'මුළු ශුද්ධ වත්කම', value: formatMoney(pulse.totalMarketNetWorth, edition.currency) },
@@ -564,7 +573,7 @@ async function exportNewspaperCanvasPdf(
           label: 'ඔප්පු',
           value: `${pulse.ownedDeedsCount}/${pulse.totalDeedsCount} (උකස් ${pulse.mortgagedDeedsCount})`,
         },
-        { label: 'බැංකු තොගය', value: `නිවාස ${pulse.remainingHouses} / හෝටල් ${pulse.remainingHotels}` },
+        { label: 'බැංකු තොගය', value: `${unitPulseLabel} ${pulse.remainingHouses} / ${majorPulseLabel} ${pulse.remainingHotels}` },
       ]
     : [
         { label: 'TOTAL NET WORTH', value: formatMoney(pulse.totalMarketNetWorth, edition.currency) },
@@ -582,7 +591,7 @@ async function exportNewspaperCanvasPdf(
           label: 'TITLE DEEDS',
           value: `${pulse.ownedDeedsCount}/${pulse.totalDeedsCount} (${pulse.mortgagedDeedsCount} MORT)`,
         },
-        { label: 'BANK STOCK', value: `${pulse.remainingHouses}H / ${pulse.remainingHotels} HTL` },
+        { label: 'BANK STOCK', value: `${unitStockEn} / ${majorStockEn}` },
       ];
 
   const cellWidth = CW / pulseCells.length;
@@ -736,8 +745,18 @@ async function exportNewspaperCanvasPdf(
       const subParts: string[] = [];
       if (row.propertyEquity > 0) subParts.push(`${isSi ? 'දේපළ' : 'Eq'} ${formatMoney(row.propertyEquity, edition.currency)}`);
       if (row.buildingValue > 0) subParts.push(`${isSi ? 'ගොඩනැගිලි' : 'Bldg'} ${formatMoney(row.buildingValue, edition.currency)}`);
-      if (row.hotelsCount > 0) subParts.push(`${row.hotelsCount} ${isSi ? 'හෝටල්' : 'HTL'}`);
-      if (row.housesCount > 0) subParts.push(`${row.housesCount} ${isSi ? 'නිවාස' : 'HSE'}`);
+      if (row.hotelsCount > 0) {
+        const lbl = isSi
+          ? (devLabels.hasCustomMajor ? (row.hotelsCount === 1 ? devLabels.majorSingular : devLabels.majorPlural) : 'හෝටල්')
+          : (devLabels.hasCustomMajor ? (row.hotelsCount === 1 ? devLabels.majorSingular : devLabels.majorPlural) : 'HTL');
+        subParts.push(`${row.hotelsCount} ${lbl}`);
+      }
+      if (row.housesCount > 0) {
+        const lbl = isSi
+          ? (devLabels.hasCustomUnit ? (row.housesCount === 1 ? devLabels.unitSingular : devLabels.unitPlural) : 'නිවාස')
+          : (devLabels.hasCustomUnit ? (row.housesCount === 1 ? devLabels.unitSingular : devLabels.unitPlural) : 'HSE');
+        subParts.push(`${row.housesCount} ${lbl}`);
+      }
       if (row.activeDebt > 0) subParts.push(`${isSi ? 'ණය' : 'Debt'} ${formatMoney(row.activeDebt, edition.currency)}`);
       if (subParts.length === 0) subParts.push(isSi ? 'දේපළ හිමිකම් නැත' : 'No property holdings');
       p1.fillText(truncateCanvasText(p1, subParts.join(' · '), rightColW - 14), rightColX + 14, rightY);
@@ -811,9 +830,11 @@ async function exportNewspaperCanvasPdf(
           asset.ownershipStatus === 'mortgaged'
             ? isSi ? 'උකස්' : 'Mortgaged'
             : asset.hasHotel
-              ? isSi ? 'හෝටලය' : 'Hotel'
+              ? isSi ? (devLabels.hasCustomMajor ? devLabels.majorSingular : 'හෝටලය') : devLabels.majorSingular
               : asset.houses > 0
-                ? isSi ? `නිවාස ${asset.houses}` : `${asset.houses} ${asset.houses === 1 ? 'House' : 'Houses'}`
+                ? isSi
+                  ? `${devLabels.hasCustomUnit ? (asset.houses === 1 ? devLabels.unitSingular : devLabels.unitPlural) : 'නිවාස'} ${asset.houses}`
+                  : `${asset.houses} ${asset.houses === 1 ? devLabels.unitSingular : devLabels.unitPlural}`
                 : asset.ownsFullGroup
                   ? isSi ? 'සම්පූර්ණ කට්ටලය 2×' : 'Full Set 2x'
                   : asset.groupLabel.replace(' Group', '');
@@ -879,7 +900,7 @@ async function exportNewspaperCanvasPdf(
         {
           roman: 'II කොටස',
           title: 'දේපළ වෙළඳපොළ සහ සංවර්ධන අංශය',
-          subtitle: 'ඔප්පු ගනුදෙනු, වෙන්දේසි ප්‍රතිඵල, නිවාස සහ හෝටල් ඉදිකිරීම්, උකස් සහ ඒකාධිකාර නිරීක්ෂණ.',
+          subtitle: `ඔප්පු ගනුදෙනු, වෙන්දේසි ප්‍රතිඵල, ${unitPulseLabel} සහ ${majorPulseLabel} ඉදිකිරීම්, උකස් සහ ඒකාධිකාර නිරීක්ෂණ.`,
           accentRgb: [20, 83, 45],
           articles: realEstateArticles,
           emptyHeadline: 'ඔප්පු ලේඛනය පළමු ගනුදෙනුව අපේක්ෂාවෙන්',
@@ -908,11 +929,17 @@ async function exportNewspaperCanvasPdf(
         {
           roman: 'SECTION II',
           title: 'REAL ESTATE & DEVELOPMENT DESK',
-          subtitle: 'Title deed closings, final auction results, residential builds, hotels, mortgages, and monopoly watches.',
+          subtitle: applyCustomDevLabels(
+            'Title deed closings, final auction results, residential builds, hotels, mortgages, and monopoly watches.',
+            devLabels
+          ),
           accentRgb: [20, 83, 45],
           articles: realEstateArticles,
           emptyHeadline: 'Deed Registry Awaits First Closing',
-          emptyBody: 'All 28 title deeds currently remain untouched in the Bank vault. Property purchases, final auction results, transfers, mortgages, and hotel completions will file under this desk automatically.',
+          emptyBody: applyCustomDevLabels(
+            'All 28 title deeds currently remain untouched in the Bank vault. Property purchases, final auction results, transfers, mortgages, and hotel completions will file under this desk automatically.',
+            devLabels
+          ),
         },
         {
           roman: 'SECTION III',
@@ -1263,7 +1290,15 @@ export async function exportNewspaperToPdf(
     },
     {
       label: 'BANK STOCK',
-      value: `${pulse.remainingHouses}H / ${pulse.remainingHotels} HTL`,
+      value: `${
+        (edition.devLabels ?? getDevelopmentLabels(null)).hasCustomUnit
+          ? `${pulse.remainingHouses} ${(edition.devLabels ?? getDevelopmentLabels(null)).unitPlural}`
+          : `${pulse.remainingHouses}H`
+      } / ${
+        (edition.devLabels ?? getDevelopmentLabels(null)).hasCustomMajor
+          ? `${pulse.remainingHotels} ${(edition.devLabels ?? getDevelopmentLabels(null)).majorPlural}`
+          : `${pulse.remainingHotels} HTL`
+      }`,
     },
   ];
   const cellWidth = contentWidth / pulseCells.length;
@@ -1448,8 +1483,25 @@ export async function exportNewspaperToPdf(
       const subParts: string[] = [];
       if (row.propertyEquity > 0) subParts.push(`Eq ${formatMoney(row.propertyEquity, edition.currency)}`);
       if (row.buildingValue > 0) subParts.push(`Bldg ${formatMoney(row.buildingValue, edition.currency)}`);
-      if (row.hotelsCount > 0) subParts.push(`${row.hotelsCount} HTL`);
-      if (row.housesCount > 0) subParts.push(`${row.housesCount} HSE`);
+      const devLabelsPdf = edition.devLabels ?? getDevelopmentLabels(null);
+      if (row.hotelsCount > 0) {
+        subParts.push(
+          `${row.hotelsCount} ${
+            devLabelsPdf.hasCustomMajor
+              ? (row.hotelsCount === 1 ? devLabelsPdf.majorSingular : devLabelsPdf.majorPlural)
+              : 'HTL'
+          }`
+        );
+      }
+      if (row.housesCount > 0) {
+        subParts.push(
+          `${row.housesCount} ${
+            devLabelsPdf.hasCustomUnit
+              ? (row.housesCount === 1 ? devLabelsPdf.unitSingular : devLabelsPdf.unitPlural)
+              : 'HSE'
+          }`
+        );
+      }
       if (row.activeDebt > 0) {
         subParts.push(`Debt ${formatMoney(row.activeDebt, edition.currency)}`);
       }
@@ -1537,13 +1589,14 @@ export async function exportNewspaperToPdf(
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(6.6);
         doc.setTextColor(120, 113, 108);
+        const devLabelsPdfAsset = edition.devLabels ?? getDevelopmentLabels(null);
         const buildText =
           asset.ownershipStatus === 'mortgaged'
             ? 'Mortgaged'
             : asset.hasHotel
-              ? 'Hotel'
+              ? devLabelsPdfAsset.majorSingular
               : asset.houses > 0
-                ? `${asset.houses} ${asset.houses === 1 ? 'House' : 'Houses'}`
+                ? `${asset.houses} ${asset.houses === 1 ? devLabelsPdfAsset.unitSingular : devLabelsPdfAsset.unitPlural}`
                 : asset.ownsFullGroup
                   ? 'Full Set 2x'
                   : asset.groupLabel.replace(' Group', '');
@@ -1608,13 +1661,17 @@ export async function exportNewspaperToPdf(
     {
       roman: 'SECTION II',
       title: 'REAL ESTATE & DEVELOPMENT DESK',
-      subtitle:
+      subtitle: applyCustomDevLabels(
         'Title deed closings, final auction results, residential builds, hotels, mortgages, and monopoly watches.',
+        edition.devLabels ?? getDevelopmentLabels(null)
+      ),
       accentRgb: [20, 83, 45],
       articles: realEstateArticles,
       emptyHeadline: 'Deed Registry Awaits First Closing',
-      emptyBody:
+      emptyBody: applyCustomDevLabels(
         'All 28 title deeds currently remain untouched in the Bank vault. Property purchases, final auction results, transfers, mortgages, and hotel completions will file under this desk automatically.',
+        edition.devLabels ?? getDevelopmentLabels(null)
+      ),
     },
     {
       roman: 'SECTION III',

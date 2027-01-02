@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { MONOPOLY_GLOBAL_SPACES, resolveSpaceDeed } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
@@ -43,6 +43,74 @@ interface ConfirmDeleteState {
   trade: Agreement;
   mode: 'cancel_proposal' | 'decline_proposal' | 'cancel_active';
 }
+
+function getPlayerOwnedDeeds(
+  playerId: string | undefined,
+  deedLookup: Map<number, PropertyDeedData>,
+  pledgedSet: Set<number>,
+  buildingsBlockedLabel: string,
+  pledgedBlockedLabel: string
+) {
+  if (!playerId) {
+    return [] as Array<{
+      spaceIndex: number;
+      deed: PropertyDeedData;
+      blockedReason: string | null;
+    }>;
+  }
+  const list: Array<{
+    spaceIndex: number;
+    deed: PropertyDeedData;
+    blockedReason: string | null;
+  }> = [];
+  for (const space of MONOPOLY_GLOBAL_SPACES) {
+    if (!space.defaultDeed) continue;
+    const deed = deedLookup.get(space.index);
+    if (!deed || deed.ownerId !== playerId) continue;
+    if (deed.ownershipStatus !== 'owned' && deed.ownershipStatus !== 'mortgaged') {
+      continue;
+    }
+
+    let blockedReason: string | null = null;
+    if (deed.hasHotel || deed.houses > 0) {
+      blockedReason = buildingsBlockedLabel;
+    } else if (pledgedSet.has(space.index)) {
+      blockedReason = pledgedBlockedLabel;
+    }
+    list.push({ spaceIndex: space.index, deed, blockedReason });
+  }
+  return list;
+}
+
+const DeedPill = memo(function DeedPill({
+  spaceIndex,
+  deed,
+  mortgagedLabel,
+}: {
+  spaceIndex: number;
+  deed: PropertyDeedData | undefined;
+  mortgagedLabel: string;
+}) {
+  const base = MONOPOLY_GLOBAL_SPACES[spaceIndex];
+  const name = deed?.propertyName || base?.name || `#${spaceIndex}`;
+  const color = deed?.colorHex || '#64748B';
+  const mortgaged = deed?.ownershipStatus === 'mortgaged';
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-800 dark:text-slate-100">
+      <span
+        className="w-2.5 h-2.5 rounded-xs shrink-0"
+        style={{ backgroundColor: color }}
+        aria-hidden="true"
+      />
+      <span className="truncate max-w-[140px]">{name}</span>
+      {mortgaged && (
+        <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+          ({mortgagedLabel})
+        </span>
+      )}
+    </span>
+  );
+});
 
 export function AgreementsView() {
   const { t } = useTranslation();
@@ -92,25 +160,8 @@ export function AgreementsView() {
     return map;
   }, [spaceOverrides]);
 
-  const getPlayerOwnedDeeds = (playerId: string | undefined) => {
-    if (!playerId) return [] as Array<{ spaceIndex: number; deed: PropertyDeedData; blockedReason: string | null }>;
-    const list: Array<{ spaceIndex: number; deed: PropertyDeedData; blockedReason: string | null }> = [];
-    for (const space of MONOPOLY_GLOBAL_SPACES) {
-      if (!space.defaultDeed) continue;
-      const deed = deedLookup.get(space.index);
-      if (!deed || deed.ownerId !== playerId) continue;
-      if (deed.ownershipStatus !== 'owned' && deed.ownershipStatus !== 'mortgaged') continue;
-
-      let blockedReason: string | null = null;
-      if (deed.hasHotel || deed.houses > 0) {
-        blockedReason = t('agreements.deedHasBuildings');
-      } else if (pledgedSet.has(space.index)) {
-        blockedReason = t('agreements.deedLoanPledged');
-      }
-      list.push({ spaceIndex: space.index, deed, blockedReason });
-    }
-    return list;
-  };
+  const buildingsBlockedLabel = t('agreements.deedHasBuildings');
+  const pledgedBlockedLabel = t('agreements.deedLoanPledged');
 
   const visibleTrades = useMemo(
     () => items.filter((a) => a.status !== 'declined' && a.status !== 'voided'),
@@ -144,14 +195,26 @@ export function AgreementsView() {
     editingTrade?.counterpartyName || partyBPlayer?.name || t('agreements.partnerFallback');
 
   const partyADeeds = useMemo(
-    () => getPlayerOwnedDeeds(partyAId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [partyAId, deedLookup, pledgedSet]
+    () =>
+      getPlayerOwnedDeeds(
+        partyAId,
+        deedLookup,
+        pledgedSet,
+        buildingsBlockedLabel,
+        pledgedBlockedLabel
+      ),
+    [partyAId, deedLookup, pledgedSet, buildingsBlockedLabel, pledgedBlockedLabel]
   );
   const partyBDeeds = useMemo(
-    () => getPlayerOwnedDeeds(partyBPlayer?.id),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [partyBPlayer?.id, deedLookup, pledgedSet]
+    () =>
+      getPlayerOwnedDeeds(
+        partyBPlayer?.id,
+        deedLookup,
+        pledgedSet,
+        buildingsBlockedLabel,
+        pledgedBlockedLabel
+      ),
+    [partyBPlayer?.id, deedLookup, pledgedSet, buildingsBlockedLabel, pledgedBlockedLabel]
   );
 
   const handleOpenCreateModal = () => {
@@ -288,31 +351,17 @@ export function AgreementsView() {
     );
   };
 
-  const renderDeedPill = (spaceIndex: number) => {
-    const base = MONOPOLY_GLOBAL_SPACES[spaceIndex];
-    const deed = deedLookup.get(spaceIndex);
-    const name = deed?.propertyName || base?.name || `#${spaceIndex}`;
-    const color = deed?.colorHex || '#64748B';
-    const mortgaged = deed?.ownershipStatus === 'mortgaged';
-    return (
-      <span
+  const renderDeedPill = useCallback(
+    (spaceIndex: number) => (
+      <DeedPill
         key={spaceIndex}
-        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-800 dark:text-slate-100"
-      >
-        <span
-          className="w-2.5 h-2.5 rounded-xs shrink-0"
-          style={{ backgroundColor: color }}
-          aria-hidden="true"
-        />
-        <span className="truncate max-w-[140px]">{name}</span>
-        {mortgaged && (
-          <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
-            ({t('common.mortgaged')})
-          </span>
-        )}
-      </span>
-    );
-  };
+        spaceIndex={spaceIndex}
+        deed={deedLookup.get(spaceIndex)}
+        mortgagedLabel={t('common.mortgaged')}
+      />
+    ),
+    [deedLookup, t]
+  );
 
   return (
     <div className="space-y-4">

@@ -7,7 +7,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MONOPOLY_GLOBAL_SPACES,
   getColorGroupSpaces,
@@ -22,6 +22,7 @@ import {
   setAuctionModalMinimized,
   setDecisionModalMinimized,
 } from '../store/slices/uiSlice';
+import type { Player, PropertyAuction } from '../types/monopoly';
 import { formatMoney, hasSinhalaBoardTheme } from '../utils/format';
 import {
   playAuctionBid,
@@ -32,6 +33,161 @@ import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { BoardTokenIcon } from './BoardTokens';
 
 const AUCTION_DURATION_OPTIONS = [15, 25, 45] as const;
+
+const AuctionCountdownHeader = memo(function AuctionCountdownHeader({
+  auction,
+  onExpired,
+}: {
+  auction: PropertyAuction;
+  onExpired: () => void;
+}) {
+  const { t } = useTranslation();
+  const [nowMs, setNowMs] = useState<number>(() => roomService.getSyncedNowMs());
+  const expiredNotifiedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let lastSec = -1;
+    const tick = (force = false) => {
+      const nextNow = roomService.getSyncedNowMs();
+      const remMs = roomService.getAuctionRemainingMs(auction, nextNow);
+      const nextSec = Math.max(0, Math.ceil(remMs / 1000));
+      if (remMs <= 0 && expiredNotifiedRef.current !== `${auction.auctionId}:${auction.endsAt}`) {
+        expiredNotifiedRef.current = `${auction.auctionId}:${auction.endsAt}`;
+        onExpired();
+      }
+      if (force || remMs <= 5000 || nextSec !== lastSec) {
+        lastSec = nextSec;
+        setNowMs(nextNow);
+      }
+    };
+    void roomService.syncServerClock(true).finally(() => tick(true));
+    tick(true);
+    const interval = window.setInterval(() => tick(false), 120);
+    return () => window.clearInterval(interval);
+  }, [auction, onExpired]);
+
+  const remainingMs = roomService.getAuctionRemainingMs(auction, nowMs);
+  const isFinalSeconds = remainingMs > 0 && remainingMs <= 8000;
+  const isExpired = remainingMs <= 0;
+  const totalWindow = Math.max(
+    auction.durationMs,
+    auction.endsAt - auction.startedAt,
+    1000
+  );
+  const pct = isExpired
+    ? 0
+    : Math.min(100, Math.max(2, (remainingMs / totalWindow) * 100));
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Clock
+            size={13}
+            className={
+              isExpired
+                ? 'text-slate-500 shrink-0'
+                : isFinalSeconds
+                  ? 'text-rose-600 dark:text-rose-400 animate-pulse shrink-0'
+                  : 'text-amber-600 dark:text-amber-400 shrink-0'
+            }
+          />
+          <span
+            className={`si-modal-badge text-[10.5px] sm:text-xs font-extrabold uppercase tracking-wide truncate ${
+              isExpired
+                ? 'text-slate-700 dark:text-slate-300'
+                : isFinalSeconds
+                  ? 'text-rose-700 dark:text-rose-300'
+                  : 'text-amber-800 dark:text-amber-200'
+            }`}
+          >
+            {isExpired
+              ? t('auction.timeUpSettling')
+              : isFinalSeconds
+                ? t('auction.finalSeconds')
+                : t('auction.openBidding')}
+          </span>
+        </div>
+
+        <span
+          className={`font-display font-black text-base sm:text-xl font-num tabular-nums leading-none shrink-0 ${
+            isExpired
+              ? 'text-slate-600 dark:text-slate-300'
+              : isFinalSeconds
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'text-slate-900 dark:text-slate-100'
+          }`}
+        >
+          {(remainingMs / 1000).toFixed(1)}s
+        </span>
+      </div>
+
+      <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+        <div
+          style={{ transform: `scaleX(${pct / 100})` }}
+          className={`h-full w-full origin-left rounded-full transition-transform duration-100 ease-linear ${
+            isFinalSeconds ? 'bg-rose-600' : 'bg-amber-500'
+          }`}
+        />
+      </div>
+    </>
+  );
+});
+
+const AuctionBidderChip = memo(function AuctionBidderChip({
+  player,
+  isCurrentPlayer,
+  isLeader,
+  hasPassed,
+}: {
+  player: Player;
+  isCurrentPlayer: boolean;
+  isLeader: boolean;
+  hasPassed: boolean;
+}) {
+  const { t } = useTranslation();
+  const statusText = isLeader
+    ? t('auction.leading')
+    : hasPassed
+      ? t('auction.passed')
+      : t('common.active');
+
+  return (
+    <div
+      className={`rounded-lg border px-2 py-1 flex items-center justify-between gap-1 text-[11px] min-w-0 ${
+        isLeader
+          ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/35'
+          : hasPassed
+            ? 'border-slate-200/70 dark:border-slate-800/80 bg-slate-100/60 dark:bg-slate-950/40 opacity-70'
+            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40'
+      }`}
+    >
+      <div className="flex items-center gap-1 min-w-0">
+        <BoardTokenIcon
+          color={player.color}
+          photoUrl={player.photoUrl}
+          name={player.name}
+          size={18}
+        />
+        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+          {player.name}
+          {isCurrentPlayer ? ` (${t('common.you')})` : ''}
+        </span>
+      </div>
+      <span
+        className={`si-modal-badge text-[9px] font-extrabold uppercase tracking-wide shrink-0 ${
+          isLeader
+            ? 'text-emerald-700 dark:text-emerald-300'
+            : hasPassed
+              ? 'text-slate-500 dark:text-slate-400'
+              : 'text-amber-700 dark:text-amber-300'
+        }`}
+      >
+        {statusText}
+      </span>
+    </div>
+  );
+});
 
 export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
   const { t, lang: language } = useTranslation();
@@ -73,13 +229,24 @@ export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
   const [passBusy, setPassBusy] = useState(false);
   const [finalizeBusy, setFinalizeBusy] = useState(false);
   const [customBidInput, setCustomBidInput] = useState<string>('');
-  const [nowMs, setNowMs] = useState<number>(() => roomService.getSyncedNowMs());
+  const [isExpired, setIsExpired] = useState<boolean>(() =>
+    activeAuction
+      ? roomService.getAuctionRemainingMs(activeAuction, roomService.getSyncedNowMs()) <= 0
+      : false
+  );
   const [revealRollId, setRevealRollId] = useState<string | null>(
     () => lastRoll?.rollId ?? null
   );
 
-  const onMinimizeDecision = () => dispatch(setDecisionModalMinimized(true));
-  const onMinimizeAuction = () => dispatch(setAuctionModalMinimized(true));
+  const onMinimizeDecision = useCallback(
+    () => dispatch(setDecisionModalMinimized(true)),
+    [dispatch]
+  );
+  const onMinimizeAuction = useCallback(
+    () => dispatch(setAuctionModalMinimized(true)),
+    [dispatch]
+  );
+  const handleAuctionExpired = useCallback(() => setIsExpired(true), []);
 
   useEffect(() => {
     dispatch(setDecisionModalMinimized(false));
@@ -158,24 +325,32 @@ export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
     }
   }, [activeAuction, turnPhase]);
 
-  // Live countdown ticker while auction is active (updates once/sec above 5s, smoothly in final 5s)
+  // Synchronize auction expiration boolean without ticking parent state at 8fps
   useEffect(() => {
-    if (!activeAuction) return;
-    let lastSec = -1;
-    const tick = (force = false) => {
-      const nextNow = roomService.getSyncedNowMs();
-      const remMs = roomService.getAuctionRemainingMs(activeAuction, nextNow);
-      const nextSec = Math.max(0, Math.ceil(remMs / 1000));
-      if (force || remMs <= 5000 || nextSec !== lastSec) {
-        lastSec = nextSec;
-        setNowMs(nextNow);
+    if (!activeAuction) {
+      setIsExpired(false);
+      return;
+    }
+    const remMs = roomService.getAuctionRemainingMs(
+      activeAuction,
+      roomService.getSyncedNowMs()
+    );
+    if (remMs <= 0) {
+      setIsExpired(true);
+      return;
+    }
+    setIsExpired(false);
+    const timer = window.setTimeout(() => {
+      const latestRem = roomService.getAuctionRemainingMs(
+        activeAuction,
+        roomService.getSyncedNowMs()
+      );
+      if (latestRem <= 0) {
+        setIsExpired(true);
       }
-    };
-    void roomService.syncServerClock(true).finally(() => tick(true));
-    tick(true);
-    const interval = window.setInterval(() => tick(false), 120);
-    return () => window.clearInterval(interval);
-  }, [activeAuction?.auctionId]);
+    }, remMs + 60);
+    return () => window.clearTimeout(timer);
+  }, [activeAuction]);
 
   // Keep custom bid input synced to at least minRequiredBid without clobbering higher typed bids
   const minRequiredBid = useMemo(() => {
@@ -206,10 +381,6 @@ export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
     });
   }, [activeAuction?.auctionId, minRequiredBid]);
 
-  const remainingMs = activeAuction
-    ? roomService.getAuctionRemainingMs(activeAuction, nowMs)
-    : 0;
-
   // Staggered automatic settlement when timer reaches 0 (retries safely on clock drift)
   const autoSettleAttemptRef = useRef<{ auctionId: string; attempts: number } | null>(null);
   useEffect(() => {
@@ -217,7 +388,7 @@ export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
       autoSettleAttemptRef.current = null;
       return;
     }
-    if (remainingMs > 0) {
+    if (!isExpired) {
       if (autoSettleAttemptRef.current?.auctionId === activeAuction.auctionId) {
         autoSettleAttemptRef.current = null;
       }
@@ -257,7 +428,7 @@ export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
     };
   }, [
     activeAuction,
-    remainingMs,
+    isExpired,
     currentPlayerId,
     isBanker,
   ]);
@@ -655,151 +826,87 @@ export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
                 </button>
               </div>
 
-              {/* Pinned Top Summary Strip: Timer + Property Value + Current Bid + Next Min */}
-              {(() => {
-                const isFinalSeconds = remainingMs > 0 && remainingMs <= 8000;
-                const isExpired = remainingMs <= 0;
-                const totalWindow = Math.max(
-                  activeAuction.durationMs,
-                  activeAuction.endsAt - activeAuction.startedAt,
-                  1000
-                );
-                const pct = isExpired
-                  ? 0
-                  : Math.min(100, Math.max(2, (remainingMs / totalWindow) * 100));
+              {/* Pinned Top Summary Strip: Isolated Timer + Property Value + Current Bid + Next Min */}
+              <div
+                className={`shrink-0 border-b px-3 py-2 sm:px-5 sm:py-2.5 space-y-1.5 transition-colors ${
+                  isExpired
+                    ? 'border-slate-300 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/80'
+                    : 'border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60'
+                }`}
+              >
+                <AuctionCountdownHeader
+                  auction={activeAuction}
+                  onExpired={handleAuctionExpired}
+                />
 
-                return (
-                  <div
-                    className={`shrink-0 border-b px-3 py-2 sm:px-5 sm:py-2.5 space-y-1.5 transition-colors ${
-                      isExpired
-                        ? 'border-slate-300 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/80'
-                        : isFinalSeconds
-                          ? 'border-rose-200 dark:border-rose-900/70 bg-rose-50/75 dark:bg-rose-950/35'
-                          : 'border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60'
-                    }`}
-                  >
-                    {/* Timer Row */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Clock
-                          size={13}
-                          className={
-                            isExpired
-                              ? 'text-slate-500 shrink-0'
-                              : isFinalSeconds
-                                ? 'text-rose-600 dark:text-rose-400 animate-pulse shrink-0'
-                                : 'text-amber-600 dark:text-amber-400 shrink-0'
-                          }
-                        />
-                        <span
-                          className={`si-modal-badge text-[10.5px] sm:text-xs font-extrabold uppercase tracking-wide truncate ${
-                            isExpired
-                              ? 'text-slate-700 dark:text-slate-300'
-                              : isFinalSeconds
-                                ? 'text-rose-700 dark:text-rose-300'
-                                : 'text-amber-800 dark:text-amber-200'
-                          }`}
-                        >
-                          {isExpired
-                            ? t('auction.timeUpSettling')
-                            : isFinalSeconds
-                              ? t('auction.finalSeconds')
-                              : t('auction.openBidding')}
-                        </span>
-                      </div>
-
-                      <span
-                        className={`font-display font-black text-base sm:text-xl font-num tabular-nums leading-none shrink-0 ${
-                          isExpired
-                            ? 'text-slate-600 dark:text-slate-300'
-                            : isFinalSeconds
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-slate-900 dark:text-slate-100'
-                        }`}
-                      >
-                        {(remainingMs / 1000).toFixed(1)}s
-                      </span>
-                    </div>
-
-                    <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                      <div
-                        style={{ transform: `scaleX(${pct / 100})` }}
-                        className={`h-full w-full origin-left rounded-full transition-transform duration-100 ease-linear ${
-                          isFinalSeconds ? 'bg-rose-600' : 'bg-amber-500'
-                        }`}
-                      />
-                    </div>
-
-                    {/* Prominent Value / Current Bid / Next Min Grid (always visible!) */}
-                    <div className="grid grid-cols-3 gap-1.5 pt-0.5 text-center">
-                      <div className="min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-1.5">
-                        <p className="si-modal-stat-label text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
-                          {t('auction.listPrice')}
-                        </p>
-                        <p className="si-modal-stat-val font-display font-extrabold text-[13px] sm:text-base text-slate-900 dark:text-slate-100 font-num tabular-nums truncate mt-0.5">
-                          {formatMoney(activeAuction.purchasePrice, currency)}
-                        </p>
-                      </div>
-
-                      <div className="min-w-0 rounded-lg border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/35 px-1.5 py-1.5">
-                        <p className="si-modal-stat-label text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 truncate">
-                          {activeAuction.currentBid > 0
-                            ? t('auction.currentBidShort')
-                            : t('auction.openingBid')}
-                        </p>
-                        <p className="si-modal-stat-val font-display font-black text-[13px] sm:text-base text-emerald-700 dark:text-emerald-400 font-num tabular-nums truncate mt-0.5">
-                          {activeAuction.currentBid > 0
-                            ? formatMoney(activeAuction.currentBid, currency)
-                            : formatMoney(activeAuction.startingBid, currency)}
-                        </p>
-                      </div>
-
-                      <div className="min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-1.5">
-                        <p className="si-modal-stat-label text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
-                          {t('auction.nextMin')}
-                        </p>
-                        <p className="si-modal-stat-val font-display font-extrabold text-[13px] sm:text-base text-slate-900 dark:text-slate-100 font-num tabular-nums truncate mt-0.5">
-                          {formatMoney(minRequiredBid, currency)}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Compact Leader + Bid Activity Sub-row */}
-                    <div className="flex items-center justify-between gap-2 text-[10.5px] sm:text-[11px] min-w-0">
-                      <span className="text-slate-500 dark:text-slate-400 font-num tabular-nums truncate min-w-0">
-                        {t('auction.bidsPlaced', {
-                          count: activeAuction.bidCount,
-                          unit:
-                            activeAuction.bidCount === 1
-                              ? t('auction.bidSingle')
-                              : t('auction.bidPlural'),
-                          inc: formatMoney(activeAuction.minIncrement, currency),
-                        })}
-                      </span>
-
-                      {highestBidderPlayer ? (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-slate-900 px-1.5 py-0.5 shrink-0 max-w-[46%]">
-                          <BoardTokenIcon
-                            color={highestBidderPlayer.color}
-                            photoUrl={highestBidderPlayer.photoUrl}
-                            name={highestBidderPlayer.name}
-                            size={16}
-                          />
-                          <span className="si-modal-badge text-[9.5px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
-                            {highestBidderPlayer.id === currentPlayerId
-                              ? t('auction.youLead')
-                              : highestBidderPlayer.name}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="si-modal-badge text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-                          {t('auction.noBidsYet')}
-                        </span>
-                      )}
-                    </div>
+                {/* Prominent Value / Current Bid / Next Min Grid (always visible!) */}
+                <div className="grid grid-cols-3 gap-1.5 pt-0.5 text-center">
+                  <div className="min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-1.5">
+                    <p className="si-modal-stat-label text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                      {t('auction.listPrice')}
+                    </p>
+                    <p className="si-modal-stat-val font-display font-extrabold text-[13px] sm:text-base text-slate-900 dark:text-slate-100 font-num tabular-nums truncate mt-0.5">
+                      {formatMoney(activeAuction.purchasePrice, currency)}
+                    </p>
                   </div>
-                );
-              })()}
+
+                  <div className="min-w-0 rounded-lg border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/35 px-1.5 py-1.5">
+                    <p className="si-modal-stat-label text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 truncate">
+                      {activeAuction.currentBid > 0
+                        ? t('auction.currentBidShort')
+                        : t('auction.openingBid')}
+                    </p>
+                    <p className="si-modal-stat-val font-display font-black text-[13px] sm:text-base text-emerald-700 dark:text-emerald-400 font-num tabular-nums truncate mt-0.5">
+                      {activeAuction.currentBid > 0
+                        ? formatMoney(activeAuction.currentBid, currency)
+                        : formatMoney(activeAuction.startingBid, currency)}
+                    </p>
+                  </div>
+
+                  <div className="min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-1.5">
+                    <p className="si-modal-stat-label text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                      {t('auction.nextMin')}
+                    </p>
+                    <p className="si-modal-stat-val font-display font-extrabold text-[13px] sm:text-base text-slate-900 dark:text-slate-100 font-num tabular-nums truncate mt-0.5">
+                      {formatMoney(minRequiredBid, currency)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Compact Leader + Bid Activity Sub-row */}
+                <div className="flex items-center justify-between gap-2 text-[10.5px] sm:text-[11px] min-w-0">
+                  <span className="text-slate-500 dark:text-slate-400 font-num tabular-nums truncate min-w-0">
+                    {t('auction.bidsPlaced', {
+                      count: activeAuction.bidCount,
+                      unit:
+                        activeAuction.bidCount === 1
+                          ? t('auction.bidSingle')
+                          : t('auction.bidPlural'),
+                      inc: formatMoney(activeAuction.minIncrement, currency),
+                    })}
+                  </span>
+
+                  {highestBidderPlayer ? (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-slate-900 px-1.5 py-0.5 shrink-0 max-w-[46%]">
+                      <BoardTokenIcon
+                        color={highestBidderPlayer.color}
+                        photoUrl={highestBidderPlayer.photoUrl}
+                        name={highestBidderPlayer.name}
+                        size={16}
+                      />
+                      <span className="si-modal-badge text-[9.5px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
+                        {highestBidderPlayer.id === currentPlayerId
+                          ? t('auction.youLead')
+                          : highestBidderPlayer.name}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="si-modal-badge text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                      {t('auction.noBidsYet')}
+                    </span>
+                  )}
+                </div>
+              </div>
 
               {/* Scrollable Middle: Deed Reference & Bidders */}
               <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 sm:px-5 sm:py-2.5 space-y-2">
@@ -844,57 +951,20 @@ export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5">
-                    {activeBiddersList.map((p) => {
-                      const isLeader = activeAuction.highestBidderId === p.id;
-                      const hasPassed = (activeAuction.passedPlayerIds || []).includes(p.id);
-                      const statusText = isLeader
-                        ? t('auction.leading')
-                        : hasPassed
-                          ? t('auction.passed')
-                          : t('common.active');
-
-                      return (
-                        <div
-                          key={p.id}
-                          className={`rounded-lg border px-2 py-1 flex items-center justify-between gap-1 text-[11px] min-w-0 ${
-                            isLeader
-                              ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/35'
-                              : hasPassed
-                                ? 'border-slate-200/70 dark:border-slate-800/80 bg-slate-100/60 dark:bg-slate-950/40 opacity-70'
-                                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1 min-w-0">
-                            <BoardTokenIcon
-                              color={p.color}
-                              photoUrl={p.photoUrl}
-                              name={p.name}
-                              size={18}
-                            />
-                            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {p.name}
-                              {p.id === currentPlayerId ? ` (${t('common.you')})` : ''}
-                            </span>
-                          </div>
-                          <span
-                            className={`si-modal-badge text-[9px] font-extrabold uppercase tracking-wide shrink-0 ${
-                              isLeader
-                                ? 'text-emerald-700 dark:text-emerald-300'
-                                : hasPassed
-                                  ? 'text-slate-500 dark:text-slate-400'
-                                  : 'text-amber-700 dark:text-amber-300'
-                            }`}
-                          >
-                            {statusText}
-                          </span>
-                        </div>
-                      );
-                    })}
+                    {activeBiddersList.map((p) => (
+                      <AuctionBidderChip
+                        key={p.id}
+                        player={p}
+                        isCurrentPlayer={p.id === currentPlayerId}
+                        isLeader={activeAuction.highestBidderId === p.id}
+                        hasPassed={(activeAuction.passedPlayerIds || []).includes(p.id)}
+                      />
+                    ))}
                   </div>
                 </div>
 
                 {/* Banker Early Close Override */}
-                {isBanker && remainingMs > 0 && (
+                {isBanker && !isExpired && (
                   <div className="flex justify-end">
                     <button
                       type="button"
@@ -917,7 +987,7 @@ export const PropertyAuctionModal = memo(function PropertyAuctionModal() {
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 px-3 py-2 text-xs text-slate-500 dark:text-slate-400 text-center">
                       {t('auction.bankruptCannotBid')}
                     </div>
-                  ) : remainingMs <= 0 ? (
+                  ) : isExpired ? (
                     <button
                       type="button"
                       disabled={finalizeBusy}

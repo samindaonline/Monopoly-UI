@@ -7,10 +7,16 @@ import {
   getDeedHeaderText,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
+import { useDevelopmentLabels } from '../hooks/useDevelopmentLabels';
 import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import type { PendingLandingAction } from '../types/monopoly';
-import { containsSinhalaText, formatMoney, hasSinhalaBoardTheme } from '../utils/format';
+import {
+  applyCustomDevLabels,
+  containsSinhalaText,
+  formatMoney,
+  hasSinhalaBoardTheme,
+} from '../utils/format';
 
 interface LandingActionModalProps {
   action: PendingLandingAction | null;
@@ -30,6 +36,7 @@ export const LandingActionModal = memo(function LandingActionModal({
   const { t, lang: language } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
+  const devLabels = useDevelopmentLabels(room.settings);
   const currency = room.settings?.currencySymbol || '$';
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId);
   const myBalance = Math.max(0, Math.round(Number(currentPlayer?.balance ?? 0)));
@@ -140,14 +147,20 @@ export const LandingActionModal = memo(function LandingActionModal({
                         <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center justify-center gap-1.5">
                           {deed.hasHotel ? (
                             <>
-                              <Building2 size={13} className="text-rose-500" /> {t('landing.hotelOnProperty')}
+                              <Building2 size={13} className="text-rose-500" />{' '}
+                              {devLabels.hasCustomMajor && language === 'si'
+                                ? devLabels.majorSingular
+                                : applyCustomDevLabels(t('landing.hotelOnProperty'), devLabels)}
                             </>
                           ) : deed.houses > 0 ? (
                             <>
                               <Home size={13} className="text-emerald-600" />{' '}
                               {t('landing.housesBuilt', {
                                 count: deed.houses,
-                                unit: deed.houses === 1 ? t('landing.houseSingle') : t('landing.housePlural'),
+                                unit:
+                                  deed.houses === 1
+                                    ? devLabels.unitSingular
+                                    : devLabels.unitPlural,
                               })}
                             </>
                           ) : (

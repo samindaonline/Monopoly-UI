@@ -18,7 +18,12 @@ import type {
   RoomSettings,
   Transaction,
 } from '../types/monopoly';
-import { applyCustomDevLabels, formatMoney, getDevelopmentLabels } from './format';
+import {
+  applyCustomDevLabels,
+  formatMoney,
+  getDevelopmentLabels,
+  type DevelopmentLabels,
+} from './format';
 import {
   calculateTableGdp,
   formatGrowthRate,
@@ -121,6 +126,7 @@ export interface NewspaperEdition {
     activeAgreementsCount: number;
     activeLoansCount: number;
   };
+  devLabels: DevelopmentLabels;
 }
 
 export interface BuildNewspaperParams {
@@ -153,6 +159,29 @@ const PROPERTY_NOTIFICATION_TITLES = new Set([
   'Property Deed Transferred',
   'Mortgage Defaulted',
 ]);
+
+function normalizePropertyNotificationTitle(
+  title: string,
+  devLabels: DevelopmentLabels
+): string {
+  if (PROPERTY_NOTIFICATION_TITLES.has(title)) return title;
+  if (title === `${devLabels.majorSingular} Built`) return 'Hotel Built';
+  if (title === `${devLabels.unitSingular} Built`) return 'House Built';
+  if (title === `${devLabels.majorSingular} Sold to Bank`) return 'Hotel Sold to Bank';
+  if (title === `${devLabels.unitSingular} Sold to Bank`) return 'House Sold to Bank';
+  if (title === `${devLabels.majorSingular} Transferred`) return 'Hotel Transferred';
+  if (title === `${devLabels.unitSingular} Transferred`) return 'House Transferred';
+  return title;
+}
+
+function isPropertyNotificationTitle(
+  title: string,
+  devLabels: DevelopmentLabels
+): boolean {
+  if (PROPERTY_NOTIFICATION_TITLES.has(title)) return true;
+  const normalized = normalizePropertyNotificationTitle(title, devLabels);
+  return PROPERTY_NOTIFICATION_TITLES.has(normalized);
+}
 
 const JAIL_NOTIFICATION_TITLES = new Set([
   'Go to Jail',
@@ -290,8 +319,13 @@ function resolveSpaceDisplayName(
   return space.name || fallback || null;
 }
 
-function isPropertyRelatedTransaction(tx: Transaction): boolean {
+function isPropertyRelatedTransaction(
+  tx: Transaction,
+  devLabels?: DevelopmentLabels
+): boolean {
   const note = (tx.note || '').trim();
+  const unitS = devLabels?.unitSingular || 'House';
+  const majorS = devLabels?.majorSingular || 'Hotel';
   return (
     note.startsWith('Mortgaged ') ||
     note.startsWith('Unmortgaged ') ||
@@ -300,9 +334,15 @@ function isPropertyRelatedTransaction(tx: Transaction): boolean {
     note.startsWith('Title Deed: ') ||
     note === 'Paid Jail bail' ||
     (note.startsWith('Sold ') && note.endsWith(' to Bank')) ||
-    (note.startsWith('Sold ') && (note.includes('House on ') || note.includes('Hotel on '))) ||
+    (note.startsWith('Sold ') &&
+      (note.includes('House on ') ||
+        note.includes('Hotel on ') ||
+        note.includes(`${unitS} on `) ||
+        note.includes(`${majorS} on `))) ||
     note.startsWith('House #') ||
-    note.startsWith('Hotel on ')
+    note.startsWith('Hotel on ') ||
+    note.startsWith(`${unitS} #`) ||
+    note.startsWith(`${majorS} on `)
   );
 }
 
@@ -336,7 +376,8 @@ function buildPropertyArticleFromNotification(
   isDistressSale: boolean,
   lowCashThreshold: number,
   spaceOverrides: Record<number, BoardSpaceOverride>,
-  lang: AppLanguage
+  lang: AppLanguage,
+  devLabels: DevelopmentLabels
 ): NewspaperArticle {
   const amount = ntf.amount;
   const amountStr = amount ? formatMoney(amount, currency) : null;
@@ -344,6 +385,10 @@ function buildPropertyArticleFromNotification(
   const actor = extractLeadingActor(ntf.message || '', players);
   const actorPlayer = actor ? players.find((p) => p.name === actor) : undefined;
   const propName = extractMentionedPropertyName(ntf.message || '', spaceOverrides);
+  const canonicalTitle = normalizePropertyNotificationTitle(ntf.title, devLabels);
+  const siUnitS = devLabels.hasCustomUnit ? devLabels.unitSingular : 'නිවස';
+  const siUnitP = devLabels.hasCustomUnit ? devLabels.unitPlural : 'නිවාස';
+  const siMajorS = devLabels.hasCustomMajor ? devLabels.majorSingular : 'හෝටලය';
 
   if (lang === 'si') {
     const actorLabel = actor || 'ආයෝජකයා';
@@ -355,23 +400,23 @@ function buildPropertyArticleFromNotification(
     let score = 70;
     let commentary: string | undefined;
 
-    switch (ntf.title) {
+    switch (canonicalTitle) {
       case 'Hotel Built': {
         kicker = 'මහා සංවර්ධන';
         headline = amountStr
           ? pickTemplate(seed, [
-              `${propLabel} හි ${amountStr}ක නව සුඛෝපභෝගී හෝටලයක් විවෘත වේ`,
-              `${actorLabel} ${propLabel} මත ${amountStr}ට හෝටලයක් ඉදිකරයි`,
-              `නව හෝටලයත් සමඟ ${propLabel} කුලී අගය උපරිමයට (${amountStr})`,
+              `${propLabel} හි ${amountStr}ක නව ${siMajorS} විවෘත වේ`,
+              `${actorLabel} ${propLabel} මත ${amountStr}ට ${siMajorS} ඉදිකරයි`,
+              `නව ${siMajorS} සමඟ ${propLabel} කුලී අගය උපරිමයට (${amountStr})`,
             ])
-          : `${actorLabel} ${propLabel} මත නව හෝටලයක් ඉදිකරයි`;
-        deck = `${actorLabel} විසින් ${propLabel} හි නිවාස 4 හෝටලයක් බවට උසස් කරන ලදී${amountStr ? ` (${amountStr})` : ''}.`;
-        body = `${actorLabel} ${propLabel} මත නව හෝටලයක් ඉදිකරමින් නිවාස 4 බැංකු තොගයට ආපසු ලබා දුන්නේය. මෙමඟින් අදාළ දේපළ සඳහා උපරිම කුලී ගාස්තු සක්‍රීය වේ.`;
+          : `${actorLabel} ${propLabel} මත නව ${siMajorS} ඉදිකරයි`;
+        deck = `${actorLabel} විසින් ${propLabel} හි ${siUnitP} 4 ${siMajorS} බවට උසස් කරන ලදී${amountStr ? ` (${amountStr})` : ''}.`;
+        body = `${actorLabel} ${propLabel} මත නව ${siMajorS} ඉදිකරමින් ${siUnitP} 4 බැංකු තොගයට ආපසු ලබා දුන්නේය. මෙමඟින් අදාළ දේපළ සඳහා උපරිම කුලී ගාස්තු සක්‍රීය වේ.`;
         score = 96;
         if (actorPlayer && (actorPlayer.balance ?? 0) < lowCashThreshold) {
           commentary = `පුවත්පත් සටහන: මෙම ඉදිකිරීමෙන් පසු ${actorPlayer.name} සතුව ඇති මුදල් ${formatMoney(lowCashThreshold, currency)}ට වඩා අඩුය — ඉහළ කුලියක් ගෙවීමට සිදුවුවහොත් උකස් කිරීමට සිදුවිය හැක.`;
         } else {
-          commentary = 'පුවත්පත් සටහන: හෝටල් ඉදිකිරීමෙන් උපරිම කුලී ආදායම ලැබෙන අතර බැංකුවේ නිවාස 4ක් නිදහස් වේ.';
+          commentary = `පුවත්පත් සටහන: ${siMajorS} ඉදිකිරීමෙන් උපරිම කුලී ආදායම ලැබෙන අතර බැංකුවේ ${siUnitP} 4ක් නිදහස් වේ.`;
         }
         break;
       }
@@ -379,12 +424,12 @@ function buildPropertyArticleFromNotification(
         kicker = 'නේවාසික ව්‍යාප්තිය';
         headline = amountStr
           ? pickTemplate(seed, [
-              `${propLabel} හි ${amountStr}ට නව නිවසක් ඉදිකෙරේ`,
+              `${propLabel} හි ${amountStr}ට නව ${siUnitS} ඉදිකෙරේ`,
               `${actorLabel} ${propLabel} සංවර්ධනය සඳහා ${amountStr}ක් ආයෝජනය කරයි`,
             ])
-          : `${actorLabel} ${propLabel} මත නව නිවසක් ඉදිකරයි`;
-        deck = `${actorLabel} ${propLabel} මත නව නිවසක් එක් කළේය${amountStr ? ` (${amountStr})` : ''}.`;
-        body = `${actorLabel} විසින් ${propLabel} දේපළෙහි නේවාසික නිවසක් ඉදිකිරීමත් සමඟ බැංකු නිවාස තොගය අඩු වී ප්‍රතිවාදී ක්‍රීඩකයන්ගේ කුලී බර ඉහළ ගොස් ඇත.`;
+          : `${actorLabel} ${propLabel} මත නව ${siUnitS} ඉදිකරයි`;
+        deck = `${actorLabel} ${propLabel} මත නව ${siUnitS} එක් කළේය${amountStr ? ` (${amountStr})` : ''}.`;
+        body = `${actorLabel} විසින් ${propLabel} දේපළෙහි ${siUnitS} ඉදිකිරීමත් සමඟ බැංකු ${siUnitP} තොගය අඩු වී ප්‍රතිවාදී ක්‍රීඩකයන්ගේ කුලී බර ඉහළ ගොස් ඇත.`;
         score = 78;
         break;
       }
@@ -490,25 +535,25 @@ function buildPropertyArticleFromNotification(
       }
       case 'Hotel Sold to Bank':
       case 'House Sold to Bank': {
-        const isHotel = ntf.title === 'Hotel Sold to Bank';
+        const isHotel = canonicalTitle === 'Hotel Sold to Bank';
         kicker = isDistressSale ? 'ද්‍රවශීලතා පීඩනය' : 'ඉදිකිරීම් විකිණීම';
         headline = amountStr
-          ? `${actorLabel} ${propLabel} හි ${isHotel ? 'හෝටලය' : 'නිවසක්'} ${amountStr}ට බැංකුවට විකුණයි`
-          : `${actorLabel} ${propLabel} හි ${isHotel ? 'හෝටලය' : 'නිවසක්'} බැංකුවට විකුණයි`;
-        deck = `${isHotel ? 'හෝටලය' : 'නිවස'} විකිණීමෙන් ${amountStr || ''}ක මුදලක් රැස් කෙරිණි.`;
+          ? `${actorLabel} ${propLabel} හි ${isHotel ? siMajorS : siUnitS} ${amountStr}ට බැංකුවට විකුණයි`
+          : `${actorLabel} ${propLabel} හි ${isHotel ? siMajorS : siUnitS} බැංකුවට විකුණයි`;
+        deck = `${isHotel ? siMajorS : siUnitS} විකිණීමෙන් ${amountStr || ''}ක මුදලක් රැස් කෙරිණි.`;
         body = `බැංකුවට 50% වටිනාකමින් ආපසු විකුණූ ඉදිකිරීම් නිසා බැංකු සංචිතයේ ගොඩනැගිලි තොගය නැවත ඉහළ ගොස් ඇත.`;
         score = isDistressSale ? 87 : 72;
         if (isDistressSale) {
-          commentary = 'පුවත්පත් සටහන: අඩ මිලට ඉදිකිරීම් විකිණීම මුදල් අවශ්‍යතාවයේ සලකුණකි — නිදහස් වූ නිවාස අනෙක් ඉදිකිරීම්කරුවන්ට ප්‍රයෝජනවත් වේ.';
+          commentary = `පුවත්පත් සටහන: අඩ මිලට ඉදිකිරීම් විකිණීම මුදල් අවශ්‍යතාවයේ සලකුණකි — නිදහස් වූ ${siUnitP} අනෙක් ඉදිකිරීම්කරුවන්ට ප්‍රයෝජනවත් වේ.`;
         }
         break;
       }
       case 'Hotel Transferred':
       case 'House Transferred': {
-        const isHotel = ntf.title === 'Hotel Transferred';
+        const isHotel = canonicalTitle === 'Hotel Transferred';
         kicker = 'සෘජු ඉදිකිරීම් හුවමාරුව';
-        headline = `${propLabel} වෙත ${isHotel ? 'හෝටලයක්' : 'නිවසක්'} සෘජුව පැවරේ`;
-        deck = `ක්‍රීඩකයන් අතර සෘජු ගනුදෙනුවකින් ${isHotel ? 'හෝටලය' : 'නිවස'} මාරු විය.`;
+        headline = `${propLabel} වෙත ${isHotel ? siMajorS : siUnitS} සෘජුව පැවරේ`;
+        deck = `ක්‍රීඩකයන් අතර සෘජු ගනුදෙනුවකින් ${isHotel ? siMajorS : siUnitS} මාරු විය.`;
         body = `බැංකු වෙන්දේසියෙන් පිටත සෘජුවම ඉදිකිරීම් හුවමාරු වීමෙන් අදාළ කලාපයේ කුලී බලය වෙනස් වී ඇත.`;
         score = 86;
         break;
@@ -538,7 +583,7 @@ function buildPropertyArticleFromNotification(
   let score = 70;
   let commentary: string | undefined;
 
-  switch (ntf.title) {
+  switch (canonicalTitle) {
     case 'Hotel Built': {
       kicker = 'Grand Development';
       headline = amountStr
@@ -921,7 +966,8 @@ function buildLoanDefaultArticleFromNotification(
   ntf: RoomNotification,
   currency: string,
   players: Player[],
-  lang: AppLanguage
+  lang: AppLanguage,
+  devLabels: DevelopmentLabels
 ): NewspaperArticle {
   const amount = ntf.amount;
   const amountStr = amount ? formatMoney(amount, currency) : null;
@@ -930,6 +976,10 @@ function buildLoanDefaultArticleFromNotification(
   const isBuildingSettled = ntf.title === 'Loan Settled via Building Sale';
   const isBankLoan = ntf.title === 'Bank Loan Defaulted';
   const involved = extractMentionedPlayers(ntf.message || '', players);
+  const siBuildingsPhrase =
+    devLabels.hasCustomUnit || devLabels.hasCustomMajor
+      ? `${devLabels.unitPlural} සහ ${devLabels.majorPlural}`
+      : 'නිවාස සහ හෝටල්';
 
   if (lang === 'si') {
     return {
@@ -947,7 +997,7 @@ function buildLoanDefaultArticleFromNotification(
         ? `වර්ණ කාණ්ඩ ගොඩනැගිලි මුදලින් ණය පියවුණු බැවින් ඔප්පු ආරක්ෂා විය.`
         : `වට සීමාව බිංදු වීමෙන් පසු ඇප තැබූ ඔප්පු ${isBankLoan ? 'බැංකුව' : 'ණයහිමියා'} වෙත පැවරිණි.`,
       body: isBuildingSettled
-        ? `මේසයේ පැහැරහැරීමේ නීති යටතේ වර්ණ කාණ්ඩ නිවාස සහ හෝටල් 50% මිලට බැංකුවට විකිණීමෙන් ${actor}ගේ ණය සම්පූර්ණයෙන් පියවුණු අතර හිස් ඔප්පු ඔහු සතුව රැඳුණි.`
+        ? `මේසයේ පැහැරහැරීමේ නීති යටතේ වර්ණ කාණ්ඩ ${siBuildingsPhrase} 50% මිලට බැංකුවට විකිණීමෙන් ${actor}ගේ ණය සම්පූර්ණයෙන් පියවුණු අතර හිස් ඔප්පු ඔහු සතුව රැඳුණි.`
         : `ආපසු ගෙවීමේ වට කාලසීමාව අවසන් වීම නිසා නොගෙවූ මූලික මුදල සහ පොලිය පියවීමට ඇප තැබූ ඔප්පු සහ දේපළ පවරා ගන්නා ලදී.`,
       byline: getBeatLabel('transfers_treasury', lang),
       amount,
@@ -1370,6 +1420,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
     lang = 'en',
   } = params;
 
+  const devLabels = getDevelopmentLabels(settings);
   const currency = settings?.currencySymbol || '$';
   const banker = players.find((p) => p.isBanker);
   const bankerName = banker?.name || (lang === 'si' ? 'මේස බැංකුකරු' : 'Table Banker');
@@ -1549,23 +1600,24 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
   let hasGdpNotification = false;
 
   const lowCashThreshold = Math.max(1, settings?.passGoAmount ?? 200);
-  const LIQUIDATION_TITLES = new Set([
+  const LIQUIDATION_CANONICAL_TITLES = new Set([
     'Property Mortgaged',
     'House Sold to Bank',
     'Hotel Sold to Bank',
     'Property Sold to Bank',
   ]);
   const liquidationEvents = notifications
-    .filter((n) => LIQUIDATION_TITLES.has(n.title))
+    .filter((n) => LIQUIDATION_CANONICAL_TITLES.has(normalizePropertyNotificationTitle(n.title, devLabels)))
     .map((n) => ({
       actor: extractLeadingActor(n.message || '', players) || '',
       createdAt: n.createdAt,
     }));
 
   for (const ntf of notifications) {
-    if (PROPERTY_NOTIFICATION_TITLES.has(ntf.title)) {
+    if (isPropertyNotificationTitle(ntf.title, devLabels)) {
+      const canonical = normalizePropertyNotificationTitle(ntf.title, devLabels);
       let isDistressSale = false;
-      if (LIQUIDATION_TITLES.has(ntf.title)) {
+      if (LIQUIDATION_CANONICAL_TITLES.has(canonical)) {
         const actor = extractLeadingActor(ntf.message || '', players) || '';
         const actorPlayer = actor ? players.find((p) => p.name === actor) : undefined;
         const burstCount = actor
@@ -1587,7 +1639,8 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
           isDistressSale,
           lowCashThreshold,
           spaceOverrides,
-          lang
+          lang,
+          devLabels
         )
       );
       propertyNotifTimestamps.push(ntf.createdAt);
@@ -1611,7 +1664,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
     } else if (BANKRUPTCY_NOTIFICATION_TITLES.has(ntf.title)) {
       articles.push(buildBankruptcyArticleFromNotification(ntf, currency, players, lang));
     } else if (LOAN_DEFAULT_NOTIFICATION_TITLES.has(ntf.title)) {
-      articles.push(buildLoanDefaultArticleFromNotification(ntf, currency, players, lang));
+      articles.push(buildLoanDefaultArticleFromNotification(ntf, currency, players, lang, devLabels));
     }
   }
 
@@ -1823,7 +1876,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
       continue;
     }
 
-    if (tx.type === 'bank_collect' && !isPropertyRelatedTransaction(tx)) {
+    if (tx.type === 'bank_collect' && !isPropertyRelatedTransaction(tx, devLabels)) {
       const key = tx.fromId || tx.fromName || 'player';
       const prev = remitTotals.get(key) || { total: 0, count: 0, name: tx.fromName || 'Player' };
       const prevStep = Math.floor(prev.total / MILESTONE_STEP);
@@ -1869,7 +1922,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
     (tx) =>
       tx.type === 'peer_transfer' &&
       tx.amount > 0 &&
-      !isPropertyRelatedTransaction(tx)
+      !isPropertyRelatedTransaction(tx, devLabels)
   );
   if (peerTransfers.length > 0) {
     const topTransfer = peerTransfers.reduce((best, cur) => {
@@ -1913,6 +1966,13 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
     ...articles.map((a) => a.createdAt || 0)
   );
 
+  const siBuildingsPhrase =
+    devLabels.hasCustomUnit || devLabels.hasCustomMajor
+      ? `${devLabels.unitPlural} සහ ${devLabels.majorPlural}`
+      : 'නිවාස සහ හෝටල්';
+  const siUnitP = devLabels.hasCustomUnit ? devLabels.unitPlural : 'නිවාස';
+  const siMajorP = devLabels.hasCustomMajor ? devLabels.majorPlural : 'හෝටල්';
+
   for (const standing of wealthRankings) {
     if (standing.monopolies.length > 0) {
       const lowLiquidity = standing.cash < lowCashThreshold && !standing.isBankrupt;
@@ -1930,7 +1990,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
             : `Doubled base rents and vertical building rights active across ${standing.deedsCount} owned deeds.`,
         body:
           lang === 'si'
-            ? `${standing.monopolies.join(' සහ ')} කලාපයේ සියලුම ඔප්පු හිමිකර ගැනීමෙන් ${standing.playerName} හට නිවාස සහ හෝටල් ඉදිකිරීමේ අනන්‍ය බලය හිමිවී ඇති අතර මුළු ශුද්ධ වත්කම ${formatMoney(standing.netWorth, currency)} දක්වා ඉහළ ගොස් තිබේ.`
+            ? `${standing.monopolies.join(' සහ ')} කලාපයේ සියලුම ඔප්පු හිමිකර ගැනීමෙන් ${standing.playerName} හට ${siBuildingsPhrase} ඉදිකිරීමේ අනන්‍ය බලය හිමිවී ඇති අතර මුළු ශුද්ධ වත්කම ${formatMoney(standing.netWorth, currency)} දක්වා ඉහළ ගොස් තිබේ.`
             : `Holding every title deed in the ${standing.monopolies.join(' and ')} district gives ${standing.playerName} exclusive construction authority for houses and hotels, pushing net worth to ${formatMoney(standing.netWorth, currency)}.`,
         byline: lang === 'si' ? 'වෙළඳපොළ විශ්ලේෂණ අංශය' : 'Market Analysis Desk',
         amount: standing.netWorth,
@@ -1944,7 +2004,7 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
             : `Desk Note: Low liquidity alert—${standing.playerName} owns a full monopoly while holding only ${formatMoney(standing.cash, currency)} cash on hand.`
           : standing.housesCount === 0 && standing.hotelsCount === 0
             ? lang === 'si'
-              ? 'පුවත්පත් සටහන: මූලික කුලී දෙගුණ වී ඇතත් තවම නිවාස ඉදිකිරීම් ආරම්භ කර නැත.'
+              ? `පුවත්පත් සටහන: මූලික කුලී දෙගුණ වී ඇතත් තවම ${siUnitP} ඉදිකිරීම් ආරම්භ කර නැත.`
               : 'Desk Note: Base rents are doubled, though vertical building has not begun yet.'
             : undefined,
       });
@@ -2030,11 +2090,11 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
           : `Global Markets Open at ${settings.name || 'Table ' + roomCode} With Full Deed Stack`,
       deck:
         lang === 'si'
-          ? `${leaderText} සියලුම හිමිකම් ඔප්පු 28 සහ නිවාස 32 පළමු ආයෝජකයන් අපේක්ෂාවෙන් පවතී.`
+          ? `${leaderText} සියලුම හිමිකම් ඔප්පු 28 සහ ${siUnitP} 32 පළමු ආයෝජකයන් අපේක්ෂාවෙන් පවතී.`
           : `${leaderText} All 28 title deeds and 32 residential houses await first acquisition.`,
       body:
         lang === 'si'
-          ? `බැංකුකරු ${bankerName}ගේ අධීක්ෂණය යටතේ ගනුදෙනු ආරම්භ වී ඇත. මහ බැංකුව ${settings.unlimitedBank ? 'අසීමිත මුදල් සංචිතයක්' : `${formatMoney(bankBalance, currency)}ක භාණ්ඩාගාර සංචිතයක්`} සහ ${formatMoney(settings.passGoAmount, currency)}ක GO වැටුපක් සමඟ විවෘත වේ. ක්‍රීඩකයන් ඔප්පු මිලදී ගන්නා විට, වෙන්දේසි දිනන විට සහ හෝටල් ඉදිකරන විට සෑම වෙළඳපොළ පුවතක්ම මෙහි පළ වනු ඇත.`
+          ? `බැංකුකරු ${bankerName}ගේ අධීක්ෂණය යටතේ ගනුදෙනු ආරම්භ වී ඇත. මහ බැංකුව ${settings.unlimitedBank ? 'අසීමිත මුදල් සංචිතයක්' : `${formatMoney(bankBalance, currency)}ක භාණ්ඩාගාර සංචිතයක්`} සහ ${formatMoney(settings.passGoAmount, currency)}ක GO වැටුපක් සමඟ විවෘත වේ. ක්‍රීඩකයන් ඔප්පු මිලදී ගන්නා විට, වෙන්දේසි දිනන විට සහ ${siMajorP} ඉදිකරන විට සෑම වෙළඳපොළ පුවතක්ම මෙහි පළ වනු ඇත.`
           : `Trading has commenced under the stewardship of ${bankerName}. The Central Bank opens with ${settings.unlimitedBank ? 'unlimited reserve backing' : `${formatMoney(bankBalance, currency)} in treasury vaults`} and a ${formatMoney(settings.passGoAmount, currency)} Pass GO dividend. As players acquire city deeds, win auctions, reach major collection milestones, and raise hotels, every market move will appear in these pages.`,
       byline: lang === 'si' ? 'ප්‍රධාන මූල්‍ය අංශය' : 'Chief Financial Desk',
       playersInvolved: players.map((p) => p.name),
@@ -2062,7 +2122,6 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
   const totalDeedsCount = MONOPOLY_GLOBAL_SPACES.filter((s) => Boolean(s.defaultDeed)).length;
   const editionNumber = Math.max(1, transactions.length + loans.length + agreements.length + rawDeeds.length);
 
-  const devLabels = getDevelopmentLabels(settings);
   const hasCustomDev = devLabels.hasCustomUnit || devLabels.hasCustomMajor;
   const personalizeArticle = (art: NewspaperArticle): NewspaperArticle =>
     hasCustomDev
@@ -2119,5 +2178,6 @@ export function buildNewspaperEdition(params: BuildNewspaperParams): NewspaperEd
       activeAgreementsCount: agreements.filter((a) => a.status === 'active').length,
       activeLoansCount: loans.filter((l) => l.status === 'active').length,
     },
+    devLabels,
   };
 }

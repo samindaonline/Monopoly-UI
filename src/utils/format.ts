@@ -76,6 +76,33 @@ export function applyCustomDevLabels(text: string, labels: DevelopmentLabels): s
   return out;
 }
 
+export function formatDevelopmentCount(
+  count: number,
+  kind: 'unit' | 'major',
+  labels: DevelopmentLabels
+): string {
+  const safe = Math.max(0, Math.round(count));
+  if (kind === 'major') {
+    return `${safe} ${safe === 1 ? labels.majorSingular : labels.majorPlural}`;
+  }
+  return `${safe} ${safe === 1 ? labels.unitSingular : labels.unitPlural}`;
+}
+
+export function formatDevelopmentCompact(
+  houses: number,
+  hasHotel: boolean,
+  labels: DevelopmentLabels
+): string {
+  if (hasHotel) {
+    return `1 ${labels.majorSingular}`;
+  }
+  const safeHouses = Math.max(0, Math.round(houses));
+  if (!labels.hasCustomUnit) {
+    return `${safeHouses}H`;
+  }
+  return `${safeHouses} ${safeHouses === 1 ? labels.unitSingular : labels.unitPlural}`;
+}
+
 export function formatMortgageCountdown(
   mortgageDefaultRounds: number,
   roundsRemaining?: number | null
@@ -160,7 +187,11 @@ export function hasSinhalaBoardTheme(params: {
       containsSinhalaText(s.name) ||
       containsSinhalaText(s.newspaperName) ||
       containsSinhalaText(s.chanceDeckName) ||
-      containsSinhalaText(s.communityChestDeckName))
+      containsSinhalaText(s.communityChestDeckName) ||
+      containsSinhalaText(s.developmentUnitSingular) ||
+      containsSinhalaText(s.developmentUnitPlural) ||
+      containsSinhalaText(s.developmentMajorSingular) ||
+      containsSinhalaText(s.developmentMajorPlural))
   ) {
     return true;
   }

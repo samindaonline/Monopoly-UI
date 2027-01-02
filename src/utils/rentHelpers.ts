@@ -6,6 +6,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import type { BoardGameState, BoardSpaceOverride, PropertyDeedData } from '../types/monopoly';
+import type { DevelopmentLabels } from './format';
 
 export interface RentCalculationResult {
   amount: number;
@@ -28,7 +29,8 @@ export function calculatePropertyRentForOwner(
   spaceIndex: number,
   ownerId: string,
   spaceOverrides: Record<number, BoardSpaceOverride>,
-  lastDiceTotal?: number | null
+  lastDiceTotal?: number | null,
+  devLabels?: DevelopmentLabels
 ): RentCalculationResult | null {
   const space = MONOPOLY_GLOBAL_SPACES[spaceIndex];
   if (!space || !space.defaultDeed) return null;
@@ -70,9 +72,20 @@ export function calculatePropertyRentForOwner(
   } else {
     amount = getCurrentDeedRent(deed, sameGroupOwned, ownsFullColorGroup);
     if (deed.hasHotel) {
-      basisLabel = 'With hotel';
+      const majorLabel = devLabels?.hasCustomMajor
+        ? devLabels.majorSingular
+        : (devLabels?.majorSingular ?? 'hotel').toLowerCase();
+      basisLabel = `With ${majorLabel}`;
     } else if (deed.houses > 0) {
-      basisLabel = `With ${deed.houses} ${deed.houses === 1 ? 'house' : 'houses'}`;
+      const unitWord =
+        deed.houses === 1
+          ? devLabels?.hasCustomUnit
+            ? devLabels.unitSingular
+            : 'house'
+          : devLabels?.hasCustomUnit
+            ? devLabels.unitPlural
+            : 'houses';
+      basisLabel = `With ${deed.houses} ${unitWord}`;
     } else if (ownsFullColorGroup) {
       basisLabel = 'Full color set (2× rent)';
     } else {

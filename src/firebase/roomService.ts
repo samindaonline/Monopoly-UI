@@ -114,7 +114,12 @@ import {
 } from '../utils/cardActionEngine';
 import { calculateBankruptcyEligibility } from '../utils/bankruptcyEligibility';
 import { calculateTableGdp, evaluateGdpNewsAlert } from '../utils/gdpCalculator';
-import { clampJailAttempts, getJailBailFine, getMortgageDefaultRounds } from '../utils/format';
+import {
+  clampJailAttempts,
+  getDevelopmentLabels,
+  getJailBailFine,
+  getMortgageDefaultRounds,
+} from '../utils/format';
 import { calculatePropertyRentForOwner, getSharedDoublesState } from '../utils/rentHelpers';
 import { playNotificationTone } from '../utils/soundEffects';
 import { auth, db, handleFirestoreError, logFirestoreError, OperationType } from './client';
@@ -1860,11 +1865,16 @@ class FirebaseRoomService {
         return false;
       }
       store.dispatch(setActionBannerError(this.extractFriendlyErrorMessage(error)));
-      const ctxErr = error as { __firestorePath?: string; __firestoreOp?: OperationType };
+      const ctxErr = error as {
+        __firestorePath?: string;
+        __firestoreOp?: OperationType;
+        __firestoreDiag?: string;
+      };
+      const basePath = ctxErr?.__firestorePath ?? `rooms/${code}/${pathLabel}`;
       logFirestoreError(
         error,
         ctxErr?.__firestoreOp ?? OperationType.WRITE,
-        ctxErr?.__firestorePath ?? `rooms/${code}/${pathLabel}`
+        ctxErr?.__firestoreDiag ? `${basePath} [${ctxErr.__firestoreDiag}]` : basePath
       );
       return false;
     }
@@ -6816,6 +6826,7 @@ class FirebaseRoomService {
               Math.min(2, getSharedDoublesState(bsData as Partial<BoardGameState>).doublesCount)
             ),
             lastRoll: (bsData.lastRoll as DiceRollRecord | undefined) ?? null,
+            devLabels: getDevelopmentLabels(settings),
           }
         );
 
@@ -9075,6 +9086,13 @@ class FirebaseRoomService {
         const buyerData = buyerSnap.data();
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
+        const devLabels = getDevelopmentLabels(settings);
+        const unitS = devLabels.unitSingular;
+        const unitP = devLabels.unitPlural;
+        const unitSLower = devLabels.hasCustomUnit ? unitS : unitS.toLowerCase();
+        const unitPLower = devLabels.hasCustomUnit ? unitP : unitP.toLowerCase();
+        const majorS = devLabels.majorSingular;
+        const majorPLower = devLabels.hasCustomMajor ? devLabels.majorPlural : devLabels.majorPlural.toLowerCase();
 
         const snapByIndex = new Map<number, Record<string, unknown> | null>();
         citySpaces.forEach((s, i) => {
@@ -9084,7 +9102,7 @@ class FirebaseRoomService {
 
         const targetData = snapByIndex.get(baseSpace.index);
         if (!targetData || targetData.ownershipStatus !== 'owned' || targetData.ownerId !== uid) {
-          throw new GameRuleError('Only the property owner can buy houses or hotels here.');
+          throw new GameRuleError(`Only the property owner can buy ${unitPLower} or ${majorPLower} here.`);
         }
 
         const ownsFullGroup = groupSpaces.every((gs) => {
@@ -9093,7 +9111,7 @@ class FirebaseRoomService {
         });
         if (!ownsFullGroup) {
           throw new GameRuleError(
-            'You must own all unmortgaged properties in this color group before buying houses.'
+            `You must own all unmortgaged properties in this color group before buying ${unitPLower}.`
           );
         }
 
@@ -9115,7 +9133,7 @@ class FirebaseRoomService {
           : Math.max(0, Math.min(4, Math.round(Number(targetData.houses ?? 0))));
 
         if (currentHasHotel) {
-          throw new GameRuleError(`${String(targetData.name || baseSpace.name)} already has a Hotel.`);
+          throw new GameRuleError(`${String(targetData.name || baseSpace.name)} already has a ${majorS}.`);
         }
 
         const resolved = resolveSpaceDeed(baseSpace, {
@@ -9145,17 +9163,17 @@ class FirebaseRoomService {
         if (upgradingToHotel) {
           if (usedHotels >= BANK_TOTAL_HOTELS) {
             throw new GameRuleError(
-              `No hotels left in the Bank (all ${BANK_TOTAL_HOTELS} hotels are in use).`
+              `No ${majorPLower} left in the Bank (all ${BANK_TOTAL_HOTELS} ${majorPLower} are in use).`
             );
           }
-          nextHouses = 0; // Return all 4 houses to the Bank
+          nextHouses = 0; // Return all 4 units to the Bank
           nextHasHotel = true;
           cost = Math.max(0, Math.round(Number(targetData.hotelCost ?? 0)));
           nextRent = resolved.rentHotel;
         } else {
           if (usedHouses >= BANK_TOTAL_HOUSES) {
             throw new GameRuleError(
-              `No houses left in the Bank (all ${BANK_TOTAL_HOUSES} houses are in use).`
+              `No ${unitPLower} left in the Bank (all ${BANK_TOTAL_HOUSES} ${unitPLower} are in use).`
             );
           }
           nextHouses = currentHouses + 1;
@@ -9172,7 +9190,7 @@ class FirebaseRoomService {
         if (cost > 0 && buyerBal < cost) {
           throw new GameRuleError(
             `Not enough funds. You need ${formatMoneySimple(curr, cost)} for ${
-              upgradingToHotel ? 'a Hotel' : `House #${nextHouses}`
+              upgradingToHotel ? `a ${majorS}` : `${unitS} #${nextHouses}`
             }.`
           );
         }
@@ -9207,8 +9225,8 @@ class FirebaseRoomService {
             toName: 'Bank',
             amount: cost,
             note: (upgradingToHotel
-              ? `Hotel on ${resolved.propertyName} (returned 4 houses)`
-              : `House #${nextHouses} on ${resolved.propertyName}`
+              ? `${majorS} on ${resolved.propertyName} (returned 4 ${unitPLower})`
+              : `${unitS} #${nextHouses} on ${resolved.propertyName}`
             ).slice(0, 100),
             createdBy: uid,
             createdAt: serverTimestamp(),
@@ -9227,10 +9245,10 @@ class FirebaseRoomService {
           buildNotificationDoc({
             id: ntfId,
             category: 'bank_collect',
-            title: upgradingToHotel ? 'Hotel Built' : 'House Built',
+            title: upgradingToHotel ? `${majorS} Built` : `${unitS} Built`,
             message: upgradingToHotel
-              ? `${buyerData.name} bought a Hotel on ${resolved.propertyName} (4 houses returned to Bank; rent ${formatMoneySimple(curr, nextRent)}).`
-              : `${buyerData.name} bought House #${nextHouses} on ${resolved.propertyName} (rent ${formatMoneySimple(curr, nextRent)}).`,
+              ? `${buyerData.name} bought a ${majorS} on ${resolved.propertyName} (4 ${unitPLower} returned to Bank; rent ${formatMoneySimple(curr, nextRent)}).`
+              : `${buyerData.name} bought ${unitS} #${nextHouses} on ${resolved.propertyName} (rent ${formatMoneySimple(curr, nextRent)}).`,
             amount: cost > 0 ? cost : undefined,
             highlight: true,
             createdBy: uid,
@@ -9242,8 +9260,8 @@ class FirebaseRoomService {
             ? boardSnap.data().activityLog
             : [];
           const summaryText = upgradingToHotel
-            ? `${buyerData.name} bought a Hotel on ${resolved.propertyName} (4 houses returned to Bank).`
-            : `${buyerData.name} bought House #${nextHouses} on ${resolved.propertyName}.`;
+            ? `${buyerData.name} bought a ${majorS} on ${resolved.propertyName} (4 ${unitPLower} returned to Bank).`
+            : `${buyerData.name} bought ${unitS} #${nextHouses} on ${resolved.propertyName}.`;
           const entry: BoardActivityEntry = {
             id: createSafeId('act'),
             actorId: uid,
@@ -9311,6 +9329,14 @@ class FirebaseRoomService {
         const sellerData = sellerSnap.data();
         const settings = roomData.settings as RoomSettings;
         const curr = settings.currencySymbol || '$';
+        const devLabels = getDevelopmentLabels(settings);
+        const unitS = devLabels.unitSingular;
+        const unitP = devLabels.unitPlural;
+        const unitSLower = devLabels.hasCustomUnit ? unitS : unitS.toLowerCase();
+        const unitPLower = devLabels.hasCustomUnit ? unitP : unitP.toLowerCase();
+        const majorS = devLabels.majorSingular;
+        const majorSLower = devLabels.hasCustomMajor ? majorS : majorS.toLowerCase();
+        const majorPLower = devLabels.hasCustomMajor ? devLabels.majorPlural : devLabels.majorPlural.toLowerCase();
 
         const snapByIndex = new Map<number, Record<string, unknown> | null>();
         citySpaces.forEach((s, i) => {
@@ -9320,7 +9346,7 @@ class FirebaseRoomService {
 
         const sourceData = snapByIndex.get(baseSpace.index);
         if (!sourceData || sourceData.ownershipStatus !== 'owned' || sourceData.ownerId !== uid) {
-          throw new GameRuleError('Only the property owner can sell houses or hotels here.');
+          throw new GameRuleError(`Only the property owner can sell ${unitPLower} or ${majorPLower} here.`);
         }
 
         const currentHasHotel = Boolean(sourceData.hasHotel);
@@ -9329,7 +9355,7 @@ class FirebaseRoomService {
           : Math.max(0, Math.min(4, Math.round(Number(sourceData.houses ?? 0))));
 
         if (!currentHasHotel && currentHouses <= 0) {
-          throw new GameRuleError('No houses or hotel on this property to sell.');
+          throw new GameRuleError(`No ${unitPLower} or ${majorSLower} on this property to sell.`);
         }
 
         const sourceName = String(sourceData.name || baseSpace.name);
@@ -9355,22 +9381,22 @@ class FirebaseRoomService {
             nextHouses = currentHouses - 1;
             nextHasHotel = false;
             refund = Math.round(houseCost / 2);
-            actionText = `sold 1 house on ${sourceName} to the Bank for ${formatMoneySimple(curr, refund)}`;
+            actionText = `sold 1 ${unitSLower} on ${sourceName} to the Bank for ${formatMoneySimple(curr, refund)}`;
           } else if (params.hotelBankMode === 'sell_all_buildings') {
             nextHouses = 0;
             nextHasHotel = false;
             refund = Math.round((houseCost * 4 + hotelCost) / 2);
-            actionText = `sold Hotel & all 4 houses on ${sourceName} to the Bank for ${formatMoneySimple(curr, refund)}`;
+            actionText = `sold ${majorS} & all 4 ${unitPLower} on ${sourceName} to the Bank for ${formatMoneySimple(curr, refund)}`;
           } else {
             if (remainingHouses < 4) {
               throw new GameRuleError(
-                `Only ${remainingHouses} houses left in the Bank (need 4 to downgrade). Choose "Sell Hotel & All Buildings" instead.`
+                `Only ${remainingHouses} ${unitPLower} left in the Bank (need 4 to downgrade). Choose "Sell ${majorS} & All Buildings" instead.`
               );
             }
             nextHouses = 4;
             nextHasHotel = false;
             refund = Math.round(hotelCost / 2);
-            actionText = `sold Hotel on ${sourceName} to the Bank for ${formatMoneySimple(curr, refund)} (downgraded to 4 houses)`;
+            actionText = `sold ${majorS} on ${sourceName} to the Bank for ${formatMoneySimple(curr, refund)} (downgraded to 4 ${unitPLower})`;
           }
 
           if (refund > 0 && !settings.unlimitedBank) {
@@ -9398,7 +9424,7 @@ class FirebaseRoomService {
               toId: uid,
               toName: String(sellerData.name),
               amount: refund,
-              note: `Sold ${currentHasHotel ? 'Hotel' : 'House'} on ${sourceName}`.slice(0, 100),
+              note: `Sold ${currentHasHotel ? majorS : unitS} on ${sourceName}`.slice(0, 100),
               createdBy: uid,
               createdAt: serverTimestamp(),
             });
@@ -9416,7 +9442,7 @@ class FirebaseRoomService {
             buildNotificationDoc({
               id: ntfId,
               category: 'bank_payout',
-              title: currentHasHotel ? 'Hotel Sold to Bank' : 'House Sold to Bank',
+              title: currentHasHotel ? `${majorS} Sold to Bank` : `${unitS} Sold to Bank`,
               message: `${sellerData.name} ${actionText}.`,
               amount: refund > 0 ? refund : undefined,
               highlight: true,
@@ -9445,7 +9471,7 @@ class FirebaseRoomService {
           return;
         }
 
-        // Player-to-player house/hotel transfer (no cash deducted; money collected separately)
+        // Player-to-player building transfer (no cash deducted; money collected separately)
         if (!destPlayerSnap || !destPlayerSnap.exists()) {
           throw new GameRuleError('Recipient player not found.');
         }
@@ -9479,7 +9505,7 @@ class FirebaseRoomService {
 
         if (!currentHasHotel) {
           if (destHasHotel || destHouses >= 4) {
-            throw new GameRuleError(`${destName} cannot hold another house.`);
+            throw new GameRuleError(`${destName} cannot hold another ${unitSLower}.`);
           }
           tx.update(targetSpaceRef, {
             houses: currentHouses - 1,
@@ -9493,7 +9519,7 @@ class FirebaseRoomService {
           });
         } else {
           if (destHasHotel) {
-            throw new GameRuleError(`${destName} already has a Hotel.`);
+            throw new GameRuleError(`${destName} already has a ${majorS}.`);
           }
           tx.update(targetSpaceRef, {
             houses: 0,
@@ -9507,7 +9533,7 @@ class FirebaseRoomService {
           });
         }
 
-        const buildingWord = currentHasHotel ? 'Hotel' : 'House';
+        const buildingWord = currentHasHotel ? majorS : unitS;
         const summaryText = `${sellerData.name} sent 1 ${buildingWord} from ${sourceName} to ${destPlayerData.name}'s ${destName}.`;
 
         const ntfId = createSafeId('ntf');
@@ -10376,14 +10402,17 @@ class FirebaseRoomService {
           });
           const totalHousesAfter = otherHouses + (nextHasHotel ? 0 : nextHouses);
           const totalHotelsAfter = otherHotels + (nextHasHotel ? 1 : 0);
+          const devLabelsDeed = getDevelopmentLabels(roomData.settings as RoomSettings);
+          const unitPLowerDeed = devLabelsDeed.hasCustomUnit ? devLabelsDeed.unitPlural : 'houses';
+          const majorPLowerDeed = devLabelsDeed.hasCustomMajor ? devLabelsDeed.majorPlural : 'hotels';
           if (totalHousesAfter > BANK_TOTAL_HOUSES) {
             throw new GameRuleError(
-              `Bank house limit reached (${BANK_TOTAL_HOUSES} houses max across the board).`
+              `Bank ${unitPLowerDeed} limit reached (${BANK_TOTAL_HOUSES} ${unitPLowerDeed} max across the board).`
             );
           }
           if (totalHotelsAfter > BANK_TOTAL_HOTELS) {
             throw new GameRuleError(
-              `Bank hotel limit reached (${BANK_TOTAL_HOTELS} hotels max across the board).`
+              `Bank ${majorPLowerDeed} limit reached (${BANK_TOTAL_HOTELS} ${majorPLowerDeed} max across the board).`
             );
           }
         }
@@ -10477,7 +10506,8 @@ class FirebaseRoomService {
       const computedSummary = formatCardActionSummary(
         { actionType, params, actionSummary: card.actionSummary },
         passGoAmount,
-        MONOPOLY_GLOBAL_SPACES
+        MONOPOLY_GLOBAL_SPACES,
+        getDevelopmentLabels(room.settings)
       );
       const cardDoc = {
         id: safeId,
@@ -10597,7 +10627,7 @@ class FirebaseRoomService {
   public async importBoardSetup(setup: BoardSetupJson): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const roomRef = doc(db, 'rooms', code);
-      const roomSnap = await getDoc(roomRef);
+      const roomSnap = await getDocFromServer(roomRef);
       if (!roomSnap.exists()) throw new GameRuleError('Room not found.');
       const roomData = roomSnap.data();
       const isCreatorBanker = roomData.ownerUid
@@ -10611,11 +10641,13 @@ class FirebaseRoomService {
       const clampMoney = (n: number | undefined, fallback: number) =>
         Math.max(0, Math.min(10000000, Math.round(Number.isFinite(n) ? Number(n) : fallback)));
 
+      const rawPassGoCandidate =
+        setup.settings?.passGoAmount ?? setup.meta.goSalary ?? prevSettings.passGoAmount;
       const nextPassGo = Math.max(
         0,
         Math.min(
           100000,
-          Math.round(setup.settings?.passGoAmount ?? setup.meta.goSalary ?? prevSettings.passGoAmount)
+          Math.round(Number.isFinite(Number(rawPassGoCandidate)) ? Number(rawPassGoCandidate) : 2000)
         )
       );
       const importedChanceTileName = setup.tiles.find((t) => t.index === 7)?.name?.trim();
@@ -10632,16 +10664,35 @@ class FirebaseRoomService {
           ? importedChestTileName
           : prevSettings.communityChestDeckName?.trim() || '')
       ).slice(0, 40);
+      const hexRe = /^#[0-9A-Fa-f]{6}$/;
+      const rawPrevAccent = typeof prevSettings.boardAccentColor === 'string' ? prevSettings.boardAccentColor.trim() : '';
+      const rawPrevSurface = typeof prevSettings.boardSurfaceColor === 'string' ? prevSettings.boardSurfaceColor.trim() : '';
+      const resolvedAccentColor =
+        setup.meta.accentColor && hexRe.test(setup.meta.accentColor.trim())
+          ? setup.meta.accentColor.trim().toUpperCase()
+          : hexRe.test(rawPrevAccent)
+            ? rawPrevAccent.toUpperCase()
+            : '';
+      const resolvedSurfaceColor =
+        setup.meta.surfaceColor && hexRe.test(setup.meta.surfaceColor.trim())
+          ? setup.meta.surfaceColor.trim().toUpperCase()
+          : hexRe.test(rawPrevSurface)
+            ? rawPrevSurface.toUpperCase()
+            : '';
+      const safePrevStartingCash =
+        Number.isFinite(Number(prevSettings.startingCash))
+          ? Math.max(0, Math.min(1000000, Math.round(Number(prevSettings.startingCash))))
+          : 15000;
       const nextSettings: RoomSettings = {
-        name: (prevSettings.name || DEFAULT_THEME_NAME).slice(0, 40),
-        currencySymbol: (setup.meta.currencySymbol?.trim() || prevSettings.currencySymbol || '$').slice(
+        name: (prevSettings.name?.trim() || DEFAULT_THEME_NAME).slice(0, 40),
+        currencySymbol: (setup.meta.currencySymbol?.trim() || prevSettings.currencySymbol?.trim() || '$').slice(
           0,
           4
         ),
         currencyCode: (
           setup.meta.currencyCode?.trim() ||
-          prevSettings.currencyCode ||
-          setup.meta.currencySymbol ||
+          prevSettings.currencyCode?.trim() ||
+          setup.meta.currencySymbol?.trim() ||
           'USD'
         )
           .toUpperCase()
@@ -10664,37 +10715,32 @@ class FirebaseRoomService {
         ...(setup.meta.developmentMajorPlural?.trim()
           ? { developmentMajorPlural: setup.meta.developmentMajorPlural.trim().slice(0, 24) }
           : {}),
-        ...(setup.meta.accentColor && /^#[0-9A-Fa-f]{6}$/.test(setup.meta.accentColor)
-          ? { boardAccentColor: setup.meta.accentColor.toUpperCase() }
-          : prevSettings.boardAccentColor
-            ? { boardAccentColor: prevSettings.boardAccentColor }
-            : {}),
-        ...(setup.meta.surfaceColor && /^#[0-9A-Fa-f]{6}$/.test(setup.meta.surfaceColor)
-          ? { boardSurfaceColor: setup.meta.surfaceColor.toUpperCase() }
-          : prevSettings.boardSurfaceColor
-            ? { boardSurfaceColor: prevSettings.boardSurfaceColor }
-            : {}),
+        ...(resolvedAccentColor ? { boardAccentColor: resolvedAccentColor } : {}),
+        ...(resolvedSurfaceColor ? { boardSurfaceColor: resolvedSurfaceColor } : {}),
         startingCash:
           setup.settings?.startingCash !== undefined && Number.isFinite(setup.settings.startingCash)
             ? Math.max(0, Math.min(1000000, Math.round(setup.settings.startingCash)))
-            : prevSettings.startingCash,
+            : safePrevStartingCash,
         passGoAmount: nextPassGo,
         jailBailFine:
           setup.settings?.jailBailFine !== undefined && Number.isFinite(setup.settings.jailBailFine)
             ? Math.max(0, Math.min(100000, Math.round(setup.settings.jailBailFine)))
-            : getJailBailFine(prevSettings),
+            : Math.max(0, Math.min(100000, Math.round(getJailBailFine(prevSettings)))),
         mortgageDefaultRounds:
           setup.settings?.mortgageDefaultRounds !== undefined &&
           Number.isFinite(setup.settings.mortgageDefaultRounds)
             ? Math.max(0, Math.min(50, Math.round(setup.settings.mortgageDefaultRounds)))
-            : getMortgageDefaultRounds(prevSettings),
+            : Math.max(0, Math.min(50, Math.round(getMortgageDefaultRounds(prevSettings)))),
         unlimitedBank: Boolean(prevSettings.unlimitedBank),
       };
 
-      const tagError = (err: unknown, path: string, op: OperationType): never => {
+      const tagError = (err: unknown, path: string, op: OperationType, diag?: string): never => {
         if (err && typeof err === 'object') {
-          (err as { __firestorePath?: string; __firestoreOp?: OperationType }).__firestorePath = path;
-          (err as { __firestorePath?: string; __firestoreOp?: OperationType }).__firestoreOp = op;
+          (err as { __firestorePath?: string; __firestoreOp?: OperationType; __firestoreDiag?: string }).__firestorePath = path;
+          (err as { __firestorePath?: string; __firestoreOp?: OperationType; __firestoreDiag?: string }).__firestoreOp = op;
+          if (diag) {
+            (err as { __firestoreDiag?: string }).__firestoreDiag = diag;
+          }
         }
         throw err;
       };
@@ -10718,7 +10764,86 @@ class FirebaseRoomService {
       await updateDoc(roomRef, {
         settings: nextSettings,
         updatedAt: serverTimestamp(),
-      }).catch((err) => tagError(err, `rooms/${code}`, OperationType.UPDATE));
+      }).catch(async (err) => {
+        const idRe = /^[a-zA-Z0-9_-]{1,128}$/;
+        const allowedRoomKeys = new Set([
+          'code', 'ownerUid', 'bankerId', 'bankBalance', 'memberUids', 'settings',
+          'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder',
+          'loansEnabled', 'agreementsEnabled', 'standaloneDice', 'createdAt', 'updatedAt',
+        ]);
+        const allowedSetKeys = new Set([
+          'name', 'currencySymbol', 'currencyCode', 'themeName', 'boardName', 'edition',
+          'newspaperName', 'chanceDeckName', 'communityChestDeckName',
+          'developmentUnitSingular', 'developmentUnitPlural',
+          'developmentMajorSingular', 'developmentMajorPlural',
+          'boardAccentColor', 'boardSurfaceColor',
+          'startingCash', 'passGoAmount', 'jailBailFine', 'mortgageDefaultRounds', 'unlimitedBank',
+        ]);
+        const badRoom: string[] = [];
+        if (roomData.code !== code) badRoom.push(`code:${String(roomData.code)}`);
+        for (const k of Object.keys(roomData)) {
+          if (!allowedRoomKeys.has(k)) badRoom.push(`extra:${k}`);
+        }
+        if (typeof roomData.bankBalance !== 'number' || !Number.isFinite(roomData.bankBalance) || roomData.bankBalance < 0 || roomData.bankBalance > 100000000) {
+          badRoom.push(`bankBalance:${typeof roomData.bankBalance}:${String(roomData.bankBalance)}`);
+        }
+        if (!Array.isArray(roomData.memberUids) || roomData.memberUids.length < 1 || roomData.memberUids.length > 16 || typeof roomData.memberUids[0] !== 'string' || !idRe.test(roomData.memberUids[0])) {
+          badRoom.push(`memberUids:${Array.isArray(roomData.memberUids) ? roomData.memberUids.length : typeof roomData.memberUids}`);
+        }
+        if (typeof roomData.ownerUid !== 'string' || !idRe.test(roomData.ownerUid)) badRoom.push('ownerUid');
+        if (typeof roomData.bankerId !== 'string' || !idRe.test(roomData.bankerId)) badRoom.push('bankerId');
+        if (roomData.boardEnabled !== undefined && typeof roomData.boardEnabled !== 'boolean') badRoom.push('boardEnabled');
+        if (roomData.diceEnabled !== undefined && typeof roomData.diceEnabled !== 'boolean') badRoom.push('diceEnabled');
+        if (roomData.boardEnabled === true && roomData.diceEnabled === true) badRoom.push('board+dice');
+        if (roomData.diceOrderEnabled !== undefined && typeof roomData.diceOrderEnabled !== 'boolean') badRoom.push('diceOrderEnabled');
+        if (roomData.diceTurnOrder !== undefined && roomData.diceTurnOrder !== null && !Array.isArray(roomData.diceTurnOrder)) badRoom.push('diceTurnOrder');
+        if (roomData.loansEnabled !== undefined && typeof roomData.loansEnabled !== 'boolean') badRoom.push('loansEnabled');
+        if (roomData.agreementsEnabled !== undefined && typeof roomData.agreementsEnabled !== 'boolean') badRoom.push('agreementsEnabled');
+        if (roomData.standaloneDice !== undefined && roomData.standaloneDice !== null && typeof roomData.standaloneDice !== 'object') badRoom.push('standaloneDice');
+        if (!roomData.createdAt || typeof roomData.createdAt.toDate !== 'function') badRoom.push('createdAt');
+        if (!roomData.updatedAt || typeof roomData.updatedAt.toDate !== 'function') badRoom.push('updatedAt');
+        const badSet: string[] = [];
+        for (const k of Object.keys(nextSettings)) {
+          if (!allowedSetKeys.has(k)) badSet.push(`extra:${k}`);
+        }
+        const chkStr = (k: keyof RoomSettings, max: number, rx?: RegExp) => {
+          const v = nextSettings[k];
+          if (v === undefined) return;
+          if (typeof v !== 'string') { badSet.push(`${k}:t=${typeof v}`); return; }
+          if (v.length < 1 || v.length > max) badSet.push(`${k}:len=${v.length}`);
+          if (rx && !rx.test(v)) badSet.push(`${k}:rx`);
+        };
+        const chkNum = (k: keyof RoomSettings, max: number) => {
+          const v = nextSettings[k];
+          if (v === undefined) return;
+          if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > max) badSet.push(`${k}:n=${String(v)}`);
+        };
+        chkStr('name', 40); chkStr('currencySymbol', 4); chkStr('currencyCode', 8);
+        chkStr('themeName', 48); chkStr('boardName', 32); chkStr('edition', 36);
+        chkStr('newspaperName', 48); chkStr('chanceDeckName', 40); chkStr('communityChestDeckName', 40);
+        chkStr('developmentUnitSingular', 24); chkStr('developmentUnitPlural', 24);
+        chkStr('developmentMajorSingular', 24); chkStr('developmentMajorPlural', 24);
+        chkStr('boardAccentColor', 7, hexRe); chkStr('boardSurfaceColor', 7, hexRe);
+        chkNum('startingCash', 1000000); chkNum('passGoAmount', 100000);
+        chkNum('jailBailFine', 100000); chkNum('mortgageDefaultRounds', 50);
+        if (typeof nextSettings.unlimitedBank !== 'boolean') badSet.push(`unlimitedBank:${typeof nextSettings.unlimitedBank}`);
+        let tokenEV = 'unknown';
+        try {
+          const tr = await auth.currentUser?.getIdTokenResult();
+          tokenEV = String(tr?.claims?.email_verified);
+        } catch {
+          tokenEV = 'err';
+        }
+        const diag = [
+          `ownerMatch=${roomData.ownerUid === uid}`,
+          `bankerMatch=${roomData.bankerId === uid}`,
+          `tokenEV=${tokenEV}`,
+          `badRoom=[${badRoom.join(',')}]`,
+          `badSet=[${badSet.join(',')}]`,
+          `errCode=${String((err as { code?: unknown })?.code ?? 'none')}`,
+        ].join(';');
+        tagError(err, `rooms/${code}`, OperationType.UPDATE, diag);
+      });
 
       const importedOverrides: Record<number, Partial<BoardSpaceOverride>> = {};
       const spaceWrites: Array<{ id: string; payload: Record<string, unknown> }> = [];
@@ -10904,7 +11029,7 @@ class FirebaseRoomService {
   public async resetBoardToDefault(): Promise<boolean> {
     return this.runRoomAction(async (code, uid) => {
       const roomRef = doc(db, 'rooms', code);
-      const roomSnap = await getDoc(roomRef);
+      const roomSnap = await getDocFromServer(roomRef);
       if (!roomSnap.exists()) throw new GameRuleError('Room not found.');
       const roomData = roomSnap.data();
       const isCreatorBanker = roomData.ownerUid
@@ -10916,23 +11041,33 @@ class FirebaseRoomService {
 
       const prevSettings = roomData.settings as RoomSettings;
       const nextSettings: RoomSettings = {
-        name: (prevSettings.name || DEFAULT_THEME_NAME).slice(0, 40),
-        currencySymbol: (prevSettings.currencySymbol || 'LKR').slice(0, 4),
+        name: (prevSettings.name?.trim() || DEFAULT_THEME_NAME).slice(0, 40),
+        currencySymbol: (prevSettings.currencySymbol?.trim() || 'LKR').slice(0, 4),
         themeName: DEFAULT_THEME_NAME,
         boardName: 'MONOPOLY',
         edition: DEFAULT_THEME_NAME,
         newspaperName: 'The Mono Chronicle',
-        startingCash: prevSettings.startingCash,
-        passGoAmount: prevSettings.passGoAmount,
-        jailBailFine: getJailBailFine(prevSettings),
-        mortgageDefaultRounds: getMortgageDefaultRounds(prevSettings),
+        startingCash: Number.isFinite(Number(prevSettings.startingCash))
+          ? Math.max(0, Math.min(1000000, Math.round(Number(prevSettings.startingCash))))
+          : 15000,
+        passGoAmount: Number.isFinite(Number(prevSettings.passGoAmount))
+          ? Math.max(0, Math.min(100000, Math.round(Number(prevSettings.passGoAmount))))
+          : 2000,
+        jailBailFine: Math.max(0, Math.min(100000, Math.round(getJailBailFine(prevSettings)))),
+        mortgageDefaultRounds: Math.max(
+          0,
+          Math.min(50, Math.round(getMortgageDefaultRounds(prevSettings)))
+        ),
         unlimitedBank: Boolean(prevSettings.unlimitedBank),
       };
 
-      const tagError = (err: unknown, path: string, op: OperationType): never => {
+      const tagError = (err: unknown, path: string, op: OperationType, diag?: string): never => {
         if (err && typeof err === 'object') {
-          (err as { __firestorePath?: string; __firestoreOp?: OperationType }).__firestorePath = path;
-          (err as { __firestorePath?: string; __firestoreOp?: OperationType }).__firestoreOp = op;
+          (err as { __firestorePath?: string; __firestoreOp?: OperationType; __firestoreDiag?: string }).__firestorePath = path;
+          (err as { __firestorePath?: string; __firestoreOp?: OperationType; __firestoreDiag?: string }).__firestoreOp = op;
+          if (diag) {
+            (err as { __firestoreDiag?: string }).__firestoreDiag = diag;
+          }
         }
         throw err;
       };
@@ -10954,7 +11089,33 @@ class FirebaseRoomService {
       await updateDoc(roomRef, {
         settings: nextSettings,
         updatedAt: serverTimestamp(),
-      }).catch((err) => tagError(err, `rooms/${code}`, OperationType.UPDATE));
+      }).catch(async (err) => {
+        const idRe = /^[a-zA-Z0-9_-]{1,128}$/;
+        const badRoom: string[] = [];
+        if (typeof roomData.bankBalance !== 'number' || !Number.isFinite(roomData.bankBalance) || roomData.bankBalance < 0 || roomData.bankBalance > 100000000) {
+          badRoom.push(`bankBalance:${typeof roomData.bankBalance}:${String(roomData.bankBalance)}`);
+        }
+        if (!Array.isArray(roomData.memberUids) || roomData.memberUids.length < 1 || roomData.memberUids.length > 16 || typeof roomData.memberUids[0] !== 'string' || !idRe.test(roomData.memberUids[0])) {
+          badRoom.push(`memberUids:${Array.isArray(roomData.memberUids) ? roomData.memberUids.length : typeof roomData.memberUids}`);
+        }
+        if (typeof roomData.ownerUid !== 'string' || !idRe.test(roomData.ownerUid)) badRoom.push('ownerUid');
+        if (typeof roomData.bankerId !== 'string' || !idRe.test(roomData.bankerId)) badRoom.push('bankerId');
+        let tokenEV = 'unknown';
+        try {
+          const tr = await auth.currentUser?.getIdTokenResult();
+          tokenEV = String(tr?.claims?.email_verified);
+        } catch {
+          tokenEV = 'err';
+        }
+        const diag = [
+          `ownerMatch=${roomData.ownerUid === uid}`,
+          `bankerMatch=${roomData.bankerId === uid}`,
+          `tokenEV=${tokenEV}`,
+          `badRoom=[${badRoom.join(',')}]`,
+          `errCode=${String((err as { code?: unknown })?.code ?? 'none')}`,
+        ].join(';');
+        tagError(err, `rooms/${code}`, OperationType.UPDATE, diag);
+      });
 
       const spaceWrites: Array<{ id: string; payload: Record<string, unknown> }> = [];
       for (const baseSpace of MONOPOLY_GLOBAL_SPACES) {

@@ -20,7 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BANK_TOTAL_HOTELS,
   BANK_TOTAL_HOUSES,
@@ -36,6 +36,7 @@ import {
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useDevelopmentLabels } from '../hooks/useDevelopmentLabels';
 import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import type {
@@ -52,14 +53,14 @@ import {
   formatLoanDefaultCountdown,
   formatMoney,
   formatMortgageCountdown,
-  getDevelopmentLabels,
   getMortgageDefaultRounds,
   hasSinhalaBoardTheme,
 } from '../utils/format';
 import { calculatePropertyRentForOwner } from '../utils/rentHelpers';
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
+import { DeedConfirmModals } from './deeds/DeedConfirmModals';
+import { DeedRentTable } from './deeds/DeedRentTable';
 import { ModernSelect } from './ModernSelect';
-import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
 
 interface DeedCardModalProps {
   open: boolean;
@@ -95,17 +96,8 @@ export const DeedCardModal = memo(function DeedCardModal({
     (s) => s.board.gameState?.lastRoll?.total ?? s.room.standaloneDice?.total ?? 7
   );
   const mortgageDefaultRounds = getMortgageDefaultRounds(roomSettings);
-  const devLabels = useMemo(
-    () =>
-      getDevelopmentLabels(roomSettings, {
-        unitSingular: t('playerDeeds.houseSingle'),
-        unitPlural: t('playerDeeds.housePlural'),
-        majorSingular: t('playerDeeds.hotel'),
-        majorPlural: t('playerDeeds.hotel'),
-      }),
-    [roomSettings, t]
-  );
-  const dUnit = (text: string) => applyCustomDevLabels(text, devLabels);
+  const devLabels = useDevelopmentLabels(roomSettings);
+  const dUnit = useCallback((text: string) => applyCustomDevLabels(text, devLabels), [devLabels]);
   const loans = useAppSelector((s) => s.loans.items);
   const isSinhalaDeed = useMemo(
     () =>
@@ -351,7 +343,8 @@ export const DeedCardModal = memo(function DeedCardModal({
           space.index,
           currentPlayerId,
           spaceOverrides,
-          lastDiceTotal
+          lastDiceTotal,
+          devLabels
         )
       : null;
 
@@ -638,244 +631,19 @@ export const DeedCardModal = memo(function DeedCardModal({
                         </div>
 
                         {/* Rent Schedule Section */}
-                        <div
-                          className={`pt-2 sm:pt-3.5 pb-1.5 sm:pb-3 px-1 sm:px-2 transition-opacity ${
-                            isMortgaged ? 'opacity-50' : ''
-                          }`}
-                        >
-                          {isAirport ? (
-                            <div className="space-y-1">
-                              {[
-                                {
-                                  label: t('deed.airportRent1'),
-                                  val: deed.baseRent,
-                                  active:
-                                    deed.ownershipStatus === 'owned' &&
-                                    ownedSameGroupCount === 1,
-                                },
-                                {
-                                  label: t('deed.airportRent2'),
-                                  val: deed.rent1House,
-                                  active:
-                                    deed.ownershipStatus === 'owned' &&
-                                    ownedSameGroupCount === 2,
-                                },
-                                {
-                                  label: t('deed.airportRent3'),
-                                  val: deed.rent2Houses,
-                                  active:
-                                    deed.ownershipStatus === 'owned' &&
-                                    ownedSameGroupCount === 3,
-                                },
-                                {
-                                  label: t('deed.airportRent4'),
-                                  val: deed.rent3Houses,
-                                  active:
-                                    deed.ownershipStatus === 'owned' &&
-                                    ownedSameGroupCount >= 4,
-                                },
-                              ].map((row) => (
-                                <div
-                                  key={row.label}
-                                  className={`si-deed-row px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs sm:text-sm ${
-                                    row.active
-                                      ? 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-950 dark:text-emerald-200 font-bold'
-                                      : 'text-slate-800 dark:text-slate-200'
-                                  }`}
-                                >
-                                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                                    <Plane size={13} className="text-slate-400 shrink-0" />
-                                    <span className="truncate">{row.label}</span>
-                                    {row.active && (
-                                      <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
-                                        {t('deed.nowBadge')}
-                                      </span>
-                                    )}
-                                  </span>
-                                  <span className="font-num tabular-nums font-bold shrink-0">
-                                    {formatFieldValue(row.val)}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          ) : isUtility ? (
-                            <div className="space-y-2 text-center">
-                              <p className="text-[11px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-                                {t('deed.utilityFeeSchedule')}
-                              </p>
-                              <div className="space-y-1 text-left">
-                                {[
-                                  {
-                                    label: t('deed.utilityOwned1'),
-                                    val: t('deed.diceRollValue', { mult: deed.baseRent || 40 }),
-                                    active:
-                                      deed.ownershipStatus === 'owned' &&
-                                      ownedSameGroupCount === 1,
-                                  },
-                                  {
-                                    label: t('deed.utilityOwnedBoth'),
-                                    val: t('deed.diceRollValue', { mult: deed.rent1House || 100 }),
-                                    active:
-                                      deed.ownershipStatus === 'owned' &&
-                                      ownedSameGroupCount >= 2,
-                                  },
-                                ].map((row) => (
-                                  <div
-                                    key={row.label}
-                                    className={`si-deed-row px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-lg flex items-center justify-between gap-2 text-xs sm:text-sm ${
-                                      row.active
-                                        ? 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-950 dark:text-emerald-200 font-bold'
-                                        : 'text-slate-800 dark:text-slate-200'
-                                    }`}
-                                  >
-                                    <span className="inline-flex items-center gap-1.5 min-w-0">
-                                      {isWaterUtility ? (
-                                        <Droplet size={13} className="text-sky-500 shrink-0" />
-                                      ) : (
-                                        <Zap size={13} className="text-amber-500 shrink-0" />
-                                      )}
-                                      <span className="truncate">{row.label}</span>
-                                      {row.active && (
-                                        <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
-                                          {t('deed.nowBadge')}
-                                        </span>
-                                      )}
-                                    </span>
-                                    <span className="font-num tabular-nums font-bold shrink-0">
-                                      {row.val}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="space-y-0.5 sm:space-y-1">
-                              {/* Centered classic Base Rent line */}
-                              <div
-                                className={`si-deed-row px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs sm:text-sm ${
-                                  deed.ownershipStatus === 'owned' &&
-                                  !deed.hasHotel &&
-                                  deed.houses === 0
-                                    ? 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-950 dark:text-emerald-200 font-bold'
-                                    : 'text-slate-800 dark:text-slate-200'
-                                }`}
-                              >
-                                <span className="inline-flex items-center gap-1.5 min-w-0">
-                                  <span className="font-semibold">{t('deed.rentSiteOnly')}</span>
-                                  {deed.ownershipStatus === 'owned' &&
-                                    !deed.hasHotel &&
-                                    deed.houses === 0 && (
-                                      <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
-                                        {t('deed.nowBadge')}
-                                      </span>
-                                    )}
-                                </span>
-                                <span className="font-num tabular-nums font-bold shrink-0">
-                                  {ownsFullGroup && (
-                                    <span className="text-[11px] line-through opacity-50 mr-1.5 font-normal">
-                                      {formatFieldValue(deed.baseRent)}
-                                    </span>
-                                  )}
-                                  {formatFieldValue(
-                                    ownsFullGroup ? deed.baseRent * 2 : deed.baseRent
-                                  )}
-                                </span>
-                              </div>
-
-                              <p className="si-deed-sub px-2 sm:px-2.5 pb-0.5 text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400">
-                                {ownsFullGroup
-                                  ? t('deed.fullSetDoubled', { group: groupMeta?.label || '' })
-                                  : t('deed.doubleRentHint', {
-                                      count: groupTotalCount,
-                                      group: groupMeta?.label || '',
-                                    })}
-                              </p>
-
-                              {/* Houses & Hotel two-column classic rows */}
-                              {[
-                                {
-                                  label: devLabels.hasCustomUnit
-                                    ? `1 ${devLabels.unitSingular}`
-                                    : t('deed.rent1House'),
-                                  val: deed.rent1House,
-                                  count: 1,
-                                  isHotel: false,
-                                },
-                                {
-                                  label: devLabels.hasCustomUnit
-                                    ? `2 ${devLabels.unitPlural}`
-                                    : t('deed.rent2Houses'),
-                                  val: deed.rent2Houses,
-                                  count: 2,
-                                  isHotel: false,
-                                },
-                                {
-                                  label: devLabels.hasCustomUnit
-                                    ? `3 ${devLabels.unitPlural}`
-                                    : t('deed.rent3Houses'),
-                                  val: deed.rent3Houses,
-                                  count: 3,
-                                  isHotel: false,
-                                },
-                                {
-                                  label: devLabels.hasCustomUnit
-                                    ? `4 ${devLabels.unitPlural}`
-                                    : t('deed.rent4Houses'),
-                                  val: deed.rent4Houses,
-                                  count: 4,
-                                  isHotel: false,
-                                },
-                                {
-                                  label: devLabels.hasCustomMajor
-                                    ? devLabels.majorSingular
-                                    : t('deed.rentHotel'),
-                                  val: deed.rentHotel,
-                                  count: 0,
-                                  isHotel: true,
-                                },
-                              ].map((row) => {
-                                const isActive =
-                                  deed.ownershipStatus === 'owned' &&
-                                  (row.isHotel
-                                    ? deed.hasHotel
-                                    : !deed.hasHotel && deed.houses === row.count);
-                                return (
-                                  <div
-                                    key={row.label}
-                                    className={`si-deed-row px-2 sm:px-2.5 py-0.5 sm:py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs sm:text-sm ${
-                                      isActive
-                                        ? 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-950 dark:text-emerald-200 font-bold'
-                                        : 'text-slate-800 dark:text-slate-200'
-                                    }`}
-                                  >
-                                    <span className="inline-flex items-center gap-1.5 min-w-0">
-                                      {row.isHotel ? (
-                                        <Building2
-                                          size={12}
-                                          className="text-rose-600 dark:text-rose-400 shrink-0"
-                                        />
-                                      ) : (
-                                        <Home
-                                          size={12}
-                                          className="text-emerald-600 dark:text-emerald-400 shrink-0"
-                                        />
-                                      )}
-                                      <span className="truncate">{row.label}</span>
-                                      {isActive && (
-                                        <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wide shrink-0">
-                                          {t('deed.nowBadge')}
-                                        </span>
-                                      )}
-                                    </span>
-                                    <span className="font-num tabular-nums font-bold shrink-0">
-                                      {formatFieldValue(row.val)}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
+                        <DeedRentTable
+                          deed={deed}
+                          isAirport={isAirport}
+                          isUtility={isUtility}
+                          isWaterUtility={isWaterUtility}
+                          isMortgaged={isMortgaged}
+                          ownedSameGroupCount={ownedSameGroupCount}
+                          ownsFullGroup={ownsFullGroup}
+                          groupLabel={groupMeta?.label || ''}
+                          groupTotalCount={groupTotalCount}
+                          devLabels={devLabels}
+                          formatFieldValue={formatFieldValue}
+                        />
 
                         {/* Classic Divider Line */}
                         <div className="border-t border-slate-900/15 dark:border-slate-700/80 mx-1.5 sm:mx-2" />
@@ -1565,380 +1333,57 @@ export const DeedCardModal = memo(function DeedCardModal({
         )}
       </AnimatePresence>
 
-      {/* Stacked Confirmation Popup: Buy House / Buy Hotel */}
-      <PropertyActionConfirmModal
-        open={Boolean(open && deed && buyBuildingConfirmOpen)}
-        onClose={() => setBuyBuildingConfirmOpen(false)}
-        onConfirm={() => void handleConfirmBuyBuilding()}
-        title={nextIsHotel ? dUnit(t('deed.buyHotel')) : dUnit(t('deed.buyHouse'))}
-        propertyName={deed?.propertyName}
-        propertyColorHex={groupMeta?.hex}
-        icon={nextIsHotel ? <Building2 size={18} /> : <Home size={18} />}
-        tone={nextIsHotel ? 'rose' : 'emerald'}
-        amountSummary={
-          deed
-            ? {
-                label: t('deed.amountToPayBank'),
-                amount: `-${formatMoney(nextBuildCost, currencySymbol)}`,
-                direction: 'pay',
-                detail: t('deed.yourBalanceDetail', {
-                  bal: formatMoney(currentPlayerBalance, currencySymbol),
-                }),
-              }
-            : undefined
-        }
-        description={
-          nextIsHotel
-            ? dUnit(t('deed.buyHotelDesc'))
-            : dUnit(
-                t('deed.buyHouseDesc', {
-                  name: deed?.propertyName || '',
-                  left: bankSupply.remainingHouses,
-                })
-              )
-        }
-        confirmLabel={nextIsHotel ? dUnit(t('deed.buyHotel')) : dUnit(t('deed.buyHouse'))}
-        busyLabel={t('deed.buying')}
-        busy={buyingBuilding}
-        confirmDisabled={!hasNextBuildSupply || !hasNextBuildCash}
-      />
-
-      {/* Stacked Confirmation Popup: Sell House / Sell Hotel */}
-      <PropertyActionConfirmModal
-        open={Boolean(open && deed && sellBuildingMode !== 'none' && isCurrentOwner && hasAnyBuildings)}
-        onClose={() => setSellBuildingMode('none')}
-        onConfirm={() => void handleConfirmSellBuilding()}
-        title={deed?.hasHotel ? dUnit(t('deed.sellTitleHotel')) : dUnit(t('deed.sellTitleHouse'))}
-        propertyName={deed?.propertyName}
-        propertyColorHex={groupMeta?.hex}
-        icon={<TrendingDown size={18} />}
-        tone="amber"
-        amountSummary={
-          sellBuildingMode === 'bank' && deed
-            ? {
-                label: t('deed.payoutFromBank'),
-                amount: `+${formatMoney(sellBuildingBankPayout, currencySymbol)}`,
-                direction: 'receive',
-                detail: deed.hasHotel
-                  ? hotelBankMode === 'downgrade_to_4_houses'
-                    ? dUnit(t('deed.downgradesTo4'))
-                    : dUnit(t('deed.sellsHotelAnd4'))
-                  : dUnit(t('deed.halfHouseReturned')),
-              }
-            : undefined
-        }
-        confirmLabel={
-          sellBuildingMode === 'bank'
-            ? t('deed.sellToBank')
-            : t('deed.sendBuilding', {
-                type: deed?.hasHotel ? devLabels.majorSingular : devLabels.unitSingular,
-              })
-        }
-        busyLabel={sellBuildingMode === 'bank' ? t('deed.selling') : t('deed.sending')}
-        busy={actionBusy}
-        confirmDisabled={sellBuildingConfirmDisabled}
-      >
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() => setSellBuildingMode('bank')}
-              className={`min-h-[40px] px-2.5 rounded-lg text-xs font-bold transition-colors ${
-                sellBuildingMode === 'bank'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
-              }`}
-            >
-              {t('deed.sellToBank')}
-            </button>
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() => setSellBuildingMode('player')}
-              className={`min-h-[40px] px-2.5 rounded-lg text-xs font-bold transition-colors ${
-                sellBuildingMode === 'player'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
-              }`}
-            >
-              {t('deed.sendToPlayer')}
-            </button>
-          </div>
-
-          {sellBuildingMode === 'bank' && deed?.hasHotel && (
-            <div className="space-y-2 text-xs">
-              <button
-                type="button"
-                disabled={bankSupply.remainingHouses < 4 || actionBusy}
-                onClick={() => setHotelBankMode('downgrade_to_4_houses')}
-                className={`w-full p-3 rounded-xl border text-left transition-colors disabled:opacity-50 ${
-                  hotelBankMode === 'downgrade_to_4_houses'
-                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                }`}
-              >
-                <p className="font-bold text-slate-900 dark:text-slate-100">
-                  {dUnit(
-                    t('deed.downgradeTo4Btn', {
-                      amount: formatMoney(Math.round(deed.hotelCost / 2), currencySymbol),
-                    })
-                  )}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  {bankSupply.remainingHouses >= 4
-                    ? dUnit(t('deed.downgradeTo4Ok'))
-                    : dUnit(t('deed.downgradeTo4Need', { count: bankSupply.remainingHouses }))}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                disabled={actionBusy}
-                onClick={() => setHotelBankMode('sell_all_buildings')}
-                className={`w-full p-3 rounded-xl border text-left transition-colors ${
-                  hotelBankMode === 'sell_all_buildings'
-                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                }`}
-              >
-                <p className="font-bold text-slate-900 dark:text-slate-100">
-                  {dUnit(
-                    t('deed.sellHotelAllBtn', {
-                      amount: formatMoney(
-                        Math.round((deed.houseCost * 4 + deed.hotelCost) / 2),
-                        currencySymbol
-                      ),
-                    })
-                  )}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  {dUnit(t('deed.sellHotelAllOk'))}
-                </p>
-              </button>
-            </div>
-          )}
-
-          {sellBuildingMode === 'bank' && deed && !deed.hasHotel && (
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              {dUnit(t('deed.sellOneHouseDesc', { name: deed.propertyName }))}
-            </p>
-          )}
-
-          {sellBuildingMode === 'player' && deed && (
-            <div className="space-y-2.5 text-xs">
-              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                {t('deed.sendBuildingDesc', {
-                  type: deed.hasHotel ? devLabels.majorSingular : devLabels.unitSingular,
-                })}
-              </p>
-
-              {otherActivePlayers.length === 0 ? (
-                <p className="text-amber-700 dark:text-amber-300 font-semibold">
-                  {t('deed.noOtherActivePlayers')}
-                </p>
-              ) : (
-                <>
-                  <div className="space-y-1">
-                    <span className="block font-semibold text-slate-700 dark:text-slate-200">
-                      {t('deed.recipientPlayer')}
-                    </span>
-                    <ModernSelect
-                      size="sm"
-                      accent="amber"
-                      sheetTitle={t('deed.recipientPlayer')}
-                      value={buildingTargetPlayerId}
-                      onChange={(val) => setBuildingTargetPlayerId(val)}
-                      options={otherActivePlayers.map((p) => ({
-                        value: p.id,
-                        label: p.name,
-                        avatar: {
-                          name: p.name,
-                          color: p.color,
-                          photoUrl: p.photoUrl,
-                          isBanker: p.isBanker,
-                        },
-                      }))}
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <span className="block font-semibold text-slate-700 dark:text-slate-200">
-                      {t('deed.destinationProperty')}
-                    </span>
-                    {eligibleBuildingDestSpaces.length === 0 ? (
-                      <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
-                        {t('deed.noEligibleDest', {
-                          type: deed.hasHotel ? devLabels.majorSingular : devLabels.unitSingular,
-                        })}
-                      </p>
-                    ) : (
-                      <ModernSelect
-                        size="sm"
-                        accent="amber"
-                        sheetTitle={t('deed.destinationProperty')}
-                        searchPlaceholder={t('bankDeedStack.searchPlaceholder')}
-                        value={
-                          buildingTargetSpaceIdx !== null ? String(buildingTargetSpaceIdx) : ''
-                        }
-                        onChange={(val) => setBuildingTargetSpaceIdx(Number(val))}
-                        options={eligibleBuildingDestSpaces.map((item) => ({
-                          value: String(item.space.index),
-                          label: item.deed.propertyName,
-                          sublabel:
-                            item.deed.houses > 0
-                              ? t('deed.housesBuiltCount', {
-                                  count: item.deed.houses,
-                                  unit:
-                                    item.deed.houses === 1
-                                      ? devLabels.unitSingular
-                                      : devLabels.unitPlural,
-                                })
-                              : dUnit(t('deed.noHousesYet')),
-                          icon: (
-                            <span
-                              className="w-3 h-3 rounded-full ring-1 ring-black/10 shrink-0"
-                              style={{
-                                backgroundColor: getDeedColorHex(item.deed),
-                              }}
-                            />
-                          ),
-                        }))}
-                      />
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </PropertyActionConfirmModal>
-
-      {/* Stacked Confirmation Popup: Mortgage / Unmortgage */}
-      <PropertyActionConfirmModal
-        open={Boolean(open && deed && deedActionMode === 'mortgage')}
-        onClose={() => setDeedActionMode('none')}
-        onConfirm={() => void handleConfirmDeedAction()}
-        title={isMortgaged ? t('deed.unmortgageProperty') : t('deed.mortgageProperty')}
-        propertyName={deed?.propertyName}
-        propertyColorHex={groupMeta?.hex}
-        icon={<ShieldCheck size={18} />}
-        tone={isMortgaged ? 'emerald' : 'amber'}
-        amountSummary={
-          deed
-            ? isMortgaged
-              ? {
-                  label: t('deed.totalCostUnmortgage'),
-                  amount: `-${formatMoney(unmortgageCost, currencySymbol)}`,
-                  direction: 'pay',
-                  detail: t('deed.unmortgageDetail', {
-                    principal: formatMoney(deed.mortgageValue, currencySymbol),
-                    interest: formatMoney(unmortgageInterest, currencySymbol),
-                  }),
-                }
-              : {
-                  label: t('deed.payoutFromBank'),
-                  amount: `+${formatMoney(deed.mortgageValue, currencySymbol)}`,
-                  direction: 'receive',
-                  detail: t('deed.rentPausedMortgaged'),
-                }
-            : undefined
-        }
-        description={
-          isMortgaged
-            ? t('deed.unmortgageDesc')
-            : mortgageDefaultRounds > 0
-              ? t('deed.mortgageDescTimer', {
-                  count: mortgageDefaultRounds,
-                  unit:
-                    mortgageDefaultRounds === 1
-                      ? t('settings.roundSingle')
-                      : t('settings.roundPlural'),
-                })
-              : t('deed.mortgageDescNoTimer')
-        }
-        confirmLabel={isMortgaged ? t('deed.unmortgageAction') : t('deed.mortgageAction')}
-        busyLabel={t('playerDeeds.processing')}
-        busy={actionBusy}
-        confirmDisabled={Boolean(isMortgaged && currentPlayerBalance < unmortgageCost)}
-      />
-
-      {/* Stacked Confirmation Popup: Sell Property to Bank */}
-      <PropertyActionConfirmModal
-        open={Boolean(open && deed && deedActionMode === 'sell_bank')}
-        onClose={() => setDeedActionMode('none')}
-        onConfirm={() => void handleConfirmDeedAction()}
-        title={t('deed.sellToBankTitle')}
-        propertyName={deed?.propertyName}
-        propertyColorHex={groupMeta?.hex}
-        icon={<Landmark size={18} />}
-        tone="rose"
-        amountSummary={
-          deed
-            ? {
-                label: isMortgaged ? t('deed.bankPayout') : t('deed.payoutFromBank'),
-                amount: isMortgaged
-                  ? formatMoney(0, currencySymbol)
-                  : `+${formatMoney(deed.mortgageValue, currencySymbol)}`,
-                direction: isMortgaged ? 'neutral' : 'receive',
-                detail: isMortgaged
-                  ? t('deed.noPayoutMortgaged')
-                  : t('deed.equalMortgageValue'),
-              }
-            : undefined
-        }
-        description={t('deed.sellToBankDesc')}
-        confirmLabel={t('deed.sellToBank')}
-        busyLabel={t('deed.selling')}
-        busy={actionBusy}
-      />
-
-      {/* Stacked Confirmation Popup: Transfer Deed to Player */}
-      <PropertyActionConfirmModal
-        open={Boolean(open && deed && deedActionMode === 'transfer')}
-        onClose={() => setDeedActionMode('none')}
-        onConfirm={() => void handleConfirmDeedAction()}
-        title={t('deed.transferTitleDeed')}
-        propertyName={deed?.propertyName}
-        propertyColorHex={groupMeta?.hex}
-        icon={<ArrowRightLeft size={18} />}
-        tone="blue"
-        description={t('deed.transferDeedDesc')}
-        confirmLabel={t('deed.transferDeedBtn')}
-        busyLabel={t('deed.transferring')}
-        busy={actionBusy}
-        confirmDisabled={!deedTransferTargetId}
-      >
-        <div className="space-y-1">
-          <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-            {t('deed.recipientPlayer')}
-          </span>
-          <ModernSelect
-            size="sm"
-            accent="blue"
-            sheetTitle={t('deed.transferDeedToSheet')}
-            placeholder={t('playerDeeds.choosePlayer')}
-            value={deedTransferTargetId}
-            onChange={(val) => setDeedTransferTargetId(val)}
-            options={otherActivePlayers.map((p) => ({
-              value: p.id,
-              label: p.name,
-              avatar: {
-                name: p.name,
-                color: p.color,
-                photoUrl: p.photoUrl,
-                isBanker: p.isBanker,
-              },
-            }))}
-          />
-        </div>
-      </PropertyActionConfirmModal>
-
-      {/* Stacked Confirmation Popup: Request Rent */}
-      <PropertyActionConfirmModal
-        open={Boolean(open && deed && isUnmortgagedOwner && requestRentOpen)}
-        onClose={() => setRequestRentOpen(false)}
-        onConfirm={() => {
+      <DeedConfirmModals
+        open={open}
+        deed={deed}
+        groupHex={groupMeta?.hex}
+        currencySymbol={currencySymbol}
+        currentPlayerBalance={currentPlayerBalance}
+        isMortgaged={isMortgaged}
+        isCurrentOwner={isCurrentOwner}
+        isUnmortgagedOwner={isUnmortgagedOwner}
+        hasAnyBuildings={hasAnyBuildings}
+        nextIsHotel={nextIsHotel}
+        nextBuildCost={nextBuildCost}
+        hasNextBuildSupply={hasNextBuildSupply}
+        hasNextBuildCash={hasNextBuildCash}
+        remainingBankHouses={bankSupply.remainingHouses}
+        mortgageDefaultRounds={mortgageDefaultRounds}
+        unmortgageCost={unmortgageCost}
+        unmortgageInterest={unmortgageInterest}
+        sellBuildingBankPayout={sellBuildingBankPayout}
+        sellBuildingConfirmDisabled={sellBuildingConfirmDisabled}
+        otherActivePlayers={otherActivePlayers}
+        eligibleBuildingDestSpaces={eligibleBuildingDestSpaces}
+        devLabels={devLabels}
+        buyBuildingConfirmOpen={buyBuildingConfirmOpen}
+        setBuyBuildingConfirmOpen={setBuyBuildingConfirmOpen}
+        buyingBuilding={buyingBuilding}
+        onConfirmBuyBuilding={() => void handleConfirmBuyBuilding()}
+        sellBuildingMode={sellBuildingMode}
+        setSellBuildingMode={setSellBuildingMode}
+        hotelBankMode={hotelBankMode}
+        setHotelBankMode={setHotelBankMode}
+        buildingTargetPlayerId={buildingTargetPlayerId}
+        setBuildingTargetPlayerId={setBuildingTargetPlayerId}
+        buildingTargetSpaceIdx={buildingTargetSpaceIdx}
+        setBuildingTargetSpaceIdx={setBuildingTargetSpaceIdx}
+        onConfirmSellBuilding={() => void handleConfirmSellBuilding()}
+        deedActionMode={deedActionMode}
+        setDeedActionMode={setDeedActionMode}
+        deedTransferTargetId={deedTransferTargetId}
+        setDeedTransferTargetId={setDeedTransferTargetId}
+        onConfirmDeedAction={() => void handleConfirmDeedAction()}
+        actionBusy={actionBusy}
+        requestRentOpen={requestRentOpen}
+        setRequestRentOpen={setRequestRentOpen}
+        requestRentTargetId={requestRentTargetId}
+        setRequestRentTargetId={setRequestRentTargetId}
+        requestRentNote={requestRentNote}
+        setRequestRentNote={setRequestRentNote}
+        requestRentBusy={requestRentBusy}
+        rentRequestCalc={rentRequestCalc}
+        onConfirmRequestRent={() => {
           if (!deed || !requestRentTargetId || !rentRequestCalc || requestRentBusy) return;
           void (async () => {
             setRequestRentBusy(true);
@@ -1957,78 +1402,7 @@ export const DeedCardModal = memo(function DeedCardModal({
             }
           })();
         }}
-        title={t('deed.requestRent')}
-        propertyName={deed?.propertyName}
-        propertyColorHex={groupMeta?.hex}
-        icon={<ReceiptText size={18} />}
-        tone="amber"
-        amountSummary={
-          rentRequestCalc
-            ? {
-                label: t('deed.currentRentAmount'),
-                amount: formatMoney(rentRequestCalc.amount, currencySymbol),
-                direction: 'receive',
-                detail: rentRequestCalc.basisLabel,
-              }
-            : undefined
-        }
-        description={t('deed.requestRentDesc')}
-        confirmLabel={
-          rentRequestCalc
-            ? t('deed.sendRequestWithAmt', {
-                amount: formatMoney(rentRequestCalc.amount, currencySymbol),
-              })
-            : t('deed.sendRequest')
-        }
-        busyLabel={t('deed.sending')}
-        busy={requestRentBusy}
-        confirmDisabled={!requestRentTargetId || !rentRequestCalc || rentRequestCalc.amount <= 0}
-      >
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-              {t('deed.selectPlayerPayer')}
-            </span>
-            <ModernSelect
-              size="sm"
-              accent="amber"
-              sheetTitle={t('deed.requestRentFromSheet')}
-              placeholder={t('playerDeeds.choosePlayer')}
-              value={requestRentTargetId}
-              onChange={(val) => setRequestRentTargetId(val)}
-              options={otherActivePlayers.map((p) => ({
-                value: p.id,
-                label: p.name,
-                sublabel: p.inJail ? t('common.inJail') : t('deed.activePlayerSub'),
-                avatar: {
-                  name: p.name,
-                  color: p.color,
-                  photoUrl: p.photoUrl,
-                  isBanker: p.isBanker,
-                },
-              }))}
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label
-              htmlFor="deed-request-rent-note"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
-            >
-              {t('deed.noteOptional')}
-            </label>
-            <input
-              id="deed-request-rent-note"
-              type="text"
-              maxLength={120}
-              value={requestRentNote}
-              onChange={(e) => setRequestRentNote(e.target.value)}
-              placeholder={t('deed.rentNotePlaceholder')}
-              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
-            />
-          </div>
-        </div>
-      </PropertyActionConfirmModal>
+      />
     </>
   );
 });

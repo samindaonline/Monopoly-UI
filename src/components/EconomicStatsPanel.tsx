@@ -12,21 +12,27 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   COLOR_GROUP_META,
-  MONOPOLY_GLOBAL_SPACES,
   doesOwnerHoldFullColorGroup,
-  getCurrentDeedRent,
   getDeedColorHex,
   getDeedHeaderText,
-  resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
+import { useDevelopmentLabels } from '../hooks/useDevelopmentLabels';
 import { useTranslation } from '../i18n';
 import { useAppSelector } from '../store';
 import { selectEconomicStats } from '../store/selectors';
-import type { BoardSpaceConfig, Player, PropertyDeedData } from '../types/monopoly';
-import { formatMoney } from '../utils/format';
+import type { BoardSpaceOverride, Player, PropertyDeedData } from '../types/monopoly';
+import {
+  buildPropertiesByPlayerMap,
+  type PlayerOwnedProperty,
+} from '../utils/economyHelpers';
+import {
+  applyCustomDevLabels,
+  formatMoney,
+  type DevelopmentLabels,
+} from '../utils/format';
 import {
   formatGrowthRate,
   getGdpGrowthTrendLabel,
@@ -35,27 +41,426 @@ import {
 import { BoardSpaceIllustration } from './BoardSpaceIllustration';
 import { PlayerAvatar } from './PlayerAvatar';
 
-interface PlayerOwnedProperty {
-  space: BoardSpaceConfig;
-  deed: PropertyDeedData;
-  activeRent: number;
-}
+const EconomyPlayerPropRow = memo(function EconomyPlayerPropRow({
+  player,
+  owned,
+  isYou,
+  devLabels,
+  onSelect,
+}: {
+  player: Player;
+  owned: PlayerOwnedProperty[];
+  isYou: boolean;
+  devLabels: DevelopmentLabels;
+  onSelect: (playerId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const totalHouses = owned.reduce((sum, item) => sum + (item.deed.houses || 0), 0);
+  const totalHotels = owned.reduce((sum, item) => sum + (item.deed.hasHotel ? 1 : 0), 0);
+
+  const unitBadge =
+    totalHouses > 0
+      ? devLabels.hasCustomUnit
+        ? `${totalHouses} ${totalHouses === 1 ? devLabels.unitSingular : devLabels.unitPlural}`
+        : t('economy.houseShortSuffix', { count: totalHouses })
+      : null;
+
+  const majorBadge =
+    totalHotels > 0
+      ? devLabels.hasCustomMajor
+        ? `${totalHotels} ${totalHotels === 1 ? devLabels.majorSingular : devLabels.majorPlural}`
+        : totalHotels === 1
+          ? t('economy.hotelSingleShort', { count: totalHotels })
+          : t('economy.hotelPluralShort', { count: totalHotels })
+      : null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(player.id)}
+      className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <PlayerAvatar
+          name={player.name}
+          color={player.color}
+          photoUrl={player.photoUrl}
+          size="sm"
+          isBanker={player.isBanker}
+        />
+        <div className="min-w-0">
+          <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+            {player.name}
+            {isYou ? ` (${t('common.you')})` : ''}
+          </p>
+          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+            {owned.length} {owned.length === 1 ? t('economy.propertySingle') : t('economy.propertyPlural')}
+            {unitBadge ? ` · ${unitBadge}` : ''}
+            {majorBadge ? ` · ${majorBadge}` : ''}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        {owned.length > 0 && (
+          <div className="hidden sm:flex items-center gap-1">
+            {owned.slice(0, 5).map(({ space, deed }) => (
+              <span
+                key={space.id}
+                style={{ backgroundColor: getDeedColorHex(deed) }}
+                className="w-3 h-4 rounded-[3px] border border-black/15"
+                title={deed.propertyName}
+              />
+            ))}
+            {owned.length > 5 && (
+              <span className="text-[11px] font-num font-bold text-slate-500 dark:text-slate-400 ml-0.5">
+                +{owned.length - 5}
+              </span>
+            )}
+          </div>
+        )}
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+          {t('economy.detailsBtn')}
+          <ChevronRight size={15} />
+        </span>
+      </div>
+    </button>
+  );
+});
+
+const PassGoProgressRow = memo(function PassGoProgressRow({
+  entry,
+  fillPercent,
+  isYou,
+  currency,
+  onSelect,
+}: {
+  entry: {
+    playerId: string;
+    playerName: string;
+    color: string;
+    photoUrl?: string;
+    isBanker: boolean;
+    isBankrupt?: boolean;
+    count: number;
+    totalAmount: number;
+  };
+  fillPercent: number;
+  isYou: boolean;
+  currency: string;
+  onSelect: (playerId: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(entry.playerId)}
+      className="w-full px-4 sm:px-5 py-3.5 flex flex-col gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+    >
+      <div className="flex items-center justify-between gap-3 w-full">
+        <div className="flex items-center gap-3 min-w-0">
+          <PlayerAvatar
+            name={entry.playerName}
+            color={entry.color || '#64748B'}
+            photoUrl={entry.photoUrl}
+            size="sm"
+            isBanker={entry.isBanker}
+          />
+          <div className="min-w-0">
+            <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate hover:text-emerald-600 dark:hover:text-emerald-400">
+              {entry.playerName}
+              {isYou ? ` (${t('common.you')})` : ''}
+            </p>
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              {entry.isBanker ? t('common.banker') : t('common.player')}
+              {entry.isBankrupt ? ` · ${t('common.bankrupt')}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="text-right">
+            <p className="font-num text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400">
+              {formatMoney(entry.totalAmount, currency)}
+            </p>
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              {t('economy.totalCollected')}
+            </p>
+          </div>
+
+          <span
+            className={`min-w-[54px] px-2.5 py-1.5 rounded-lg font-num font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1 ${
+              entry.count > 0
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700'
+            }`}
+          >
+            <Flag size={12} />
+            {entry.count}
+          </span>
+        </div>
+      </div>
+
+      <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+        <motion.div
+          initial={{ width: 0 }}
+          animate={{ width: `${fillPercent}%` }}
+          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+          className="h-full rounded-full bg-emerald-500"
+        />
+      </div>
+    </button>
+  );
+});
+
+const OwnedPropertyBreakdownCard = memo(function OwnedPropertyBreakdownCard({
+  item,
+  selectedPlayerProperties,
+  spaceOverrides,
+  boardEnabled,
+  currency,
+  devLabels,
+  formatDeedValue,
+}: {
+  item: PlayerOwnedProperty;
+  selectedPlayerProperties: PlayerOwnedProperty[];
+  spaceOverrides: Record<number, BoardSpaceOverride>;
+  boardEnabled: boolean;
+  currency: string;
+  devLabels: DevelopmentLabels;
+  formatDeedValue: (deed: PropertyDeedData, val: number) => string;
+}) {
+  const { t, lang } = useTranslation();
+  const { space, deed, activeRent } = item;
+  const groupMeta = COLOR_GROUP_META[deed.colorGroup];
+  const isAirport = deed.colorGroup === 'railroad';
+  const isUtility = deed.colorGroup === 'utility';
+  const ownedSameGroup = selectedPlayerProperties.filter(
+    (entry) =>
+      entry.deed.colorGroup === deed.colorGroup &&
+      entry.deed.ownershipStatus === 'owned'
+  ).length;
+  const ownsFullGroup =
+    space.type === 'property' &&
+    doesOwnerHoldFullColorGroup(deed.colorGroup, deed.ownerId, spaceOverrides);
+
+  const tiers = isAirport
+    ? [
+        { label: t('economy.airportCount', { count: 1 }), val: deed.baseRent, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 1 },
+        { label: t('economy.airportsCount', { count: 2 }), val: deed.rent1House, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 2 },
+        { label: t('economy.airportsCount', { count: 3 }), val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 3 },
+        { label: t('economy.airportsCount', { count: 4 }), val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup >= 4 },
+      ]
+    : [
+        {
+          label: ownsFullGroup ? t('economy.baseDoubleLabel') : t('economy.baseLabel'),
+          val: ownsFullGroup ? deed.baseRent * 2 : deed.baseRent,
+          active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 0,
+        },
+        {
+          label: devLabels.hasCustomUnit ? `1 ${devLabels.unitSingular}` : t('economy.houseCount', { count: 1 }),
+          val: deed.rent1House,
+          active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 1,
+        },
+        {
+          label: devLabels.hasCustomUnit ? `2 ${devLabels.unitPlural}` : t('economy.housesCount', { count: 2 }),
+          val: deed.rent2Houses,
+          active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 2,
+        },
+        {
+          label: devLabels.hasCustomUnit ? `3 ${devLabels.unitPlural}` : t('economy.housesCount', { count: 3 }),
+          val: deed.rent3Houses,
+          active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 3,
+        },
+        {
+          label: devLabels.hasCustomUnit ? `4 ${devLabels.unitPlural}` : t('economy.housesCount', { count: 4 }),
+          val: deed.rent4Houses,
+          active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 4,
+        },
+        {
+          label: devLabels.hasCustomMajor ? devLabels.majorSingular : t('economy.hotelLabel'),
+          val: deed.rentHotel,
+          active: deed.ownershipStatus === 'owned' && deed.hasHotel,
+        },
+      ];
+
+  const statusBadge =
+    deed.ownershipStatus === 'mortgaged'
+      ? t('common.mortgaged')
+      : isAirport || isUtility
+        ? t('economy.ownedCount', { count: ownedSameGroup })
+        : deed.hasHotel
+          ? devLabels.hasCustomMajor
+            ? `1 ${devLabels.majorSingular}`
+            : t('economy.hotelSingleShort', { count: 1 })
+          : deed.houses > 0
+            ? devLabels.hasCustomUnit
+              ? `${deed.houses} ${deed.houses === 1 ? devLabels.unitSingular : devLabels.unitPlural}`
+              : deed.houses === 1
+                ? t('economy.houseCount', { count: deed.houses })
+                : t('economy.housesCount', { count: deed.houses })
+            : t('economy.unimproved');
+
+  const unitCostLabel =
+    lang === 'si' && devLabels.hasCustomUnit
+      ? `${devLabels.unitSingular}:`
+      : applyCustomDevLabels(t('economy.houseCostLabel'), devLabels);
+  const majorCostLabel =
+    lang === 'si' && devLabels.hasCustomMajor
+      ? `${devLabels.majorSingular}:`
+      : applyCustomDevLabels(t('economy.hotelCostLabel'), devLabels);
+
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/50 dark:bg-slate-950/40">
+      <div
+        style={{
+          backgroundColor: getDeedColorHex(deed),
+          color: getDeedHeaderText(deed),
+        }}
+        className="px-4 py-2.5 flex items-center justify-between gap-2"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded-lg bg-white/95 inline-flex items-center justify-center shrink-0">
+            <BoardSpaceIllustration space={space} size={22} iconOverride={deed.icon} />
+          </span>
+          <div className="min-w-0">
+            <p className="font-display font-bold text-sm truncate">
+              {deed.propertyName}
+            </p>
+            <p className="text-[10px] opacity-85">
+              {deed.groupName || groupMeta.label} · #{space.index}
+            </p>
+          </div>
+        </div>
+
+        <span className="px-2 py-0.5 rounded-md bg-black/20 text-[11px] font-bold shrink-0">
+          {statusBadge}
+        </span>
+      </div>
+
+      <div className="p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-slate-500 dark:text-slate-400">
+            {t('economy.activeRentPayment')}{' '}
+            <span className="font-num font-bold text-emerald-600 dark:text-emerald-400">
+              {deed.ownershipStatus === 'mortgaged'
+                ? `${formatMoney(0, currency)} (${t('common.mortgaged')})`
+                : isUtility
+                  ? t('economy.diceRollMult', { mult: ownedSameGroup >= 2 ? 100 : 40 })
+                  : formatDeedValue(deed, activeRent)}
+            </span>
+          </span>
+          <span className="text-slate-500 dark:text-slate-400">
+            {t('economy.purchaseLabel')}{' '}
+            <span className="font-num font-semibold text-slate-900 dark:text-slate-100">
+              {formatDeedValue(deed, deed.purchasePrice)}
+            </span>
+          </span>
+        </div>
+
+        {isUtility ? (
+          <div className="grid grid-cols-2 gap-1.5">
+            <div
+              className={`rounded-lg border px-2.5 py-2 text-center ${
+                deed.ownershipStatus === 'owned' && ownedSameGroup === 1
+                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                  : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <p className="text-[10px] font-semibold opacity-80">{t('economy.utility1Owned')}</p>
+              <p className="font-num text-xs font-bold mt-0.5">{t('economy.diceRollMult', { mult: 40 })}</p>
+            </div>
+            <div
+              className={`rounded-lg border px-2.5 py-2 text-center ${
+                deed.ownershipStatus === 'owned' && ownedSameGroup >= 2
+                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                  : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <p className="text-[10px] font-semibold opacity-80">{t('economy.utilityBothOwned')}</p>
+              <p className="font-num text-xs font-bold mt-0.5">{t('economy.diceRollMult', { mult: 100 })}</p>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={`grid gap-1.5 ${
+              isAirport ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6'
+            }`}
+          >
+            {tiers.map((tier) => (
+              <div
+                key={tier.label}
+                className={`rounded-lg border px-2 py-1.5 text-center ${
+                  tier.active
+                    ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                    : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <p className="text-[10px] font-semibold opacity-80 truncate">
+                  {tier.label}
+                </p>
+                <p className="font-num text-xs font-bold truncate mt-0.5">
+                  {formatDeedValue(deed, tier.val)}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
+          {boardEnabled && !isAirport && !isUtility && (
+            <>
+              <span>
+                {unitCostLabel}{' '}
+                <strong className="font-num text-slate-800 dark:text-slate-200">
+                  {formatDeedValue(deed, deed.houseCost)}
+                </strong>
+              </span>
+              <span>
+                {majorCostLabel}{' '}
+                <strong className="font-num text-slate-800 dark:text-slate-200">
+                  {formatDeedValue(deed, deed.hotelCost)}
+                </strong>
+              </span>
+            </>
+          )}
+          <span>
+            {t('economy.mortgageLabel')}{' '}
+            <strong className="font-num text-slate-800 dark:text-slate-200">
+              {formatDeedValue(deed, deed.mortgageValue)}
+            </strong>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 export function EconomicStatsView() {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const room = useAppSelector((s) => s.room);
   const transactions = useAppSelector((s) => s.transactions.items);
   const loans = useAppSelector((s) => s.loans.items);
   const agreements = useAppSelector((s) => s.agreements.items);
   const spaceOverrides = useAppSelector((s) => s.board.spaceOverrides);
   const stats = useAppSelector(selectEconomicStats);
+  const devLabels = useDevelopmentLabels(room.settings);
 
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   const currency = room.settings?.currencySymbol || '$';
-  const activeLoansCount = loans.filter((l) => l.status === 'active').length;
-  const activeAgreementsCount = agreements.filter((a) => a.status === 'active').length;
-  const maxPassGoCount = Math.max(1, ...stats.passGoByPlayer.map((item) => item.count));
+  const activeLoansCount = useMemo(
+    () => loans.filter((l) => l.status === 'active').length,
+    [loans]
+  );
+  const activeAgreementsCount = useMemo(
+    () => agreements.filter((a) => a.status === 'active').length,
+    [agreements]
+  );
+  const maxPassGoCount = useMemo(
+    () => Math.max(1, ...stats.passGoByPlayer.map((item) => item.count)),
+    [stats.passGoByPlayer]
+  );
 
   const playerSummary =
     stats.bankruptCount > 0
@@ -65,38 +470,10 @@ export function EconomicStatsView() {
         : t('economy.playersCount', { count: stats.playerCount });
 
   // Build map of owned deeds per player
-  const propertiesByPlayer = useMemo(() => {
-    const rawList: Array<{ space: typeof MONOPOLY_GLOBAL_SPACES[number]; deed: PropertyDeedData }> = [];
-    const groupCounts = new Map<string, number>();
-
-    for (const space of MONOPOLY_GLOBAL_SPACES) {
-      if (!space.defaultDeed) continue;
-      const deed = resolveSpaceDeed(space, spaceOverrides[space.index]);
-      if (!deed || deed.ownershipStatus === 'unowned' || !deed.ownerId) continue;
-      rawList.push({ space, deed });
-      if (deed.ownershipStatus === 'owned') {
-        const key = `${deed.ownerId}:${deed.colorGroup}`;
-        groupCounts.set(key, (groupCounts.get(key) || 0) + 1);
-      }
-    }
-
-    const map = new Map<string, PlayerOwnedProperty[]>();
-    for (const { space, deed } of rawList) {
-      if (!deed.ownerId) continue;
-      const ownedCount = groupCounts.get(`${deed.ownerId}:${deed.colorGroup}`) || 0;
-      const ownsFullGroup =
-        space.type === 'property' &&
-        doesOwnerHoldFullColorGroup(deed.colorGroup, deed.ownerId, spaceOverrides);
-      const list = map.get(deed.ownerId) || [];
-      list.push({
-        space,
-        deed,
-        activeRent: getCurrentDeedRent(deed, ownedCount, ownsFullGroup),
-      });
-      map.set(deed.ownerId, list);
-    }
-    return map;
-  }, [spaceOverrides]);
+  const propertiesByPlayer = useMemo(
+    () => buildPropertiesByPlayerMap(spaceOverrides),
+    [spaceOverrides]
+  );
 
   const selectedPlayer: Player | null = useMemo(() => {
     if (!selectedPlayerId) return null;
@@ -379,7 +756,9 @@ export function EconomicStatsView() {
             </span>
             <div>
               <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                {t('economy.playerPropsHotels')}
+                {lang === 'si' && devLabels.hasCustomMajor
+                  ? `${t('economy.ownedTitleDeeds')} · ${devLabels.majorPlural}`
+                  : applyCustomDevLabels(t('economy.playerPropsHotels'), devLabels)}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {t('economy.playerPropsDesc')}
@@ -394,71 +773,16 @@ export function EconomicStatsView() {
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {room.players.map((p) => {
-              const owned = propertiesByPlayer.get(p.id) || [];
-              const totalHouses = owned.reduce((sum, item) => sum + (item.deed.houses || 0), 0);
-              const totalHotels = owned.reduce(
-                (sum, item) => sum + (item.deed.hasHotel ? 1 : 0),
-                0
-              );
-              const isYou = p.id === room.currentPlayerId;
-
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setSelectedPlayerId(p.id)}
-                  className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <PlayerAvatar
-                      name={p.name}
-                      color={p.color}
-                      photoUrl={p.photoUrl}
-                      size="sm"
-                      isBanker={p.isBanker}
-                    />
-                    <div className="min-w-0">
-                      <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
-                        {p.name}
-                        {isYou ? ` (${t('common.you')})` : ''}
-                      </p>
-                      <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                        {owned.length} {owned.length === 1 ? t('economy.propertySingle') : t('economy.propertyPlural')}
-                        {totalHouses > 0 ? ` · ${t('economy.houseShortSuffix', { count: totalHouses })}` : ''}
-                        {totalHotels > 0
-                          ? ` · ${totalHotels === 1 ? t('economy.hotelSingleShort', { count: totalHotels }) : t('economy.hotelPluralShort', { count: totalHotels })}`
-                          : ''}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {owned.length > 0 && (
-                      <div className="hidden sm:flex items-center gap-1">
-                        {owned.slice(0, 5).map(({ space, deed }) => (
-                          <span
-                            key={space.id}
-                            style={{ backgroundColor: getDeedColorHex(deed) }}
-                            className="w-3 h-4 rounded-[3px] border border-black/15"
-                            title={deed.propertyName}
-                          />
-                        ))}
-                        {owned.length > 5 && (
-                          <span className="text-[11px] font-num font-bold text-slate-500 dark:text-slate-400 ml-0.5">
-                            +{owned.length - 5}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                      {t('economy.detailsBtn')}
-                      <ChevronRight size={15} />
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+            {room.players.map((p) => (
+              <EconomyPlayerPropRow
+                key={p.id}
+                player={p}
+                owned={propertiesByPlayer.get(p.id) || []}
+                isYou={p.id === room.currentPlayerId}
+                devLabels={devLabels}
+                onSelect={setSelectedPlayerId}
+              />
+            ))}
           </div>
         )}
       </motion.section>
@@ -505,68 +829,15 @@ export function EconomicStatsView() {
             {stats.passGoByPlayer.map((entry) => {
               const fillPercent =
                 entry.count > 0 ? Math.max(8, Math.round((entry.count / maxPassGoCount) * 100)) : 0;
-              const isYou = entry.playerId === room.currentPlayerId;
-
               return (
-                <button
+                <PassGoProgressRow
                   key={entry.playerId}
-                  type="button"
-                  onClick={() => setSelectedPlayerId(entry.playerId)}
-                  className="w-full px-4 sm:px-5 py-3.5 flex flex-col gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-3 w-full">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <PlayerAvatar
-                        name={entry.playerName}
-                        color={entry.color}
-                        photoUrl={entry.photoUrl}
-                        size="sm"
-                        isBanker={entry.isBanker}
-                      />
-                      <div className="min-w-0">
-                        <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate hover:text-emerald-600 dark:hover:text-emerald-400">
-                          {entry.playerName}
-                          {isYou ? ` (${t('common.you')})` : ''}
-                        </p>
-                        <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                          {entry.isBanker ? t('common.banker') : t('common.player')}
-                          {entry.isBankrupt ? ` · ${t('common.bankrupt')}` : ''}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <div className="text-right">
-                        <p className="font-num text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                          {formatMoney(entry.totalAmount, currency)}
-                        </p>
-                        <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                          {t('economy.totalCollected')}
-                        </p>
-                      </div>
-
-                      <span
-                        className={`min-w-[54px] px-2.5 py-1.5 rounded-lg font-num font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1 ${
-                          entry.count > 0
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700'
-                        }`}
-                      >
-                        <Flag size={12} />
-                        {entry.count}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${fillPercent}%` }}
-                      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                      className="h-full rounded-full bg-emerald-500"
-                    />
-                  </div>
-                </button>
+                  entry={entry}
+                  fillPercent={fillPercent}
+                  isYou={entry.playerId === room.currentPlayerId}
+                  currency={currency}
+                  onSelect={setSelectedPlayerId}
+                />
               );
             })}
           </div>
@@ -677,7 +948,9 @@ export function EconomicStatsView() {
                     <h4 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
                       <Home size={15} className="text-emerald-600 dark:text-emerald-400" />
                       {room.boardEnabled
-                        ? t('economy.ownedPropsHousesHotels')
+                        ? lang === 'si' && (devLabels.hasCustomUnit || devLabels.hasCustomMajor)
+                          ? `${t('economy.ownedTitleDeeds')} (${devLabels.unitPlural}, ${devLabels.majorPlural})`
+                          : applyCustomDevLabels(t('economy.ownedPropsHousesHotels'), devLabels)
                         : t('economy.ownedTitleDeeds')}
                     </h4>
                   </div>
@@ -688,181 +961,18 @@ export function EconomicStatsView() {
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {selectedPlayerProperties.map(({ space, deed, activeRent }) => {
-                        const groupMeta = COLOR_GROUP_META[deed.colorGroup];
-                        const isAirport = deed.colorGroup === 'railroad';
-                        const isUtility = deed.colorGroup === 'utility';
-                        const ownedSameGroup = selectedPlayerProperties.filter(
-                          (item) =>
-                            item.deed.colorGroup === deed.colorGroup &&
-                            item.deed.ownershipStatus === 'owned'
-                        ).length;
-                        const ownsFullGroup =
-                          space.type === 'property' &&
-                          doesOwnerHoldFullColorGroup(deed.colorGroup, deed.ownerId, spaceOverrides);
-
-                        const tiers = isAirport
-                          ? [
-                              { label: t('economy.airportCount', { count: 1 }), val: deed.baseRent, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 1 },
-                              { label: t('economy.airportsCount', { count: 2 }), val: deed.rent1House, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 2 },
-                              { label: t('economy.airportsCount', { count: 3 }), val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup === 3 },
-                              { label: t('economy.airportsCount', { count: 4 }), val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && ownedSameGroup >= 4 },
-                            ]
-                          : [
-                              {
-                                label: ownsFullGroup ? t('economy.baseDoubleLabel') : t('economy.baseLabel'),
-                                val: ownsFullGroup ? deed.baseRent * 2 : deed.baseRent,
-                                active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 0,
-                              },
-                              { label: t('economy.houseCount', { count: 1 }), val: deed.rent1House, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 1 },
-                              { label: t('economy.housesCount', { count: 2 }), val: deed.rent2Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 2 },
-                              { label: t('economy.housesCount', { count: 3 }), val: deed.rent3Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 3 },
-                              { label: t('economy.housesCount', { count: 4 }), val: deed.rent4Houses, active: deed.ownershipStatus === 'owned' && !deed.hasHotel && deed.houses === 4 },
-                              { label: t('economy.hotelLabel'), val: deed.rentHotel, active: deed.ownershipStatus === 'owned' && deed.hasHotel },
-                            ];
-
-                        return (
-                          <div
-                            key={space.id}
-                            className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/50 dark:bg-slate-950/40"
-                          >
-                            {/* Property Banner */}
-                            <div
-                              style={{
-                                backgroundColor: getDeedColorHex(deed),
-                                color: getDeedHeaderText(deed),
-                              }}
-                              className="px-4 py-2.5 flex items-center justify-between gap-2"
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <span className="w-8 h-8 rounded-lg bg-white/95 inline-flex items-center justify-center shrink-0">
-                                  <BoardSpaceIllustration space={space} size={22} iconOverride={deed.icon} />
-                                </span>
-                                <div className="min-w-0">
-                                  <p className="font-display font-bold text-sm truncate">
-                                    {deed.propertyName}
-                                  </p>
-                                  <p className="text-[10px] opacity-85">
-                                    {deed.groupName || groupMeta.label} · #{space.index}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <span className="px-2 py-0.5 rounded-md bg-black/20 text-[11px] font-bold shrink-0">
-                                {deed.ownershipStatus === 'mortgaged'
-                                  ? t('common.mortgaged')
-                                  : isAirport || isUtility
-                                    ? t('economy.ownedCount', { count: ownedSameGroup })
-                                    : deed.hasHotel
-                                      ? t('economy.hotelSingleShort', { count: 1 })
-                                      : deed.houses > 0
-                                        ? deed.houses === 1
-                                          ? t('economy.houseCount', { count: deed.houses })
-                                          : t('economy.housesCount', { count: deed.houses })
-                                        : t('economy.unimproved')}
-                              </span>
-                            </div>
-
-                            {/* Rent & Build Costs Breakdown */}
-                            <div className="p-3.5 space-y-2.5">
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <span className="text-slate-500 dark:text-slate-400">
-                                  {t('economy.activeRentPayment')}{' '}
-                                  <span className="font-num font-bold text-emerald-600 dark:text-emerald-400">
-                                    {deed.ownershipStatus === 'mortgaged'
-                                      ? `${formatMoney(0, currency)} (${t('common.mortgaged')})`
-                                      : isUtility
-                                        ? t('economy.diceRollMult', { mult: ownedSameGroup >= 2 ? 100 : 40 })
-                                        : formatDeedValue(deed, activeRent)}
-                                  </span>
-                                </span>
-                                <span className="text-slate-500 dark:text-slate-400">
-                                  {t('economy.purchaseLabel')}{' '}
-                                  <span className="font-num font-semibold text-slate-900 dark:text-slate-100">
-                                    {formatDeedValue(deed, deed.purchasePrice)}
-                                  </span>
-                                </span>
-                              </div>
-
-                              {/* Rent Tiers */}
-                              {isUtility ? (
-                                <div className="grid grid-cols-2 gap-1.5">
-                                  <div
-                                    className={`rounded-lg border px-2.5 py-2 text-center ${
-                                      deed.ownershipStatus === 'owned' && ownedSameGroup === 1
-                                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
-                                        : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
-                                    }`}
-                                  >
-                                    <p className="text-[10px] font-semibold opacity-80">{t('economy.utility1Owned')}</p>
-                                    <p className="font-num text-xs font-bold mt-0.5">{t('economy.diceRollMult', { mult: 40 })}</p>
-                                  </div>
-                                  <div
-                                    className={`rounded-lg border px-2.5 py-2 text-center ${
-                                      deed.ownershipStatus === 'owned' && ownedSameGroup >= 2
-                                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
-                                        : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
-                                    }`}
-                                  >
-                                    <p className="text-[10px] font-semibold opacity-80">{t('economy.utilityBothOwned')}</p>
-                                    <p className="font-num text-xs font-bold mt-0.5">{t('economy.diceRollMult', { mult: 100 })}</p>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div
-                                  className={`grid gap-1.5 ${
-                                    isAirport ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6'
-                                  }`}
-                                >
-                                  {tiers.map((tier) => (
-                                    <div
-                                      key={tier.label}
-                                      className={`rounded-lg border px-2 py-1.5 text-center ${
-                                        tier.active
-                                          ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
-                                          : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
-                                      }`}
-                                    >
-                                      <p className="text-[10px] font-semibold opacity-80 truncate">
-                                        {tier.label}
-                                      </p>
-                                      <p className="font-num text-xs font-bold truncate mt-0.5">
-                                        {formatDeedValue(deed, tier.val)}
-                                      </p>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-
-                              {/* Build / Mortgage Costs Row */}
-                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
-                                {room.boardEnabled && !isAirport && !isUtility && (
-                                  <>
-                                    <span>
-                                      {t('economy.houseCostLabel')}{' '}
-                                      <strong className="font-num text-slate-800 dark:text-slate-200">
-                                        {formatDeedValue(deed, deed.houseCost)}
-                                      </strong>
-                                    </span>
-                                    <span>
-                                      {t('economy.hotelCostLabel')}{' '}
-                                      <strong className="font-num text-slate-800 dark:text-slate-200">
-                                        {formatDeedValue(deed, deed.hotelCost)}
-                                      </strong>
-                                    </span>
-                                  </>
-                                )}
-                                <span>
-                                  {t('economy.mortgageLabel')}{' '}
-                                  <strong className="font-num text-slate-800 dark:text-slate-200">
-                                    {formatDeedValue(deed, deed.mortgageValue)}
-                                  </strong>
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                      {selectedPlayerProperties.map((item) => (
+                        <OwnedPropertyBreakdownCard
+                          key={item.space.id}
+                          item={item}
+                          selectedPlayerProperties={selectedPlayerProperties}
+                          spaceOverrides={spaceOverrides}
+                          boardEnabled={room.boardEnabled}
+                          currency={currency}
+                          devLabels={devLabels}
+                          formatDeedValue={formatDeedValue}
+                        />
+                      ))}
                     </div>
                   )}
                 </div>

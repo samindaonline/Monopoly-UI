@@ -74,7 +74,7 @@ export function ActionErrorToast({ message: propMessage, onDismiss }: ActionErro
   return (
     <div
       aria-live="assertive"
-      className="fixed bottom-[72px] md:bottom-6 left-3 right-3 sm:left-auto sm:right-6 sm:w-[390px] z-[70] pointer-events-none"
+      className="fixed bottom-[72px] md:bottom-6 left-3 right-3 sm:left-auto sm:right-6 sm:w-[390px] z-[120] pointer-events-none"
     >
       <AnimatePresence mode="wait">
         {message && (

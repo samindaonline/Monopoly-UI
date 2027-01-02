@@ -2,46 +2,39 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Check,
-  ChevronDown,
-  ChevronUp,
   Clock,
-  Copy,
   Dices,
-  Download,
-  Edit3,
-  FileJson,
-  Globe,
-  GripVertical,
   HandCoins,
   Landmark,
   Layers,
   LayoutGrid,
   MapPin,
-  Moon,
-  Palette,
   RotateCcw,
-  Search,
   Settings2,
   Sliders,
-  Sparkles,
-  Sun,
   Trash2,
   Upload,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
-import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react';
-import { Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from 'react';
 import {
   COLOR_GROUP_META,
   DEFAULT_CHANCE_CARDS,
   DEFAULT_COMMUNITY_CHEST_CARDS,
   MONOPOLY_GLOBAL_SPACES,
-  getDeedColorHex,
   getGroupColorOverrides,
   resolveSpaceDeed,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useDevelopmentLabels } from '../hooks/useDevelopmentLabels';
 import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
@@ -50,10 +43,10 @@ import {
   setTheme,
   toggleSoundEnabled,
   type DiceDesign,
+  type ThemeMode,
 } from '../store/slices/uiSlice';
 import type { Player, PropertyColorGroup } from '../types/monopoly';
 import {
-  BOARD_THEME_PRESETS,
   DEFAULT_BOARD_ACCENT_COLOR,
   DEFAULT_BOARD_EDITION,
   DEFAULT_BOARD_NAME,
@@ -62,7 +55,6 @@ import {
   DEFAULT_CHEST_DECK_NAME,
   DEFAULT_NEWSPAPER_NAME,
   DEFAULT_THEME_NAME,
-  buildAiThemeGeneratorPrompt,
   buildTemplateBoardSetupJson,
   downloadJsonFile,
   exportBoardSetupJson,
@@ -74,12 +66,16 @@ import {
 import { formatMoney, getJailBailFine, getMortgageDefaultRounds } from '../utils/format';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { playSoundToggleConfirm } from '../utils/soundEffects';
-import { BoardSpaceIllustration } from './BoardSpaceIllustration';
-import { ColorSwatchFilter } from './ColorSwatchFilter';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { ModernSelect } from './ModernSelect';
-import { PlayerAvatar } from './PlayerAvatar';
 import { PropertyActionConfirmModal } from './PropertyActionConfirmModal';
+import { BoardBrandingCard } from './settings/BoardBrandingCard';
+import {
+  BoardSpacesConfigCard,
+  type ConfiguredSpaceEntry,
+} from './settings/BoardSpacesConfigCard';
+import { BoardThemeImportCard } from './settings/BoardThemeImportCard';
+import { DeviceSettingsCard } from './settings/DeviceSettingsCard';
+import { DraggableTurnOrderList } from './settings/DraggableTurnOrderList';
 
 const LazyCardDeckManagerModal = lazyWithRetry(() =>
   import('./BoardCardModal').then((m) => ({ default: m.CardDeckManagerModal }))
@@ -90,113 +86,6 @@ const LazyDeedCardModal = lazyWithRetry(() =>
 
 type SettingsSectionTab = 'modes' | 'table' | 'board' | 'device';
 
-interface DraggableOrderRowProps {
-  playerId: string;
-  player: Player;
-  index: number;
-  total: number;
-  isCurrentTurn: boolean;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-}
-
-function DraggableOrderRow({
-  playerId,
-  player,
-  index,
-  total,
-  isCurrentTurn,
-  onMoveUp,
-  onMoveDown,
-}: DraggableOrderRowProps) {
-  const { t } = useTranslation();
-  const dragControls = useDragControls();
-  const isFirst = index === 0;
-  const isLast = index === total - 1;
-
-  return (
-    <Reorder.Item
-      value={playerId}
-      dragListener={false}
-      dragControls={dragControls}
-      whileDrag={{ scale: 1.02, zIndex: 20 }}
-      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-      className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 select-none transition-colors ${
-        isCurrentTurn
-          ? 'bg-orange-50/80 dark:bg-orange-950/35 border-orange-300 dark:border-orange-700/80'
-          : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
-      }`}
-    >
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        <button
-          type="button"
-          onPointerDown={(e) => dragControls.start(e)}
-          aria-label={t('settings.dragReorderAria', { name: player.name })}
-          className="touch-none cursor-grab active:cursor-grabbing p-1.5 -ml-1 rounded-lg text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-        >
-          <GripVertical size={17} />
-        </button>
-
-        <span
-          className={`w-6 h-6 rounded-lg font-mono text-xs font-bold inline-flex items-center justify-center shrink-0 tabular-nums ${
-            isFirst
-              ? 'bg-orange-600 text-white'
-              : isLast
-                ? 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-          }`}
-        >
-          {index + 1}
-        </span>
-
-        <PlayerAvatar
-          name={player.name}
-          color={player.color}
-          photoUrl={player.photoUrl}
-          size="sm"
-        />
-
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-            {player.name}
-          </p>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 leading-tight">
-            {isFirst && total > 1
-              ? t('settings.rollsFirst')
-              : isLast && total > 1
-                ? t('settings.rollsLast')
-                : total === 1
-                  ? t('settings.onlyPlayer')
-                  : t('settings.positionNum', { num: index + 1 })}
-            {isCurrentTurn ? ` · ${t('settings.upNext')}` : ''}
-          </p>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-1 shrink-0">
-        <button
-          type="button"
-          disabled={isFirst}
-          onClick={onMoveUp}
-          aria-label={t('settings.moveUpAria', { name: player.name })}
-          className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center transition-colors"
-        >
-          <ChevronUp size={15} />
-        </button>
-        <button
-          type="button"
-          disabled={isLast}
-          onClick={onMoveDown}
-          aria-label={t('settings.moveDownAria', { name: player.name })}
-          className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center justify-center transition-colors"
-        >
-          <ChevronDown size={15} />
-        </button>
-      </div>
-    </Reorder.Item>
-  );
-}
-
 export function SettingsView() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -205,9 +94,11 @@ export function SettingsView() {
   const customCards = useAppSelector((s) => s.board.customCards);
   const soundEnabled = useAppSelector((s) => s.ui.soundEnabled);
   const theme = useAppSelector((s) => s.ui.theme);
+  const diceDesign = useAppSelector((s) => s.ui.diceDesign);
 
   const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
   const isBanker = Boolean(currentPlayer?.isBanker);
+  const devLabels = useDevelopmentLabels(room.settings);
 
   const [activeSection, setActiveSection] = useState<SettingsSectionTab>('modes');
 
@@ -231,7 +122,6 @@ export function SettingsView() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Draggable Roll Dice Turn Order state (default: no order / Free Roll)
   const [draftOrderMode, setDraftOrderMode] = useState<'free' | 'custom'>(
     room.diceOrderEnabled && room.diceTurnOrder.length > 0 ? 'custom' : 'free'
   );
@@ -239,7 +129,6 @@ export function SettingsView() {
   const [savingOrder, setSavingOrder] = useState(false);
   const [orderSavedNotice, setOrderSavedNotice] = useState<string | null>(null);
 
-  // Banker-only property & deck configuration state
   const [spaceSearch, setSpaceSearch] = useState('');
   const [spaceFilter, setSpaceFilter] = useState<'all' | 'deeds' | 'special' | PropertyColorGroup>(
     'all'
@@ -257,7 +146,6 @@ export function SettingsView() {
     if (cardManagerOpen) setCardManagerMounted(true);
   }, [cardManagerOpen]);
 
-  // Import / Export Board Setup & Theme state (Banker only)
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingImport, setPendingImport] = useState<{
     data: BoardSetupJson;
@@ -271,10 +159,7 @@ export function SettingsView() {
   const [importingBoard, setImportingBoard] = useState(false);
   const [confirmResetBoardOpen, setConfirmResetBoardOpen] = useState(false);
   const [resettingBoard, setResettingBoard] = useState(false);
-  const [aiPromptCopied, setAiPromptCopied] = useState(false);
-  const diceDesign = useAppSelector((s) => s.ui.diceDesign);
 
-  // Board Branding & Color Theme draft state (Banker only)
   const [draftBoardName, setDraftBoardName] = useState(DEFAULT_BOARD_NAME);
   const [draftEdition, setDraftEdition] = useState(DEFAULT_BOARD_EDITION);
   const [draftNewspaperName, setDraftNewspaperName] = useState(DEFAULT_NEWSPAPER_NAME);
@@ -379,13 +264,23 @@ export function SettingsView() {
     room.bankBalance,
   ]);
 
-  const handleToggleSound = () => {
+  const handleChangeTheme = useCallback(
+    (nextTheme: ThemeMode) => dispatch(setTheme(nextTheme)),
+    [dispatch]
+  );
+
+  const handleChangeDiceDesign = useCallback(
+    (nextDesign: DiceDesign) => dispatch(setDiceDesign(nextDesign)),
+    [dispatch]
+  );
+
+  const handleToggleSound = useCallback(() => {
     const next = !soundEnabled;
     dispatch(toggleSoundEnabled(next));
     if (next) {
       playSoundToggleConfirm();
     }
-  };
+  }, [dispatch, soundEnabled]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -421,30 +316,33 @@ export function SettingsView() {
     }
   };
 
-  const handleSaveOrder = async (resetToFirst = false) => {
-    if (savingOrder || !isBanker) return;
-    setSavingOrder(true);
-    setOrderSavedNotice(null);
-    try {
-      const ok = await roomService.setDiceTurnOrder(true, draftOrderIds, resetToFirst);
-      if (ok) {
-        setOrderSavedNotice(
-          resetToFirst ? t('settings.orderSavedRestarted') : t('settings.orderSaved')
-        );
-        if (orderNoticeTimerRef.current !== null) {
-          window.clearTimeout(orderNoticeTimerRef.current);
+  const handleSaveOrder = useCallback(
+    async (resetToFirst = false) => {
+      if (savingOrder || !isBanker) return;
+      setSavingOrder(true);
+      setOrderSavedNotice(null);
+      try {
+        const ok = await roomService.setDiceTurnOrder(true, draftOrderIds, resetToFirst);
+        if (ok) {
+          setOrderSavedNotice(
+            resetToFirst ? t('settings.orderSavedRestarted') : t('settings.orderSaved')
+          );
+          if (orderNoticeTimerRef.current !== null) {
+            window.clearTimeout(orderNoticeTimerRef.current);
+          }
+          orderNoticeTimerRef.current = window.setTimeout(() => {
+            orderNoticeTimerRef.current = null;
+            setOrderSavedNotice(null);
+          }, 2600);
         }
-        orderNoticeTimerRef.current = window.setTimeout(() => {
-          orderNoticeTimerRef.current = null;
-          setOrderSavedNotice(null);
-        }, 2600);
+      } finally {
+        setSavingOrder(false);
       }
-    } finally {
-      setSavingOrder(false);
-    }
-  };
+    },
+    [draftOrderIds, isBanker, savingOrder, t]
+  );
 
-  const handleSwitchToFreeRoll = async () => {
+  const handleSwitchToFreeRoll = useCallback(async () => {
     setDraftOrderMode('free');
     if (!room.diceOrderEnabled) return;
     setSavingOrder(true);
@@ -464,18 +362,18 @@ export function SettingsView() {
     } finally {
       setSavingOrder(false);
     }
-  };
+  }, [room.diceOrderEnabled, t]);
 
-  const moveDraftItem = (idx: number, delta: -1 | 1) => {
-    const nextIdx = idx + delta;
-    if (nextIdx < 0 || nextIdx >= draftOrderIds.length) return;
+  const moveDraftItem = useCallback((idx: number, delta: -1 | 1) => {
     setDraftOrderIds((prev) => {
+      const nextIdx = idx + delta;
+      if (nextIdx < 0 || nextIdx >= prev.length) return prev;
       const copy = [...prev];
       const [item] = copy.splice(idx, 1);
       copy.splice(nextIdx, 0, item);
       return copy;
     });
-  };
+  }, []);
 
   const handleDeleteRoom = async () => {
     setDeleting(true);
@@ -505,7 +403,7 @@ export function SettingsView() {
         ? room.diceTurnOrder[0]
         : null;
 
-  const configuredSpaces = useMemo(() => {
+  const configuredSpaces: ConfiguredSpaceEntry[] = useMemo(() => {
     return MONOPOLY_GLOBAL_SPACES.map((space) => {
       const override = spaceOverrides[space.index];
       const deed = resolveSpaceDeed(space, override);
@@ -572,49 +470,62 @@ export function SettingsView() {
     [spaceOverrides]
   );
 
-  const handleSaveBranding = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (savingBranding) return;
-    const cleanName = draftBoardName.trim().slice(0, 32) || DEFAULT_BOARD_NAME;
-    const cleanEdition = draftEdition.trim().slice(0, 36) || DEFAULT_BOARD_EDITION;
-    const cleanNewspaper = draftNewspaperName.trim().slice(0, 48) || DEFAULT_NEWSPAPER_NAME;
-    const cleanChanceDeck =
-      draftChanceDeckName.trim().slice(0, 40) || DEFAULT_CHANCE_DECK_NAME;
-    const cleanChestDeck =
-      draftCommunityChestDeckName.trim().slice(0, 40) || DEFAULT_CHEST_DECK_NAME;
-    const cleanAccent = /^#[0-9A-Fa-f]{6}$/.test(draftAccentColor)
-      ? draftAccentColor.toUpperCase()
-      : DEFAULT_BOARD_ACCENT_COLOR;
-    const cleanSurface = /^#[0-9A-Fa-f]{6}$/.test(draftSurfaceColor)
-      ? draftSurfaceColor.toUpperCase()
-      : DEFAULT_BOARD_SURFACE_COLOR;
+  const handleSaveBranding = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (savingBranding) return;
+      const cleanName = draftBoardName.trim().slice(0, 32) || DEFAULT_BOARD_NAME;
+      const cleanEdition = draftEdition.trim().slice(0, 36) || DEFAULT_BOARD_EDITION;
+      const cleanNewspaper = draftNewspaperName.trim().slice(0, 48) || DEFAULT_NEWSPAPER_NAME;
+      const cleanChanceDeck =
+        draftChanceDeckName.trim().slice(0, 40) || DEFAULT_CHANCE_DECK_NAME;
+      const cleanChestDeck =
+        draftCommunityChestDeckName.trim().slice(0, 40) || DEFAULT_CHEST_DECK_NAME;
+      const cleanAccent = /^#[0-9A-Fa-f]{6}$/.test(draftAccentColor)
+        ? draftAccentColor.toUpperCase()
+        : DEFAULT_BOARD_ACCENT_COLOR;
+      const cleanSurface = /^#[0-9A-Fa-f]{6}$/.test(draftSurfaceColor)
+        ? draftSurfaceColor.toUpperCase()
+        : DEFAULT_BOARD_SURFACE_COLOR;
 
-    setSavingBranding(true);
-    try {
-      const ok = await roomService.updateSettings({
-        boardName: cleanName,
-        edition: cleanEdition,
-        newspaperName: cleanNewspaper,
-        chanceDeckName: cleanChanceDeck,
-        communityChestDeckName: cleanChestDeck,
-        themeName: cleanEdition,
-        boardAccentColor: cleanAccent,
-        boardSurfaceColor: cleanSurface,
-      });
-      if (ok) {
-        setBrandingSavedNotice(true);
-        if (brandingNoticeTimerRef.current !== null) {
-          window.clearTimeout(brandingNoticeTimerRef.current);
+      setSavingBranding(true);
+      try {
+        const ok = await roomService.updateSettings({
+          boardName: cleanName,
+          edition: cleanEdition,
+          newspaperName: cleanNewspaper,
+          chanceDeckName: cleanChanceDeck,
+          communityChestDeckName: cleanChestDeck,
+          themeName: cleanEdition,
+          boardAccentColor: cleanAccent,
+          boardSurfaceColor: cleanSurface,
+        });
+        if (ok) {
+          setBrandingSavedNotice(true);
+          if (brandingNoticeTimerRef.current !== null) {
+            window.clearTimeout(brandingNoticeTimerRef.current);
+          }
+          brandingNoticeTimerRef.current = window.setTimeout(() => {
+            brandingNoticeTimerRef.current = null;
+            setBrandingSavedNotice(false);
+          }, 2400);
         }
-        brandingNoticeTimerRef.current = window.setTimeout(() => {
-          brandingNoticeTimerRef.current = null;
-          setBrandingSavedNotice(false);
-        }, 2400);
+      } finally {
+        setSavingBranding(false);
       }
-    } finally {
-      setSavingBranding(false);
-    }
-  };
+    },
+    [
+      draftAccentColor,
+      draftBoardName,
+      draftChanceDeckName,
+      draftCommunityChestDeckName,
+      draftEdition,
+      draftNewspaperName,
+      draftSurfaceColor,
+      savingBranding,
+    ]
+  );
+
   const ownedPropertiesCount = useMemo(
     () =>
       Object.values(spaceOverrides).filter(
@@ -623,36 +534,15 @@ export function SettingsView() {
     [spaceOverrides]
   );
 
-  const handleDownloadTemplate = () => {
+  const handleDownloadTemplate = useCallback(() => {
     const template = buildTemplateBoardSetupJson({
       currencySymbol: currency,
       currencyCode: activeCurrencyCode,
     });
     downloadJsonFile('monopoly-board-template.json', template);
-  };
+  }, [activeCurrencyCode, currency]);
 
-  const handleCopyAiPrompt = async () => {
-    const prompt = buildAiThemeGeneratorPrompt(currency, activeCurrencyCode);
-    try {
-      await navigator.clipboard.writeText(prompt);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = prompt;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand('copy');
-      } finally {
-        document.body.removeChild(ta);
-      }
-    }
-    setAiPromptCopied(true);
-    window.setTimeout(() => setAiPromptCopied(false), 2400);
-  };
-
-  const handleExportCurrentBoard = () => {
+  const handleExportCurrentBoard = useCallback(() => {
     if (!room.settings) return;
     const exported = exportBoardSetupJson({
       settings: room.settings,
@@ -661,55 +551,58 @@ export function SettingsView() {
     });
     const slug = slugifyThemeName(exported.meta.themeName);
     downloadJsonFile(`monopoly-board-${slug}.json`, exported);
-  };
+  }, [customCards, room.settings, spaceOverrides]);
 
-  const handleImportFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleImportFileChange = useCallback(
+    async (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
 
-    if (file.size > 2 * 1024 * 1024) {
-      setImportErrors({
-        filename: file.name,
-        errors: [t('settings.errFileTooLarge')],
-      });
-      return;
-    }
+      if (file.size > 2 * 1024 * 1024) {
+        setImportErrors({
+          filename: file.name,
+          errors: [t('settings.errFileTooLarge')],
+        });
+        return;
+      }
 
-    try {
-      const text = await file.text();
-      let parsed: unknown;
       try {
-        parsed = JSON.parse(text);
+        const text = await file.text();
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          setImportErrors({
+            filename: file.name,
+            errors: [t('settings.errInvalidJson')],
+          });
+          return;
+        }
+
+        const result = validateBoardSetupJson(parsed);
+        if (!result.valid) {
+          setImportErrors({
+            filename: file.name,
+            errors: result.errors,
+          });
+          return;
+        }
+
+        setPendingImport({
+          data: result.data,
+          summary: result.summary,
+          filename: file.name,
+        });
       } catch {
         setImportErrors({
           filename: file.name,
-          errors: [t('settings.errInvalidJson')],
+          errors: [t('settings.errFileRead')],
         });
-        return;
       }
-
-      const result = validateBoardSetupJson(parsed);
-      if (!result.valid) {
-        setImportErrors({
-          filename: file.name,
-          errors: result.errors,
-        });
-        return;
-      }
-
-      setPendingImport({
-        data: result.data,
-        summary: result.summary,
-        filename: file.name,
-      });
-    } catch {
-      setImportErrors({
-        filename: file.name,
-        errors: [t('settings.errFileRead')],
-      });
-    }
-  };
+    },
+    [t]
+  );
 
   const handleConfirmImportBoard = async () => {
     if (!pendingImport || importingBoard) return;
@@ -737,176 +630,14 @@ export function SettingsView() {
     }
   };
 
+  const handleOpenResetConfirm = useCallback(() => setConfirmResetBoardOpen(true), []);
+
   const settingsTabs: Array<{ id: SettingsSectionTab; label: string; icon: typeof Sliders }> = [
     { id: 'modes', label: t('settings.tabModes'), icon: Dices },
     { id: 'table', label: t('settings.tabTable'), icon: Landmark },
     { id: 'board', label: t('settings.tabBoard'), icon: MapPin },
     { id: 'device', label: t('settings.tabDevice'), icon: Sliders },
   ];
-
-  const renderDeviceSettingsCard = () => (
-    <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
-      <div className="flex items-center gap-3">
-        <span className="w-10 h-10 rounded-xl bg-blue-600 text-white inline-flex items-center justify-center shrink-0">
-          <Sliders size={19} />
-        </span>
-        <div>
-          <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-            {t('settings.deviceTitle')}
-          </h2>
-          <p className="text-xs text-slate-400 dark:text-slate-500">
-            {t('settings.deviceDesc')}
-          </p>
-        </div>
-      </div>
-
-      <div className="divide-y divide-slate-100 dark:divide-slate-800">
-        <div className="pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {t('settings.appearance')}
-            </p>
-            <p className="text-xs text-slate-400 dark:text-slate-500">
-              {t('settings.themeDesc')}
-            </p>
-          </div>
-
-          <div
-            role="group"
-            aria-label={t('settings.themeModeAria')}
-            className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0 w-full sm:w-52"
-          >
-            <button
-              type="button"
-              onClick={() => dispatch(setTheme('light'))}
-              aria-pressed={theme === 'light'}
-              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                theme === 'light'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <Sun size={15} />
-              <span>{t('common.light')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => dispatch(setTheme('dark'))}
-              aria-pressed={theme === 'dark'}
-              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                theme === 'dark'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <Moon size={15} />
-              <span>{t('common.dark')}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
-              <Globe size={18} />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {t('settings.languageLabel')}
-              </p>
-              <p className="text-xs text-slate-400 dark:text-slate-500">
-                {t('settings.languageDesc')}
-              </p>
-            </div>
-          </div>
-
-          <div className="shrink-0 self-start sm:self-center">
-            <LanguageSwitcher />
-          </div>
-        </div>
-
-        <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 inline-flex items-center justify-center shrink-0">
-              <Dices size={18} />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {t('settings.diceDesignLabel')}
-              </p>
-              <p className="text-xs text-slate-400 dark:text-slate-500">
-                {t('settings.diceDesignDesc')}
-              </p>
-            </div>
-          </div>
-
-          <div className="w-full sm:w-56 shrink-0">
-            <ModernSelect
-              size="sm"
-              align="right"
-              sheetTitle={t('settings.diceDesignLabel')}
-              value={diceDesign}
-              onChange={(val) => dispatch(setDiceDesign(val as DiceDesign))}
-              options={[
-                {
-                  value: 'rotating_numbers',
-                  label: t('settings.diceDesignRotating'),
-                  sublabel: t('settings.diceDesignRotatingDesc'),
-                },
-                {
-                  value: 'classic_2d',
-                  label: t('settings.diceDesignClassic'),
-                  sublabel: t('settings.diceDesignClassicDesc'),
-                },
-              ]}
-            />
-          </div>
-        </div>
-
-        <div className="pt-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span
-              className={`w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0 transition-colors ${
-                soundEnabled
-                  ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500'
-              }`}
-            >
-              {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {t('settings.soundLabel')}
-              </p>
-              <p className="text-xs text-slate-400 dark:text-slate-500">
-                {t('settings.soundDesc')}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={soundEnabled}
-            aria-label={soundEnabled ? t('settings.muteSoundsAria') : t('settings.enableSoundsAria')}
-            onClick={handleToggleSound}
-            className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-              soundEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
-            }`}
-          >
-            <motion.span
-              layout
-              transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-              className={`block h-6 w-6 rounded-full bg-white shadow-xs ${
-                soundEnabled ? 'ml-6' : 'ml-0'
-              }`}
-            />
-          </button>
-        </div>
-      </div>
-    </section>
-  );
 
   // Non-bankers only have personal device settings + read-only active table rule summaries
   if (!isBanker) {
@@ -917,7 +648,15 @@ export function SettingsView() {
       customChestCount > 0 ? customChestCount : DEFAULT_COMMUNITY_CHEST_CARDS.length;
     return (
       <div className="max-w-3xl space-y-5">
-        {renderDeviceSettingsCard()}
+        <DeviceSettingsCard
+          theme={theme}
+          soundEnabled={soundEnabled}
+          diceDesign={diceDesign}
+          onChangeTheme={handleChangeTheme}
+          onChangeDiceDesign={handleChangeDiceDesign}
+          onToggleSound={handleToggleSound}
+        />
+
         <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-3 min-w-0">
@@ -1034,7 +773,11 @@ export function SettingsView() {
     <div className="max-w-3xl space-y-5">
       {/* Clear Categorized Settings Tabs */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-1.5 overflow-x-auto scrollbar-subtle-x">
-        <div role="tablist" aria-label={t('settings.sectionsAria')} className="flex items-center gap-1 min-w-max sm:min-w-0 sm:grid sm:grid-cols-4">
+        <div
+          role="tablist"
+          aria-label={t('settings.sectionsAria')}
+          className="flex items-center gap-1 min-w-max sm:min-w-0 sm:grid sm:grid-cols-4"
+        >
           {settingsTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeSection === tab.id;
@@ -1077,7 +820,6 @@ export function SettingsView() {
             transition={{ duration: 0.18 }}
             className="space-y-5"
           >
-            {/* Group Header: Play Mode */}
             <div className="space-y-3">
               <div className="px-1 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1099,7 +841,6 @@ export function SettingsView() {
                 </span>
               </div>
 
-              {/* Online Mode (Digital Board) Card */}
               <section
                 className={`bg-white dark:bg-slate-900 border rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
                   room.boardEnabled
@@ -1177,7 +918,6 @@ export function SettingsView() {
                 </div>
               </section>
 
-              {/* Sidebar Roll Dice Card + Nested Draggable Roll Order */}
               <section
                 className={`bg-white dark:bg-slate-900 border rounded-2xl overflow-hidden transition-colors ${
                   !room.boardEnabled && room.diceEnabled
@@ -1253,137 +993,25 @@ export function SettingsView() {
                   </div>
                 </div>
 
-                {/* Draggable Roll Order Panel (nested under Sidebar Roll Dice) */}
                 {!room.boardEnabled && room.diceEnabled && (
-                  <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-5 sm:p-6 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100">
-                          {t('settings.playerRollOrder')}
-                        </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {draftOrderMode === 'free'
-                            ? t('settings.rollOrderFreeDesc')
-                            : t('settings.rollOrderCustomDesc')}
-                        </p>
-                      </div>
-
-                      <div
-                        role="group"
-                        aria-label={t('settings.rollOrderModeAria')}
-                        className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shrink-0 w-full sm:w-auto"
-                      >
-                        <button
-                          type="button"
-                          disabled={savingOrder}
-                          onClick={handleSwitchToFreeRoll}
-                          className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                            draftOrderMode === 'free'
-                              ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {t('settings.noOrderFree')}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={savingOrder}
-                          onClick={() => setDraftOrderMode('custom')}
-                          className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                            draftOrderMode === 'custom'
-                              ? 'bg-orange-600 text-white'
-                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {t('settings.customOrder')}
-                        </button>
-                      </div>
-                    </div>
-
-                    {draftOrderMode === 'custom' && (
-                      <div className="space-y-3">
-                        <Reorder.Group
-                          axis="y"
-                          values={draftOrderIds}
-                          onReorder={setDraftOrderIds}
-                          className="space-y-2"
-                        >
-                          {draftOrderIds.map((pid, idx) => {
-                            const p = playerMap.get(pid);
-                            if (!p) return null;
-                            return (
-                              <DraggableOrderRow
-                                key={pid}
-                                playerId={pid}
-                                player={p}
-                                index={idx}
-                                total={draftOrderIds.length}
-                                isCurrentTurn={activeOrderRollerId === pid}
-                                onMoveUp={() => moveDraftItem(idx, -1)}
-                                onMoveDown={() => moveDraftItem(idx, 1)}
-                              />
-                            );
-                          })}
-                        </Reorder.Group>
-
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-                          <div className="min-h-[20px]">
-                            <AnimatePresence>
-                              {orderSavedNotice ? (
-                                <motion.span
-                                  initial={{ opacity: 0, y: 2 }}
-                                  animate={{ opacity: 1, y: 0 }}
-                                  exit={{ opacity: 0 }}
-                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
-                                >
-                                  <Check size={14} />
-                                  {orderSavedNotice}
-                                </motion.span>
-                              ) : savedOrderDirty ? (
-                                <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                                  {t('settings.unsavedOrderChanges')}
-                                </span>
-                              ) : null}
-                            </AnimatePresence>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={savingOrder}
-                              onClick={() => handleSaveOrder(true)}
-                              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                            >
-                              <RotateCcw size={13} />
-                              {t('settings.saveAndStart1')}
-                            </button>
-                            <motion.button
-                              whileTap={{ scale: 0.97 }}
-                              type="button"
-                              disabled={savingOrder}
-                              onClick={() => handleSaveOrder(false)}
-                              className="min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors"
-                            >
-                              <Check size={14} />
-                              {savingOrder ? t('common.saving') : t('settings.saveOrder')}
-                            </motion.button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {draftOrderMode === 'free' && orderSavedNotice && (
-                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        <Check size={14} />
-                        {orderSavedNotice}
-                      </p>
-                    )}
-                  </div>
+                  <DraggableTurnOrderList
+                    draftOrderMode={draftOrderMode}
+                    setDraftOrderMode={setDraftOrderMode}
+                    draftOrderIds={draftOrderIds}
+                    setDraftOrderIds={setDraftOrderIds}
+                    playerMap={playerMap}
+                    activeOrderRollerId={activeOrderRollerId}
+                    savingOrder={savingOrder}
+                    savedOrderDirty={savedOrderDirty}
+                    orderSavedNotice={orderSavedNotice}
+                    onSwitchToFreeRoll={() => void handleSwitchToFreeRoll()}
+                    onMoveItem={moveDraftItem}
+                    onSaveOrder={(reset) => void handleSaveOrder(reset)}
+                  />
                 )}
               </section>
             </div>
 
-            {/* Group Header: Optional Add-ons */}
             <div className="space-y-3 pt-1">
               <div className="px-1">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -1656,7 +1284,6 @@ export function SettingsView() {
                   </div>
                 </div>
 
-                {/* Mortgage Default (Foreclosure) Timer */}
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
@@ -1804,392 +1431,42 @@ export function SettingsView() {
             transition={{ duration: 0.18 }}
             className="space-y-5"
           >
-            {/* Board Branding & Color Theme — Banker Only */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <span
-                    style={{ backgroundColor: draftAccentColor }}
-                    className="w-10 h-10 rounded-xl text-white inline-flex items-center justify-center shrink-0 transition-colors"
-                  >
-                    <Palette size={19} />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                      {t('settings.brandingTitle')}
-                    </h2>
-                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                      {t('settings.brandingDesc')}
-                    </p>
-                  </div>
-                </div>
-              </div>
+            <BoardBrandingCard
+              draftBoardName={draftBoardName}
+              setDraftBoardName={setDraftBoardName}
+              draftEdition={draftEdition}
+              setDraftEdition={setDraftEdition}
+              draftNewspaperName={draftNewspaperName}
+              setDraftNewspaperName={setDraftNewspaperName}
+              draftChanceDeckName={draftChanceDeckName}
+              setDraftChanceDeckName={setDraftChanceDeckName}
+              draftCommunityChestDeckName={draftCommunityChestDeckName}
+              setDraftCommunityChestDeckName={setDraftCommunityChestDeckName}
+              draftAccentColor={draftAccentColor}
+              setDraftAccentColor={setDraftAccentColor}
+              draftSurfaceColor={draftSurfaceColor}
+              setDraftSurfaceColor={setDraftSurfaceColor}
+              savingBranding={savingBranding}
+              brandingSavedNotice={brandingSavedNotice}
+              onSaveBranding={(e) => void handleSaveBranding(e)}
+            />
 
-              {/* Live Center Mini Preview */}
-              <div
-                style={{ backgroundColor: draftSurfaceColor }}
-                className="relative rounded-2xl border border-slate-200/90 dark:border-slate-700 px-4 py-5 flex flex-col items-center justify-center text-center gap-1.5 overflow-hidden"
-              >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 hidden dark:block bg-slate-950/88"
-                />
-                <span className="relative z-10 font-display font-extrabold text-lg sm:text-xl tracking-[0.16em] text-slate-900 dark:text-white uppercase break-words max-w-full leading-none">
-                  {draftBoardName.trim() || DEFAULT_BOARD_NAME}
-                </span>
-                <span
-                  aria-hidden="true"
-                  style={{ backgroundColor: draftAccentColor }}
-                  className="relative z-10 h-[3px] w-12 rounded-full transition-colors"
-                />
-                <span className="relative z-10 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-300 leading-none truncate max-w-full">
-                  {draftEdition.trim() || DEFAULT_BOARD_EDITION}
-                </span>
-              </div>
-
-              <form onSubmit={handleSaveBranding} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="settings-board-name"
-                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
-                    >
-                      {t('settings.boardTitleLabel')}
-                    </label>
-                    <input
-                      id="settings-board-name"
-                      type="text"
-                      maxLength={32}
-                      value={draftBoardName}
-                      onChange={(e) => setDraftBoardName(e.target.value)}
-                      placeholder="MONOPOLY"
-                      className="w-full min-h-[44px] px-3.5 py-2 text-sm font-display font-bold uppercase tracking-wider bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="settings-board-edition"
-                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
-                    >
-                      {t('settings.editionLabel')}
-                    </label>
-                    <input
-                      id="settings-board-edition"
-                      type="text"
-                      maxLength={36}
-                      value={draftEdition}
-                      onChange={(e) => setDraftEdition(e.target.value)}
-                      placeholder="Global Edition"
-                      className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="settings-newspaper-name"
-                    className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
-                  >
-                    {t('settings.newspaperMastheadLabel')}
-                  </label>
-                  <input
-                    id="settings-newspaper-name"
-                    type="text"
-                    maxLength={48}
-                    value={draftNewspaperName}
-                    onChange={(e) => setDraftNewspaperName(e.target.value)}
-                    placeholder={DEFAULT_NEWSPAPER_NAME}
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="settings-chance-deck-name"
-                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
-                    >
-                      {t('settings.chanceDeckNameLabel')}
-                    </label>
-                    <input
-                      id="settings-chance-deck-name"
-                      type="text"
-                      maxLength={40}
-                      value={draftChanceDeckName}
-                      onChange={(e) => setDraftChanceDeckName(e.target.value)}
-                      placeholder={DEFAULT_CHANCE_DECK_NAME}
-                      className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="settings-chest-deck-name"
-                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5"
-                    >
-                      {t('settings.chestDeckNameLabel')}
-                    </label>
-                    <input
-                      id="settings-chest-deck-name"
-                      type="text"
-                      maxLength={40}
-                      value={draftCommunityChestDeckName}
-                      onChange={(e) => setDraftCommunityChestDeckName(e.target.value)}
-                      placeholder={DEFAULT_CHEST_DECK_NAME}
-                      className="w-full min-h-[44px] px-3.5 py-2 text-sm font-semibold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Preset Color Themes */}
-                <div className="space-y-2">
-                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    {t('settings.themePresetsLabel')}
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {BOARD_THEME_PRESETS.map((preset) => {
-                      const active =
-                        draftAccentColor.toUpperCase() === preset.accentColor.toUpperCase() &&
-                        draftSurfaceColor.toUpperCase() === preset.surfaceColor.toUpperCase();
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => {
-                            setDraftAccentColor(preset.accentColor);
-                            setDraftSurfaceColor(preset.surfaceColor);
-                          }}
-                          className={`min-h-[44px] px-3 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
-                            active
-                              ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40'
-                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                          }`}
-                        >
-                          <span className="flex items-center shrink-0">
-                            <span
-                              className="w-4 h-4 rounded-full border border-black/10"
-                              style={{ backgroundColor: preset.accentColor }}
-                            />
-                            <span
-                              className="w-4 h-4 rounded-full border border-black/15 -ml-1.5"
-                              style={{ backgroundColor: preset.surfaceColor }}
-                            />
-                          </span>
-                          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                            {preset.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Custom Hex Color Pickers */}
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 cursor-pointer">
-                    <span className="min-w-0">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {t('settings.accentColorLabel')}
-                      </span>
-                      <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
-                        {draftAccentColor}
-                      </span>
-                    </span>
-                    <input
-                      type="color"
-                      aria-label={t('settings.accentColorAria')}
-                      value={draftAccentColor}
-                      onChange={(e) => setDraftAccentColor(e.target.value.toUpperCase())}
-                      className="w-8 h-8 rounded-lg border-0 bg-transparent cursor-pointer shrink-0"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 cursor-pointer">
-                    <span className="min-w-0">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {t('settings.surfaceColorLabel')}
-                      </span>
-                      <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
-                        {draftSurfaceColor}
-                      </span>
-                    </span>
-                    <input
-                      type="color"
-                      aria-label={t('settings.surfaceColorAria')}
-                      value={draftSurfaceColor}
-                      onChange={(e) => setDraftSurfaceColor(e.target.value.toUpperCase())}
-                      className="w-8 h-8 rounded-lg border-0 bg-transparent cursor-pointer shrink-0"
-                    />
-                  </label>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDraftBoardName(DEFAULT_BOARD_NAME);
-                        setDraftEdition(DEFAULT_BOARD_EDITION);
-                        setDraftNewspaperName(DEFAULT_NEWSPAPER_NAME);
-                        setDraftChanceDeckName(DEFAULT_CHANCE_DECK_NAME);
-                        setDraftCommunityChestDeckName(DEFAULT_CHEST_DECK_NAME);
-                        setDraftAccentColor(DEFAULT_BOARD_ACCENT_COLOR);
-                        setDraftSurfaceColor(DEFAULT_BOARD_SURFACE_COLOR);
-                      }}
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <RotateCcw size={13} />
-                      {t('settings.resetDefaults')}
-                    </button>
-                    <AnimatePresence>
-                      {brandingSavedNotice && (
-                        <motion.span
-                          initial={{ opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0 }}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
-                        >
-                          <Check size={14} />
-                          {t('settings.savedBadge')}
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
-                  </div>
-
-                  <motion.button
-                    whileTap={{ scale: 0.98 }}
-                    type="submit"
-                    disabled={savingBranding}
-                    className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
-                  >
-                    {savingBranding ? t('common.saving') : t('settings.saveBranding')}
-                  </motion.button>
-                </div>
-              </form>
-            </section>
-
-            {/* Board Setup / Theme (Import & Export) — Banker Only */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
-                    <FileJson size={19} />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                      {t('settings.boardSetupTitle')}
-                    </h2>
-                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                      {t('settings.boardSetupDesc')}
-                    </p>
-                  </div>
-                </div>
-
-                <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-900/70 text-xs font-semibold text-emerald-800 dark:text-emerald-300 self-start shrink-0">
-                  {activeBoardName} · {activeThemeName}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {t('settings.currencyLabel')}
-                  </p>
-                  <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
-                    {currency} ({activeCurrencyCode})
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {t('settings.boardTilesLabel')}
-                  </p>
-                  <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
-                    {t('settings.tilesCount', { count: MONOPOLY_GLOBAL_SPACES.length })}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
-                    {activeChanceDeckName}
-                  </p>
-                  <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
-                    {t('settings.cardsCount', { count: chanceCardCount })}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
-                    {activeChestDeckName}
-                  </p>
-                  <p className="font-num font-bold text-sm text-slate-900 dark:text-slate-100 mt-0.5">
-                    {t('settings.cardsCount', { count: chestCardCount })}
-                  </p>
-                </div>
-              </div>
-
-              <input
-                ref={importFileInputRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={(e) => void handleImportFileChange(e)}
-                className="hidden"
-                aria-label={t('settings.importBoardAria')}
-              />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <FileJson size={16} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                  {t('settings.downloadTemplate')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyAiPrompt()}
-                  className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
-                    aiPromptCopied
-                      ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
-                      : 'border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/35 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300'
-                  }`}
-                >
-                  {aiPromptCopied ? (
-                    <Check size={16} className="shrink-0" />
-                  ) : (
-                    <Copy size={15} className="shrink-0" />
-                  )}
-                  {aiPromptCopied ? t('settings.aiPromptCopied') : t('settings.copyAiPrompt')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportCurrentBoard}
-                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Download size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  {t('settings.exportBoard')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => importFileInputRef.current?.click()}
-                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Upload size={16} className="shrink-0" />
-                  {t('settings.importBoardSetup')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetBoardOpen(true)}
-                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/35 hover:bg-amber-100/80 dark:hover:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <RotateCcw size={15} className="shrink-0" />
-                  {t('settings.resetToDefault')}
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5 leading-snug">
-                <Sparkles size={13} className="text-indigo-500 shrink-0 mt-0.5" />
-                <span>{t('settings.aiPromptDesc')}</span>
-              </p>
-            </section>
+            <BoardThemeImportCard
+              activeBoardName={activeBoardName}
+              activeThemeName={activeThemeName}
+              currency={currency}
+              activeCurrencyCode={activeCurrencyCode}
+              activeChanceDeckName={activeChanceDeckName}
+              activeChestDeckName={activeChestDeckName}
+              chanceCardCount={chanceCardCount}
+              chestCardCount={chestCardCount}
+              devLabels={devLabels}
+              importFileInputRef={importFileInputRef}
+              onImportFileChange={(e) => void handleImportFileChange(e)}
+              onDownloadTemplate={handleDownloadTemplate}
+              onExportCurrentBoard={handleExportCurrentBoard}
+              onOpenResetConfirm={handleOpenResetConfirm}
+            />
 
             <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3 min-w-0">
@@ -2216,126 +1493,17 @@ export function SettingsView() {
               </button>
             </section>
 
-            <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <span className="w-10 h-10 rounded-xl bg-amber-500 text-white inline-flex items-center justify-center shrink-0">
-                    <MapPin size={19} />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100">
-                      {t('settings.propsSpacesTitle')}
-                    </h2>
-                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                      {t('settings.propsSpacesDesc')}
-                    </p>
-                  </div>
-                </div>
-
-                <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-num font-bold text-slate-700 dark:text-slate-200 self-start sm:self-center shrink-0">
-                  {t('settings.configuredCount', { configured: configuredCount, total: MONOPOLY_GLOBAL_SPACES.length })}
-                </span>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="relative flex-1">
-                  <Search
-                    size={15}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
-                  />
-                  <input
-                    type="text"
-                    value={spaceSearch}
-                    onChange={(e) => setSpaceSearch(e.target.value)}
-                    placeholder={t('settings.searchSpacesPlaceholder')}
-                    className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <ColorSwatchFilter
-                  value={spaceFilter}
-                  onChange={(val) =>
-                    setSpaceFilter(val as 'all' | 'deeds' | 'special' | PropertyColorGroup)
-                  }
-                  colorOverrides={groupColorOverrides}
-                  extraOptions={[
-                    { id: 'deeds', label: t('settings.deedsFilter') },
-                    { id: 'special', label: t('settings.specialFilter') },
-                  ]}
-                />
-              </div>
-
-              {filteredConfigSpaces.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                  {t('settings.noSpacesMatch')}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto scrollbar-thin-clean pr-1">
-                  {filteredConfigSpaces.map(({ space, override, deed, displayName, configStatus }) => {
-                    const groupMeta = deed ? COLOR_GROUP_META[deed.colorGroup] : null;
-                    const isConfigured = configStatus === 'configured';
-                    const priceLabel = deed
-                      ? isConfigured || deed.purchasePrice > 0
-                        ? formatMoney(deed.purchasePrice, currency)
-                        : t('economy.placeholder')
-                      : space.type.replace(/_/g, ' ');
-
-                    return (
-                      <button
-                        key={space.id}
-                        type="button"
-                        onClick={() => setEditingSpaceIndex(space.index)}
-                        className="text-left rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:bg-white dark:hover:bg-slate-800/70 hover:border-slate-300 dark:hover:border-slate-700 p-3 flex items-center gap-3 transition-colors group"
-                      >
-                        <div className="relative shrink-0">
-                          <span className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 inline-flex items-center justify-center">
-                            <BoardSpaceIllustration space={space} size={26} iconOverride={override?.icon} />
-                          </span>
-                          {groupMeta && (
-                            <span
-                              style={{
-                                backgroundColor: deed ? getDeedColorHex(deed) : groupMeta.hex,
-                              }}
-                              className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900"
-                              title={deed?.groupName || groupMeta.label}
-                            />
-                          )}
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[10px] font-bold text-slate-400 dark:text-slate-500 shrink-0">
-                              #{space.index}
-                            </span>
-                            <p className="font-display font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-                              {displayName}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-[11px] font-num font-semibold text-slate-500 dark:text-slate-400 capitalize truncate">
-                              {deed ? `${deed.groupName || groupMeta?.label} · ${priceLabel}` : priceLabel}
-                            </span>
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                                isConfigured
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                              }`}
-                            >
-                              {isConfigured ? t('settings.configuredBadge') : t('settings.placeholderBadge')}
-                            </span>
-                          </div>
-                        </div>
-
-                        <span className="w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 inline-flex items-center justify-center shrink-0 transition-colors">
-                          <Edit3 size={14} />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+            <BoardSpacesConfigCard
+              configuredCount={configuredCount}
+              spaceSearch={spaceSearch}
+              setSpaceSearch={setSpaceSearch}
+              spaceFilter={spaceFilter}
+              setSpaceFilter={setSpaceFilter}
+              groupColorOverrides={groupColorOverrides}
+              filteredConfigSpaces={filteredConfigSpaces}
+              currency={currency}
+              onSelectSpace={setEditingSpaceIndex}
+            />
           </motion.div>
         )}
 
@@ -2348,7 +1516,14 @@ export function SettingsView() {
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.18 }}
           >
-            {renderDeviceSettingsCard()}
+            <DeviceSettingsCard
+              theme={theme}
+              soundEnabled={soundEnabled}
+              diceDesign={diceDesign}
+              onChangeTheme={handleChangeTheme}
+              onChangeDiceDesign={handleChangeDiceDesign}
+              onToggleSound={handleToggleSound}
+            />
           </motion.div>
         )}
       </AnimatePresence>

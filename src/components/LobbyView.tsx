@@ -20,6 +20,7 @@ import { roomService } from '../firebase/roomService';
 import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import { setRoomError } from '../store/slices/roomSlice';
+import { setActionBannerError } from '../store/slices/uiSlice';
 import {
   DEFAULT_MORTGAGE_DEFAULT_ROUNDS,
   MAX_MORTGAGE_DEFAULT_ROUNDS,
@@ -40,6 +41,7 @@ export function LobbyView({ user }: LobbyViewProps) {
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
   const roomError = useAppSelector((s) => s.room.error);
+  const actionBannerError = useAppSelector((s) => s.ui.actionBannerError);
   const connectionStatus = useAppSelector((s) => s.room.connectionStatus);
 
   const defaultDisplayName = (user.displayName || user.email?.split('@')[0] || '').slice(0, 28);
@@ -161,18 +163,21 @@ export function LobbyView({ user }: LobbyViewProps) {
     ? t('lobby.verifyEmailWarning')
     : null;
 
-  const toastError = roomError || verificationWarning;
+  const toastError = actionBannerError || roomError || verificationWarning;
 
   const handleOpenMyRoom = (code: string) => {
     setCreateError(null);
     setJoinError(null);
     dispatch(setRoomError(null));
+    dispatch(setActionBannerError(null));
     setActiveAction('join');
     try {
       roomService.subscribeToRoom(code);
     } catch (error) {
       setActiveAction(null);
-      setJoinError(extractLobbyError(error, t('lobby.errorOpenTable')));
+      const msg = extractLobbyError(error, t('lobby.errorOpenTable'));
+      setJoinError(msg);
+      dispatch(setActionBannerError(msg));
     }
   };
 
@@ -222,7 +227,9 @@ export function LobbyView({ user }: LobbyViewProps) {
         },
       });
     } catch (error) {
-      setCreateError(extractLobbyError(error, t('lobby.errorCreateFailed')));
+      const msg = extractLobbyError(error, t('lobby.errorCreateFailed'));
+      setCreateError(msg);
+      dispatch(setActionBannerError(msg));
     } finally {
       setSubmitting(false);
     }
@@ -232,6 +239,7 @@ export function LobbyView({ user }: LobbyViewProps) {
     e.preventDefault();
     setJoinError(null);
     dispatch(setRoomError(null));
+    dispatch(setActionBannerError(null));
 
     if (!user.emailVerified) {
       setJoinError(t('lobby.verifyEmailJoin'));
@@ -255,7 +263,9 @@ export function LobbyView({ user }: LobbyViewProps) {
         playerName: playerName.trim(),
       });
     } catch (error) {
-      setJoinError(extractLobbyError(error, t('lobby.errorJoinFailed')));
+      const msg = extractLobbyError(error, t('lobby.errorJoinFailed'));
+      setJoinError(msg);
+      dispatch(setActionBannerError(msg));
     } finally {
       setSubmitting(false);
     }
@@ -864,6 +874,7 @@ export function LobbyView({ user }: LobbyViewProps) {
         message={toastError}
         onDismiss={() => {
           dispatch(setRoomError(null));
+          dispatch(setActionBannerError(null));
         }}
       />
     </div>

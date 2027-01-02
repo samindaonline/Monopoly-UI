@@ -22,8 +22,9 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { roomService } from '../firebase/roomService';
+import { useAuctionCountdown } from '../hooks/useAuctionCountdown';
 import { useTranslation } from '../i18n';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
@@ -34,10 +35,19 @@ import {
   toggleMobileSidebar,
   toggleNotificationSidebar,
 } from '../store/slices/uiSlice';
-import { isProposedTradeStatus, type SidebarView } from '../types/monopoly';
+import { isProposedTradeStatus, type PropertyAuction, type SidebarView } from '../types/monopoly';
 import { formatMoney } from '../utils/format';
 import { MonivoLogoMark, MonivoWordmark } from './MonivoBrand';
 import { PlayerAvatar } from './PlayerAvatar';
+
+const AuctionStripCountdown = memo(function AuctionStripCountdown({
+  auction,
+}: {
+  auction: PropertyAuction;
+}) {
+  const secondsLeft = useAuctionCountdown(auction);
+  return <span className="font-num tabular-nums font-bold">{secondsLeft}s</span>;
+});
 
 interface AppShellProps {
   children: ReactNode;
@@ -83,7 +93,6 @@ export function AppShell({ children }: AppShellProps) {
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [auctionClockMs, setAuctionClockMs] = useState(() => roomService.getSyncedNowMs());
   const [isLgScreen, setIsLgScreen] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
   );
@@ -137,12 +146,20 @@ export function AppShell({ children }: AppShellProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [dispatch]);
 
-  const currentPlayer = room.players.find((p) => p.id === room.currentPlayerId) || null;
+  const currentPlayer = useMemo(
+    () => room.players.find((p) => p.id === room.currentPlayerId) || null,
+    [room.players, room.currentPlayerId]
+  );
   const isBanker = Boolean(currentPlayer?.isBanker);
   const currency = room.settings?.currencySymbol || '$';
-  const unreadCount = notifications.items.filter(
-    (n) => !notifications.readIds.includes(n.id)
-  ).length;
+  const unreadCount = useMemo(() => {
+    const readSet = new Set(notifications.readIds);
+    let count = 0;
+    for (const n of notifications.items) {
+      if (!readSet.has(n.id)) count += 1;
+    }
+    return count;
+  }, [notifications.items, notifications.readIds]);
 
   const activeAuction = useAppSelector((s) => s.board.activeAuction);
   const isMyPurchaseDecision = Boolean(
@@ -152,128 +169,125 @@ export function AppShell({ children }: AppShellProps) {
       board.currentTurnPlayerId === currentPlayer.id
   );
 
-  useEffect(() => {
-    if (!activeAuction) return;
-    let lastSec = -1;
-    const tick = (force = false) => {
-      const nextNow = roomService.getSyncedNowMs();
-      const nextSec = Math.max(
-        0,
-        Math.ceil(roomService.getAuctionRemainingMs(activeAuction, nextNow) / 1000)
-      );
-      if (force || nextSec !== lastSec) {
-        lastSec = nextSec;
-        setAuctionClockMs(nextNow);
-      }
-    };
-    tick(true);
-    const id = window.setInterval(() => tick(false), 250);
-    return () => window.clearInterval(id);
-  }, [activeAuction?.auctionId]);
+  const pendingLoansCount = useMemo(
+    () => loans.reduce((acc, l) => (l.status === 'pending' ? acc + 1 : acc), 0),
+    [loans]
+  );
+  const pendingAgreementsCount = useMemo(
+    () => agreements.reduce((acc, a) => (isProposedTradeStatus(a.status) ? acc + 1 : acc), 0),
+    [agreements]
+  );
 
-  const auctionSecondsLeft = activeAuction
-    ? Math.max(0, Math.ceil(roomService.getAuctionRemainingMs(activeAuction, auctionClockMs) / 1000))
-    : 0;
-
-  const pendingLoansCount = loans.filter((l) => l.status === 'pending').length;
-  const pendingAgreementsCount = agreements.filter((a) => isProposedTradeStatus(a.status)).length;
-
-  const navItems: Array<{
-    id: SidebarView;
-    label: string;
-    mobileLabel: string;
-    icon: typeof Wallet;
-    badgeCount?: number;
-  }> = [
-    {
-      id: 'workspace',
-      label: t('nav.money'),
-      mobileLabel: t('nav.money'),
-      icon: Wallet,
-    },
-    ...(room.boardEnabled
-      ? [
-          {
-            id: 'board' as const,
-            label: t('nav.board'),
-            mobileLabel: t('nav.board'),
-            icon: LayoutGrid,
-          },
-        ]
-      : []),
-    ...(!room.boardEnabled && room.diceEnabled
-      ? [
-          {
-            id: 'dice' as const,
-            label: t('nav.dice'),
-            mobileLabel: t('nav.dice'),
-            icon: Dices,
-          },
-        ]
-      : []),
-    ...(isBanker
-      ? [
-          {
-            id: 'bank' as const,
-            label: t('nav.bank'),
-            mobileLabel: t('nav.bank'),
-            icon: Landmark,
-          },
-        ]
-      : []),
-    {
-      id: 'history',
-      label: t('nav.history'),
-      mobileLabel: t('nav.history'),
-      icon: History,
-    },
-    ...(room.agreementsEnabled
-      ? [
-          {
-            id: 'agreements' as const,
-            label: t('nav.agreements'),
-            mobileLabel: t('nav.agreements'),
-            icon: ArrowLeftRight,
-            badgeCount: pendingAgreementsCount || undefined,
-          },
-        ]
-      : []),
-    ...(room.loansEnabled
-      ? [
-          {
-            id: 'loans' as const,
-            label: t('nav.loans'),
-            mobileLabel: t('nav.loans'),
-            icon: HandCoins,
-            badgeCount: pendingLoansCount || undefined,
-          },
-        ]
-      : []),
-    {
-      id: 'economy',
-      label: t('nav.economy'),
-      mobileLabel: t('nav.economy'),
-      icon: TrendingUp,
-    },
-    {
-      id: 'newspaper',
-      label: t('nav.newspaper'),
-      mobileLabel: t('nav.newspaper'),
-      icon: Newspaper,
-    },
-    {
-      id: 'rules',
-      label: t('nav.rules'),
-      mobileLabel: t('nav.rules'),
-      icon: BookOpen,
-    },
-    {
-      id: 'settings',
-      label: t('nav.settings'),
-      mobileLabel: t('nav.settings'),
-      icon: Settings2,
-    },
-  ];
+  const navItems = useMemo<
+    Array<{
+      id: SidebarView;
+      label: string;
+      mobileLabel: string;
+      icon: typeof Wallet;
+      badgeCount?: number;
+    }>
+  >(
+    () => [
+      {
+        id: 'workspace',
+        label: t('nav.money'),
+        mobileLabel: t('nav.money'),
+        icon: Wallet,
+      },
+      ...(room.boardEnabled
+        ? [
+            {
+              id: 'board' as const,
+              label: t('nav.board'),
+              mobileLabel: t('nav.board'),
+              icon: LayoutGrid,
+            },
+          ]
+        : []),
+      ...(!room.boardEnabled && room.diceEnabled
+        ? [
+            {
+              id: 'dice' as const,
+              label: t('nav.dice'),
+              mobileLabel: t('nav.dice'),
+              icon: Dices,
+            },
+          ]
+        : []),
+      ...(isBanker
+        ? [
+            {
+              id: 'bank' as const,
+              label: t('nav.bank'),
+              mobileLabel: t('nav.bank'),
+              icon: Landmark,
+            },
+          ]
+        : []),
+      {
+        id: 'history',
+        label: t('nav.history'),
+        mobileLabel: t('nav.history'),
+        icon: History,
+      },
+      ...(room.agreementsEnabled
+        ? [
+            {
+              id: 'agreements' as const,
+              label: t('nav.agreements'),
+              mobileLabel: t('nav.agreements'),
+              icon: ArrowLeftRight,
+              badgeCount: pendingAgreementsCount || undefined,
+            },
+          ]
+        : []),
+      ...(room.loansEnabled
+        ? [
+            {
+              id: 'loans' as const,
+              label: t('nav.loans'),
+              mobileLabel: t('nav.loans'),
+              icon: HandCoins,
+              badgeCount: pendingLoansCount || undefined,
+            },
+          ]
+        : []),
+      {
+        id: 'economy',
+        label: t('nav.economy'),
+        mobileLabel: t('nav.economy'),
+        icon: TrendingUp,
+      },
+      {
+        id: 'newspaper',
+        label: t('nav.newspaper'),
+        mobileLabel: t('nav.newspaper'),
+        icon: Newspaper,
+      },
+      {
+        id: 'rules',
+        label: t('nav.rules'),
+        mobileLabel: t('nav.rules'),
+        icon: BookOpen,
+      },
+      {
+        id: 'settings',
+        label: t('nav.settings'),
+        mobileLabel: t('nav.settings'),
+        icon: Settings2,
+      },
+    ],
+    [
+      t,
+      room.boardEnabled,
+      room.diceEnabled,
+      room.agreementsEnabled,
+      room.loansEnabled,
+      isBanker,
+      pendingAgreementsCount,
+      pendingLoansCount,
+    ]
+  );
 
   const fallbackOptionalTab = room.agreementsEnabled
     ? 'agreements'
@@ -281,40 +295,52 @@ export function AppShell({ children }: AppShellProps) {
       ? 'loans'
       : 'newspaper';
 
-  const mobileBottomItems = room.boardEnabled
-    ? isBanker
-      ? navItems.filter((item) =>
-          ['workspace', 'board', 'bank', 'history', fallbackOptionalTab].includes(item.id)
-        )
-      : navItems.filter((item) =>
-          ['workspace', 'board', 'history', fallbackOptionalTab, 'settings'].includes(item.id)
-        )
-    : room.diceEnabled
-      ? isBanker
-        ? navItems.filter((item) =>
-            ['workspace', 'dice', 'bank', 'history', fallbackOptionalTab].includes(item.id)
-          )
-        : navItems.filter((item) =>
-            ['workspace', 'dice', 'history', fallbackOptionalTab, 'settings'].includes(item.id)
-          )
-      : isBanker
-        ? navItems.filter((item) => {
-            const slots = ['workspace', 'bank', 'history'];
-            if (room.agreementsEnabled) slots.push('agreements');
-            if (room.loansEnabled) slots.push('loans');
-            if (slots.length < 5) slots.push('newspaper');
-            if (slots.length < 5) slots.push('settings');
-            return slots.includes(item.id);
-          })
-        : navItems.filter((item) => {
-            const slots = ['workspace', 'history'];
-            if (room.agreementsEnabled) slots.push('agreements');
-            if (room.loansEnabled) slots.push('loans');
-            if (slots.length < 4) slots.push('newspaper');
-            if (slots.length < 4) slots.push('economy');
-            slots.push('settings');
-            return slots.includes(item.id);
-          });
+  const mobileBottomItems = useMemo(
+    () =>
+      room.boardEnabled
+        ? isBanker
+          ? navItems.filter((item) =>
+              ['workspace', 'board', 'bank', 'history', fallbackOptionalTab].includes(item.id)
+            )
+          : navItems.filter((item) =>
+              ['workspace', 'board', 'history', fallbackOptionalTab, 'settings'].includes(item.id)
+            )
+        : room.diceEnabled
+          ? isBanker
+            ? navItems.filter((item) =>
+                ['workspace', 'dice', 'bank', 'history', fallbackOptionalTab].includes(item.id)
+              )
+            : navItems.filter((item) =>
+                ['workspace', 'dice', 'history', fallbackOptionalTab, 'settings'].includes(item.id)
+              )
+          : isBanker
+            ? navItems.filter((item) => {
+                const slots = ['workspace', 'bank', 'history'];
+                if (room.agreementsEnabled) slots.push('agreements');
+                if (room.loansEnabled) slots.push('loans');
+                if (slots.length < 5) slots.push('newspaper');
+                if (slots.length < 5) slots.push('settings');
+                return slots.includes(item.id);
+              })
+            : navItems.filter((item) => {
+                const slots = ['workspace', 'history'];
+                if (room.agreementsEnabled) slots.push('agreements');
+                if (room.loansEnabled) slots.push('loans');
+                if (slots.length < 4) slots.push('newspaper');
+                if (slots.length < 4) slots.push('economy');
+                slots.push('settings');
+                return slots.includes(item.id);
+              }),
+    [
+      navItems,
+      room.boardEnabled,
+      room.diceEnabled,
+      room.agreementsEnabled,
+      room.loansEnabled,
+      isBanker,
+      fallbackOptionalTab,
+    ]
+  );
 
   const copiedCodeTimerRef = useRef<number | null>(null);
   const copiedLinkTimerRef = useRef<number | null>(null);
@@ -330,7 +356,7 @@ export function AppShell({ children }: AppShellProps) {
     };
   }, []);
 
-  const handleCopyCode = async () => {
+  const handleCopyCode = useCallback(async () => {
     if (!room.code) return;
     try {
       await navigator.clipboard.writeText(room.code);
@@ -345,9 +371,9 @@ export function AppShell({ children }: AppShellProps) {
     } catch {
       // Fallback ignored
     }
-  };
+  }, [room.code]);
 
-  const handleCopyInviteLink = async () => {
+  const handleCopyInviteLink = useCallback(async () => {
     if (!room.code) return;
     const url = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
     try {
@@ -363,16 +389,16 @@ export function AppShell({ children }: AppShellProps) {
     } catch {
       // Fallback ignored
     }
-  };
+  }, [room.code]);
 
-  const handleLeaveRoom = () => {
+  const handleLeaveRoom = useCallback(() => {
     void roomService.leaveRoom();
-  };
+  }, []);
 
-  const showRailTooltip = (el: HTMLElement, label: string, detail?: string) => {
+  const showRailTooltip = useCallback((el: HTMLElement, label: string, detail?: string) => {
     const rect = el.getBoundingClientRect();
     setRailTooltip({ label, detail, top: rect.top + rect.height / 2 });
-  };
+  }, []);
 
   const renderSidebarContent = (isMobile = false) => {
     const collapsed = !isMobile && isLgScreen && ui.desktopSidebarCollapsed;
@@ -854,9 +880,7 @@ export function AppShell({ children }: AppShellProps) {
                           : t('nav.auctionOpens', { amount: formatMoney(activeAuction.startingBid, currency) })}
                       </span>
                       <span className="mx-1.5 opacity-50">·</span>
-                      <span className="font-num tabular-nums font-bold">
-                        {auctionSecondsLeft}s
-                      </span>
+                      <AuctionStripCountdown auction={activeAuction} />
                     </p>
                   ) : (
                     <p className="font-semibold truncate">

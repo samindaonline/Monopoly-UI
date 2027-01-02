@@ -47,11 +47,10 @@ service cloud.firestore {
       return isSignedIn()
         && exists(/databases/$(database)/documents/rooms/$(roomCode))
         && (
-          get(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
-          || (
-            !('ownerUid' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
-            && get(/databases/$(database)/documents/rooms/$(roomCode)).data.bankerId == request.auth.uid
-          )
+          ('ownerUid' in get(/databases/$(database)/documents/rooms/$(roomCode)).data
+            && get(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid)
+          || (!('ownerUid' in get(/databases/$(database)/documents/rooms/$(roomCode)).data)
+            && get(/databases/$(database)/documents/rooms/$(roomCode)).data.bankerId == request.auth.uid)
         );
     }
 
@@ -148,11 +147,11 @@ service cloud.firestore {
         && (!('boardEnabled' in data) || data.boardEnabled is bool)
         && (!('diceEnabled' in data) || data.diceEnabled is bool)
         && (!('diceOrderEnabled' in data) || data.diceOrderEnabled is bool)
-        && (!('diceTurnOrder' in data) || (data.diceTurnOrder is list && data.diceTurnOrder.size() <= 16 && (data.diceTurnOrder.size() == 0 || isValidId(data.diceTurnOrder[0]))))
+        && (!('diceTurnOrder' in data) || data.diceTurnOrder == null || (data.diceTurnOrder is list && data.diceTurnOrder.size() <= 16 && (data.diceTurnOrder.size() == 0 || isValidId(data.diceTurnOrder[0]))))
         && !(('boardEnabled' in data && data.boardEnabled == true) && ('diceEnabled' in data && data.diceEnabled == true))
         && (!('loansEnabled' in data) || data.loansEnabled is bool)
         && (!('agreementsEnabled' in data) || data.agreementsEnabled is bool)
-        && (!('standaloneDice' in data) || isValidStandaloneDice(data.standaloneDice))
+        && (!('standaloneDice' in data) || data.standaloneDice == null || isValidStandaloneDice(data.standaloneDice))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -519,6 +518,20 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
+      // Banker / room creator manages room settings, board/dice/loans/trades activation, roll order, or membership
+      allow update: if isVerified()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && (
+          ('ownerUid' in existing() && existing().ownerUid == request.auth.uid && incoming().ownerUid == existing().ownerUid)
+          || (!('ownerUid' in existing()) && existing().bankerId == request.auth.uid && incoming().ownerUid == existing().bankerId)
+        )
+        && incoming().bankerId == existing().bankerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'agreementsEnabled', 'standaloneDice', 'updatedAt']);
+
+      // Members join, leave, update bank reserve, or roll/end standalone dice
       allow update: if isVerified()
         && isValidRoomCode(roomCode)
         && isValidRoom(incoming(), roomCode)
@@ -551,14 +564,6 @@ service cloud.firestore {
           || (
             request.auth.uid in existing().memberUids
             && incoming().diff(existing()).affectedKeys().hasOnly(['bankBalance', 'updatedAt'])
-          )
-          // Action: Room creator (Banker) manages room settings, board/dice/loans/trades activation, roll order, or membership
-          || (
-            (
-              existing().ownerUid == request.auth.uid
-              || (!('ownerUid' in existing()) && existing().bankerId == request.auth.uid)
-            )
-            && incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'bankBalance', 'memberUids', 'boardEnabled', 'diceEnabled', 'diceOrderEnabled', 'diceTurnOrder', 'loansEnabled', 'agreementsEnabled', 'standaloneDice', 'updatedAt'])
           )
           // Action: Active member rolls standalone sidebar dice (atomic turnPhase + rollSeq lock)
           || (
@@ -617,7 +622,8 @@ service cloud.firestore {
             && (
               existing().standaloneDice.rolledById == request.auth.uid
               || !(existing().standaloneDice.rolledById in existing().memberUids)
-              || existing().ownerUid == request.auth.uid
+              || ('ownerUid' in existing() && existing().ownerUid == request.auth.uid)
+              || (!('ownerUid' in existing()) && existing().bankerId == request.auth.uid)
             )
             && incoming().standaloneDice.rollSeq == existing().standaloneDice.rollSeq
             && incoming().standaloneDice.die1 == existing().standaloneDice.die1
@@ -635,7 +641,7 @@ service cloud.firestore {
       allow delete: if isVerified()
         && isValidRoomCode(roomCode)
         && (
-          existing().ownerUid == request.auth.uid
+          ('ownerUid' in existing() && existing().ownerUid == request.auth.uid)
           || (!('ownerUid' in existing()) && existing().bankerId == request.auth.uid)
         );
 
@@ -1050,11 +1056,10 @@ service cloud.firestore {
             || (
               existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
               && (
-                getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
-                || (
-                  !('ownerUid' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data)
-                  && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.bankerId == request.auth.uid
-                )
+                ('ownerUid' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data
+                  && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid)
+                || (!('ownerUid' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data)
+                  && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.bankerId == request.auth.uid)
               )
             )
           )

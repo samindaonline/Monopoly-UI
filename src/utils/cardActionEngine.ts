@@ -16,7 +16,7 @@ import type {
   TransactionType,
   TurnPhase,
 } from '../types/monopoly';
-import { clampJailAttempts } from './format';
+import { clampJailAttempts, type DevelopmentLabels } from './format';
 
 export const NEAREST_AIRPORT_TILE_ID = 'nearest_airport';
 export const NEAREST_UTILITY_TILE_ID = 'nearest_utility';
@@ -184,7 +184,8 @@ export function formatTileLabel(
 export function formatCardActionSummary(
   card: Pick<BoardCard, 'actionType' | 'params' | 'actionSummary'>,
   passGoAmount = 2000,
-  spaces: BoardSpaceConfig[] = MONOPOLY_GLOBAL_SPACES
+  spaces: BoardSpaceConfig[] = MONOPOLY_GLOBAL_SPACES,
+  devLabels?: DevelopmentLabels
 ): string {
   const actionType = normalizeCardActionType(card.actionType);
   const params = card.params ?? {};
@@ -225,7 +226,9 @@ export function formatCardActionSummary(
     case 'repairs': {
       const houseCost = Math.max(0, Math.round(Number(params.houseCost ?? 0)));
       const hotelCost = Math.max(0, Math.round(Number(params.hotelCost ?? 0)));
-      return `Pay ${houseCost.toLocaleString()} per house & ${hotelCost.toLocaleString()} per hotel`.slice(0, 120);
+      const unitLabel = devLabels?.hasCustomUnit ? devLabels.unitSingular : 'house';
+      const majorLabel = devLabels?.hasCustomMajor ? devLabels.majorSingular : 'hotel';
+      return `Pay ${houseCost.toLocaleString()} per ${unitLabel} & ${hotelCost.toLocaleString()} per ${majorLabel}`.slice(0, 120);
     }
     case 'none':
     default:
@@ -387,6 +390,7 @@ export interface CardExecutionContext {
   ownedBuildings: { houses: number; hotels: number };
   consecutiveDoubles: number;
   lastRoll?: DiceRollRecord | null;
+  devLabels?: DevelopmentLabels;
 }
 
 export interface CardExecutionTransaction {
@@ -617,6 +621,13 @@ export function executeCardAction(
       const hotels = Math.max(0, Math.round(context.ownedBuildings.hotels || 0));
       const owed = houses * houseCost + hotels * hotelCost;
       const paid = Math.min(nextBalance, owed);
+      const uLabels = context.devLabels;
+      const unitWord = houses === 1
+        ? (uLabels?.hasCustomUnit ? uLabels.unitSingular : 'house')
+        : (uLabels?.hasCustomUnit ? uLabels.unitPlural : 'houses');
+      const majorWord = hotels === 1
+        ? (uLabels?.hasCustomMajor ? uLabels.majorSingular : 'hotel')
+        : (uLabels?.hasCustomMajor ? uLabels.majorPlural : 'hotels');
       if (paid > 0) {
         nextBalance -= paid;
         balanceChanged = true;
@@ -628,16 +639,16 @@ export function executeCardAction(
           toId: 'BANK',
           toName: 'Bank',
           amount: paid,
-          note: `Card: ${card.title} (${houses}H, ${hotels}Ht)`.slice(0, 100),
+          note: `Card: ${card.title} (${houses} ${unitWord}, ${hotels} ${majorWord})`.slice(0, 100),
         });
         notifications.push({
           category: 'bank_collect',
           title: safeCardTitle,
-          message: `${player.name} paid ${moneyLabel(curr, paid)} for repairs (${houses} houses, ${hotels} hotels).`.slice(0, 200),
+          message: `${player.name} paid ${moneyLabel(curr, paid)} for repairs (${houses} ${unitWord}, ${hotels} ${majorWord}).`.slice(0, 200),
           amount: paid,
           highlight: paid < owed,
         });
-        summary = `${player.name} paid ${moneyLabel(curr, paid)} in repairs (${houses}H, ${hotels}Ht).`;
+        summary = `${player.name} paid ${moneyLabel(curr, paid)} in repairs (${houses} ${unitWord}, ${hotels} ${majorWord}).`;
       } else {
         summary =
           owed > 0

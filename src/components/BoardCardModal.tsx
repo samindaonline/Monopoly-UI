@@ -23,8 +23,9 @@ import {
   MONOPOLY_GLOBAL_SPACES,
 } from '../config/monopolyBoardConfig';
 import { roomService } from '../firebase/roomService';
+import { useDevelopmentLabels } from '../hooks/useDevelopmentLabels';
 import { useTranslation } from '../i18n';
-import { containsSinhalaText } from '../utils/format';
+import { applyCustomDevLabels, containsSinhalaText } from '../utils/format';
 import type {
   BoardCard,
   BoardCardParams,
@@ -138,6 +139,7 @@ export const DrawnCardModal = memo(function DrawnCardModal({
   forceSinhalaFont = false,
 }: DrawnCardModalProps) {
   const { t, lang: language } = useTranslation();
+  const devLabels = useDevelopmentLabels();
   const isChance = drawnCard?.deck === 'chance';
   const resolvedDeckLabel =
     deckLabel?.trim() || (isChance ? t('card.chanceCardLabel') : t('card.chestTitle'));
@@ -161,9 +163,9 @@ export const DrawnCardModal = memo(function DrawnCardModal({
   const computedSummary = useMemo(
     () =>
       drawnCard
-        ? formatCardActionSummary(drawnCard.card, passGoAmount, resolvedSpaces)
+        ? formatCardActionSummary(drawnCard.card, passGoAmount, resolvedSpaces, devLabels)
         : '',
-    [drawnCard, passGoAmount, resolvedSpaces]
+    [drawnCard, passGoAmount, resolvedSpaces, devLabels]
   );
   const isSinhalaCard = useMemo(
     () =>
@@ -265,7 +267,9 @@ export const DrawnCardModal = memo(function DrawnCardModal({
                 <p className="si-modal-sub">{t('card.actionLabel', { summary: computedSummary })}</p>
                 {isAutoAction && (
                   <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 si-modal-badge">
-                    {t('card.autoLabel', { desc: meta.description })}
+                    {t('card.autoLabel', {
+                      desc: applyCustomDevLabels(meta.description, devLabels),
+                    })}
                   </p>
                 )}
               </div>
@@ -346,7 +350,8 @@ export function CardDeckManagerModal({
   communityChestDeckName,
   spaceOverrides,
 }: CardDeckManagerModalProps) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
+  const devLabels = useDevelopmentLabels();
   const [activeDeck, setActiveDeck] = useState<CardDeckType>('chance');
   const [editingCard, setEditingCard] = useState<BoardCard | null>(null);
   const [saving, setSaving] = useState(false);
@@ -399,9 +404,9 @@ export function CardDeckManagerModal({
       VALID_CARD_ACTION_TYPES.map((type) => ({
         value: type,
         label: CARD_ACTION_TYPE_META[type].label,
-        sublabel: CARD_ACTION_TYPE_META[type].description,
+        sublabel: applyCustomDevLabels(CARD_ACTION_TYPE_META[type].description, devLabels),
       })),
-    []
+    [devLabels]
   );
 
   const editingActionType: CardActionType = editingCard
@@ -417,7 +422,8 @@ export function CardDeckManagerModal({
           actionSummary: editingCard.actionSummary,
         },
         passGoAmount,
-        resolvedSpaces
+        resolvedSpaces,
+        devLabels
       )
     : '';
 
@@ -506,7 +512,8 @@ export function CardDeckManagerModal({
       formatCardActionSummary(
         { actionType, params: cleanedParams, actionSummary: '' },
         passGoAmount,
-        resolvedSpaces
+        resolvedSpaces,
+        devLabels
       );
 
     setSaving(true);
@@ -822,7 +829,9 @@ export function CardDeckManagerModal({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div className="space-y-1">
                             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                              {t('card.costPerHouse')}
+                              {lang === 'si' && devLabels.hasCustomUnit
+                                ? devLabels.unitSingular
+                                : applyCustomDevLabels(t('card.costPerHouse'), devLabels)}
                             </label>
                             <input
                               type="number"
@@ -841,7 +850,9 @@ export function CardDeckManagerModal({
                           </div>
                           <div className="space-y-1">
                             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                              {t('card.costPerHotel')}
+                              {lang === 'si' && devLabels.hasCustomMajor
+                                ? devLabels.majorSingular
+                                : applyCustomDevLabels(t('card.costPerHotel'), devLabels)}
                             </label>
                             <input
                               type="number"
@@ -943,7 +954,7 @@ export function CardDeckManagerModal({
                 {displayedCards.map((c) => {
                   const rowActionType = normalizeCardActionType(c.actionType);
                   const ActionIcon = getActionIcon(rowActionType);
-                  const summaryText = formatCardActionSummary(c, passGoAmount);
+                  const summaryText = formatCardActionSummary(c, passGoAmount, resolvedSpaces, devLabels);
                   return (
                     <div
                       key={c.id}
