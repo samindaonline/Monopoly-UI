@@ -1906,9 +1906,6 @@ export function MonopolyBoardView() {
                           customLabel={chanceDeckLabel}
                         />
                       </div>
-                      <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 text-center leading-snug">
-                        {t('board.tapTileHint')}
-                      </p>
                     </div>
                   </div>
                     );
